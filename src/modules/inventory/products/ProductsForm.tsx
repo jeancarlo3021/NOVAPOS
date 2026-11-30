@@ -980,6 +980,16 @@ export const ProductForm: React.FC<ProductFormProps> = ({ productId, onSuccess, 
                       <span className="block text-[11px] text-gray-400">Para productos <b>sin precio</b> (regalías, muestras). Se venden y aparecen en el ticket, pero no van en el comprobante electrónico.</span>
                     </span>
                   </label>
+                  {/* La marca sobre un producto CON precio no hace nada: una línea
+                      que se cobra va al comprobante igual. Decirlo acá evita que
+                      alguien la ponga creyendo que deja de declarar esa venta. */}
+                  {excludeFromFe && Number(formData.unit_price) > 0 && (
+                    <p className="mt-1.5 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5">
+                      Este producto tiene precio (₡{Number(formData.unit_price).toLocaleString('es-CR')}),
+                      así que <b>sí se declara</b>: lo que se cobra va en el comprobante. La marca solo
+                      aplica cuando la línea se vende en ₡0.
+                    </p>
+                  )}
                   </>)}
                 </div>
               </div>
