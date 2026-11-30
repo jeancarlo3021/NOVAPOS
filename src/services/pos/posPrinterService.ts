@@ -228,32 +228,32 @@ export interface ReceiptData {
 /**
  * ¿ENTRÓ EFECTIVO EN ESTE COBRO?
  *
- * Es lo único que justifica abrir la gaveta. Antes el pulso del cajón iba en
- * TODO tiquete impreso: una venta con tarjeta o SINPE abría el cajón igual,
- * así que la plata quedaba a la vista en cobros donde nadie tenía que meter
- * la mano, y el golpe del cajón dejaba de significar algo.
+ * HOY NO GOBIERNA LA GAVETA: el cajón se abre en todo cobro (ver `abrirCajon`
+ * en `generateESCPOS`). Esta regla estuvo gobernándola y se dejó acá porque
+ * volver a restringir la apertura a los cobros en efectivo es agregarle
+ * `&& cobroConEfectivo(receiptData)` a esa condición, y nada más.
  *
- * Se mira primero el desglose (pago mixto), después el id del medio, y de
- * último la etiqueta impresa —por los tiquetes viejos y los que se arman en
- * otras pantallas—.
+ * Sigue sirviendo para cualquier pregunta de «¿en este cobro entró plata en
+ * la caja?»: se mira primero el desglose (pago mixto), después el id del medio,
+ * y de último la etiqueta impresa —por los tiquetes viejos y los que se arman
+ * en otras pantallas—.
  */
 /**
  * ¿LA GAVETA SE ABRE SOLA AL COBRAR?
  *
- * Por omisión NO. Es lo contrario de como estaba, y a propósito: una gaveta que
- * se abre sola es una gaveta que se queda abierta. El cajero cobra, atiende al
- * siguiente y la plata queda a la vista de medio local sin que nadie decidiera
- * abrirla. Peor cuando el equipo no es el de la caja —una tablet de mesero, la
- * computadora de la oficina— y el golpe suena en un cuarto donde no hay nadie.
+ * SÍ, salvo que el negocio la apague en Configuración → Impresora.
  *
- * El que la quiera la enciende en Configuración → Impresora. Y el botón
- * «Cajón» del POS no depende de esto: abrir la gaveta a mano es una decisión
- * del cajero, con la mano en la gaveta, no un automatismo.
+ * `!== false` y no `=== true`. La diferencia no es de estilo: la configuración
+ * de un negocio que nunca tocó esta opción no tiene el campo guardado, así que
+ * con `=== true` la gaveta no se abría en NINGÚN caso y en ninguna caja —que es
+ * justo lo que pasó—. Una caja registradora que no abre la gaveta al cobrar no
+ * sirve: el cajero tiene el billete en la mano y el cliente esperando el vuelto.
  *
- * `=== true` y no `!== false`: un negocio que nunca tocó la opción no la pidió.
+ * El botón «Cajón» del POS no depende de esto: abrir la gaveta a mano se puede
+ * siempre, incluso con la automática apagada.
  */
 export function aperturaAutomatica(cfg: { openDrawer?: boolean } | null | undefined): boolean {
-  return (cfg as any)?.openDrawer === true;
+  return (cfg as any)?.openDrawer !== false;
 }
 
 export function cobroConEfectivo(r: {
@@ -3986,17 +3986,20 @@ ${isA4 ? '' : `<script>
      *
      * ESC p m t1 t2 — m=0 (pin 2), t1=25, t2=250 (duración del pulso).
      *
-     * Solo cuando entra EFECTIVO. El cajón se abre para guardar plata o dar
-     * vuelto; en una venta con tarjeta no hay nada que hacer ahí, y abrirlo
-     * igual deja el efectivo a la vista delante de quien sea y le quita
-     * significado al golpe del cajón. Tampoco se abre reimprimiendo un
-     * comprobante viejo ni imprimiendo un aviso de anulación: ninguno de los
-     * dos mueve dinero.
+     * En TODO cobro, cualquiera sea el medio de pago, mientras el negocio no
+     * haya apagado la apertura automática. Estuvo un tiempo restringido a los
+     * cobros en efectivo (ver `cobroConEfectivo`, que queda por si se quiere
+     * volver a eso), pero el cajón no es solo para el efectivo de la venta: ahí
+     * está el fondo de caja, y el cajero lo abre lo mismo para dar vuelto de un
+     * mixto, para guardar un comprobante de tarjeta o para sacar menudo.
+     *
+     * Lo que NO abre la gaveta: reimprimir un comprobante viejo y el aviso de
+     * anulación. Ninguno de los dos es un cobro, y el tiquete de la mañana
+     * reimpreso dejaría la plata a la vista sin que nadie esté cobrando.
      */
     const abrirCajon = aperturaAutomatica(cfg as any)
       && !receiptData.esReimpresion
-      && !receiptData.voidNotice
-      && cobroConEfectivo(receiptData);
+      && !receiptData.voidNotice;
     if (abrirCajon) {
       push(0x1B, 0x70, 0x00, 0x19, 0xFA);
     }

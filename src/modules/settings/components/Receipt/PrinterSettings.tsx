@@ -221,16 +221,17 @@ export const PrinterSettings: React.FC<Props> = ({ config, setConfig }) => {
       {config.printerType !== 'browser' && (
         <label className="flex items-start justify-between gap-4 p-4 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 cursor-pointer shadow-sm">
           <div>
-            <p className="font-semibold text-slate-800 text-sm">Abrir el cajón solo, al cobrar en efectivo</p>
+            <p className="font-semibold text-slate-800 text-sm">Abrir el cajón al cobrar</p>
             <p className="text-xs text-slate-400 mt-0.5">
-              Viene apagado. El cajón se abre con el botón <b>Cajón</b> del POS, que
-              funciona siempre. Encendelo solo en el equipo que de verdad tiene la
-              gaveta: si no, el golpe suena en un cuarto donde no hay nadie, o la plata
-              queda a la vista entre un cliente y el siguiente.
+              Viene <b>encendido</b>: la gaveta se abre al cobrar, con cualquier medio de
+              pago. Apagalo en los equipos que no tienen gaveta —la tablet del mesero, la
+              computadora de la oficina—, donde el golpe suena en un cuarto vacío.
+              Reimprimir un comprobante y el aviso de anulación nunca la abren. El botón{' '}
+              <b>Cajón</b> del POS funciona igual, aunque esto esté apagado.
             </p>
           </div>
           <input type="checkbox"
-            checked={config.openDrawer === true}
+            checked={config.openDrawer !== false}
             onChange={e => setConfig({ ...config, openDrawer: e.target.checked })}
             className="w-5 h-5 mt-0.5 shrink-0 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
           />
