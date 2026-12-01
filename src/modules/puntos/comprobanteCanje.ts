@@ -21,6 +21,8 @@ import type { Recompensa } from '@/services/puntos/puntosService';
 
 export interface DatosCanje {
   negocio: string;
+  /** El color del programa, para que el comprobante se vea de la casa. */
+  color?: string | null;
   programa: string;
   codigoTarjeta: string;
   titular?: string | null;
@@ -35,8 +37,6 @@ export interface DatosCanje {
 
 const money = (n: number) => `₡${Math.round(Number(n) || 0).toLocaleString('es-CR')}`;
 
-const fechaHora = (d: Date) =>
-  `${d.toLocaleDateString('es-CR')} ${d.toLocaleTimeString('es-CR', { hour: '2-digit', minute: '2-digit' })}`;
 
 /**
  * Lo que vale el premio, cuando se puede saber.
@@ -85,63 +85,4 @@ export async function imprimirCanje(d: DatosCanje, tenantId: string): Promise<vo
     copyLabel: 'PREMIO CANJEADO',
     hideThanks: false,
   } as any, tenantId, { plantilla: 'ticket' });
-}
-
-/** En PDF, para mandarlo o guardarlo. Media carta: es un comprobante, no un informe. */
-export async function pdfCanje(d: DatosCanje): Promise<void> {
-  const { jsPDF } = await import('jspdf');
-  const ahora = d.fecha ?? new Date();
-  const valor = valorDelPremio(d.recompensa);
-
-  const doc = new jsPDF({ unit: 'mm', format: [148, 105] });   // A6 apaisado
-  const M = 12;
-  let y = 16;
-
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(14);
-  doc.text(d.negocio || 'Comprobante', M, y);
-  y += 6;
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
-  doc.setTextColor(110);
-  doc.text(d.programa, M, y);
-  doc.setTextColor(0);
-  y += 9;
-
-  doc.setDrawColor(220); doc.line(M, y, 148 - M, y);
-  y += 8;
-
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(11);
-  doc.text('PREMIO CANJEADO', M, y);
-  y += 7;
-  doc.setFontSize(13);
-  /* El premio, partido si no cabe: un nombre largo cortado a la mitad deja un
-     comprobante que no dice qué se entregó. */
-  for (const linea of doc.splitTextToSize(d.recompensa.texto, 148 - M * 2)) {
-    doc.text(String(linea), M, y);
-    y += 6;
-  }
-
-  y += 2;
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
-  const filas: Array<[string, string]> = [
-    ['Tarjeta', d.codigoTarjeta + (d.titular ? ` · ${d.titular}` : '')],
-    ['Se descontaron', `${d.descontado} ${d.unidad}`],
-    ['Le quedan', `${d.saldoDespues} ${d.unidad}`],
-    ...(valor !== null ? [['Valor del premio', money(valor)] as [string, string]] : []),
-    ['Fecha', fechaHora(ahora)],
-    ...(d.cajero ? [['Atendió', d.cajero] as [string, string]] : []),
-  ];
-  for (const [k, v] of filas) {
-    doc.setTextColor(120); doc.text(k, M, y);
-    doc.setTextColor(0); doc.text(String(v), 148 - M, y, { align: 'right' });
-    y += 5.2;
-  }
-
-  y += 2;
-  doc.setDrawColor(230); doc.line(M, y, 148 - M, y);
-  y += 5;
-  doc.setFontSize(7.5); doc.setTextColor(140);
-  doc.text('Este comprobante prueba la entrega del premio. No tiene valor fiscal.', M, y);
-
-  const nombre = `premio-${d.codigoTarjeta}-${ahora.toISOString().slice(0, 10)}.pdf`;
-  doc.save(nombre);
 }

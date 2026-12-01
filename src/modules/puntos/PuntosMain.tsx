@@ -10,7 +10,8 @@ import {
 import { TarjetaSellos } from './TarjetaSellos';
 import { useTenantId } from '@/hooks/useTenant';
 import { useAuth } from '@/context/AuthContext';
-import { imprimirCanje, pdfCanje, valorDelPremio, type DatosCanje } from './comprobanteCanje';
+import { imprimirCanje, valorDelPremio, type DatosCanje } from './comprobanteCanje';
+import { pdfCanje } from './comprobanteCanjePdf';
 import { simular } from './simulacion';
 
 /**
@@ -182,6 +183,7 @@ export const CajaPuntos: React.FC<{
       setTarjeta({ ...tarjeta, estado: r.estado });
       setUltimoCanje({
         negocio: tenant?.name ?? '',
+        color: programa.design?.color ?? null,
         programa: programa.name,
         codigoTarjeta: r.tarjeta?.codigo ?? tarjeta.code,
         titular: r.tarjeta?.nombre ?? tarjeta.holder_name,
@@ -791,20 +793,14 @@ const ElPrograma: React.FC<{
 
           {f.reward_type === 'producto' ? (
             <>
-              <select value={f.reward_product_id ?? ''}
-                onChange={e => {
-                  const p = productos.find(x => x.id === e.target.value);
-                  setF({
-                    ...f, reward_product_id: e.target.value || null,
-                    reward_text: p?.name ?? f.reward_text,
-                  });
-                }}
-                className="w-full border border-gray-200 rounded-lg px-2 py-2 text-sm bg-white">
-                <option value="">Elegí el producto…</option>
-                {productos.map(p => (
-                  <option key={p.id} value={p.id}>{p.name} · {fmt(Number(p.unit_price) || 0)}</option>
-                ))}
-              </select>
+              <BuscadorDeProducto
+                productos={productos}
+                elegido={f.reward_product_id}
+                onElegir={p => setF({
+                  ...f,
+                  reward_product_id: p?.id ?? null,
+                  reward_text: p?.name ?? f.reward_text,
+                })} />
               <p className="text-[11px] text-gray-400 mt-1 leading-snug">
                 Al canjear, el premio entra al carrito en ₡0 y el inventario baja solo. Así el
                 costo del programa aparece en los reportes en vez de ser plata que desaparece.
@@ -991,6 +987,92 @@ const ElPrograma: React.FC<{
           </div>
         )}
       </div>
+    </div>
+  );
+};
+
+/**
+ * ELEGIR EL PRODUCTO DEL PREMIO, BUSCANDO.
+ *
+ * Era una lista desplegable con el catálogo entero. En un negocio con treinta
+ * productos se aguanta; con cuatrocientos —que es lo normal en una ferretería
+ * o una pulpería— hay que bajar una lista interminable buscando a ojo, y el
+ * desplegable del navegador ni siquiera deja escribir para filtrar.
+ *
+ * Con un campo de texto se teclea «café» y quedan tres. El producto elegido se
+ * muestra como una ficha, no como texto en el campo: así queda claro que ya
+ * hay uno puesto y que escribir es para cambiarlo.
+ */
+const BuscadorDeProducto: React.FC<{
+  productos: Array<{ id: string; name: string; unit_price: number }>;
+  elegido: string | null;
+  onElegir: (p: { id: string; name: string; unit_price: number } | null) => void;
+}> = ({ productos, elegido, onElegir }) => {
+  const [q, setQ] = useState('');
+  const [abierto, setAbierto] = useState(false);
+  const puesto = productos.find(p => p.id === elegido) ?? null;
+
+  const encontrados = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    /* Sin texto, los primeros del catálogo: una lista vacía parecería que el
+       negocio no tiene productos. */
+    if (!t) return productos.slice(0, 8);
+    return productos.filter(p => p.name.toLowerCase().includes(t)).slice(0, 8);
+  }, [productos, q]);
+
+  if (puesto) {
+    return (
+      <div className="flex items-center gap-2 rounded-lg border-2 border-emerald-200 bg-emerald-50/60 px-3 py-2">
+        <Gift size={15} className="text-emerald-600 shrink-0" />
+        <span className="flex-1 min-w-0 text-sm font-bold text-gray-900 truncate">
+          {puesto.name}
+          <span className="font-normal text-gray-500"> · {fmt(puesto.unit_price)}</span>
+        </span>
+        <button type="button" onClick={() => { onElegir(null); setQ(''); setAbierto(true); }}
+          className="shrink-0 text-xs font-bold text-gray-500 hover:text-red-600">
+          Cambiar
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative">
+      <div className="relative">
+        <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+        <input
+          value={q}
+          onChange={e => { setQ(e.target.value); setAbierto(true); }}
+          onFocus={() => setAbierto(true)}
+          /* El cierre se retrasa para que el clic en un resultado llegue antes
+             de que la lista desaparezca: sin esto, tocar un producto no hace
+             nada y parece que la pantalla está trabada. */
+          onBlur={() => setTimeout(() => setAbierto(false), 150)}
+          placeholder="Buscá el producto por nombre…"
+          className="w-full border border-gray-200 rounded-lg pl-8 pr-3 py-2 text-sm" />
+      </div>
+      {abierto && (
+        <div className="absolute z-20 left-0 right-0 mt-1 rounded-lg border border-gray-200 bg-white shadow-lg max-h-56 overflow-y-auto divide-y divide-gray-50">
+          {encontrados.length === 0 ? (
+            <p className="px-3 py-2 text-sm text-gray-400">
+              Ningún producto se llama así.
+            </p>
+          ) : encontrados.map(p => (
+            <button key={p.id} type="button"
+              onMouseDown={e => e.preventDefault()}
+              onClick={() => { onElegir(p); setAbierto(false); }}
+              className="w-full text-left px-3 py-2 text-sm hover:bg-emerald-50">
+              <b className="text-gray-900">{p.name}</b>
+              <span className="text-gray-400"> · {fmt(p.unit_price)}</span>
+            </button>
+          ))}
+          {!q.trim() && productos.length > 8 && (
+            <p className="px-3 py-1.5 text-[11px] text-gray-400">
+              Y {productos.length - 8} más. Escribí para buscar.
+            </p>
+          )}
+        </div>
+      )}
     </div>
   );
 };
