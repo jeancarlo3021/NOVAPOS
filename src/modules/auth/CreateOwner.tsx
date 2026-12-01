@@ -5,7 +5,7 @@ import { supabase, motivoDeFuncion } from '@/lib/supabase';
 import { plansService, Plan } from '@/services/users/plansService';
 import { useAuth } from '@/context/AuthContext';
 import { Link } from 'react-router-dom';
-import { Plus, Trash2, AlertCircle, CheckCircle, Settings, Mail, Lock, DatabaseBackup, Building2, Calendar, RefreshCw, Power, Clock, TrendingUp, Users, Users2, AlertTriangle, X, Receipt, FileText, Search, Sparkles, Layers, Truck, Pencil, MoreHorizontal, KeyRound, Package, BarChart3, MessageCircle, Wallet, Calculator, Phone, Scale, Server, Globe, Megaphone, PackageX, UtensilsCrossed, ShieldCheck } from 'lucide-react';
+import { Plus, Trash2, AlertCircle, CheckCircle, Settings, Mail, Lock, DatabaseBackup, Building2, Calendar, RefreshCw, Power, Clock, TrendingUp, Users, Users2, AlertTriangle, X, Receipt, FileText, Search, Sparkles, Layers, Truck, Pencil, MoreHorizontal, KeyRound, Package, BarChart3, MessageCircle, Wallet, Calculator, Phone, Scale, Server, Globe, Megaphone, PackageX, UtensilsCrossed, ShieldCheck, Stamp } from 'lucide-react';
 import { Users as UsersModule } from '@/modules/users/Users';
 import { DaysTag } from './components/DaysTag';
 import { RenewModal } from './components/RenewModal';
@@ -30,6 +30,7 @@ import { NotifyPhoneModal } from './components/NotifyPhoneModal';
 import { WaReminderModal } from './components/WaReminderModal';
 import { TenantGroupView } from './components/TenantGroupView';
 import { UsageReportsView } from './components/UsageReportsView';
+import { PuntosToolsView } from './components/PuntosToolsView';
 import { InfraCostView } from './components/InfraCostView';
 import { LandingEditorView } from './components/LandingEditorView';
 import { AnunciosView } from './components/AnunciosView';
@@ -90,7 +91,7 @@ function effectiveEndsAt(o: {
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-type AdminTab = 'businesses' | 'groups' | 'usage' | 'fe_log' | 'fe_verificar' | 'reception_log' | 'alanube_reports' | 'receipts' | 'sandbox' | 'team' | 'whatsapp' | 'vendor_payments' | 'infra' | 'landing' | 'anuncios' | 'analizar_plan';
+type AdminTab = 'puntos_tools' | 'businesses' | 'groups' | 'usage' | 'fe_log' | 'fe_verificar' | 'reception_log' | 'alanube_reports' | 'receipts' | 'sandbox' | 'team' | 'whatsapp' | 'vendor_payments' | 'infra' | 'landing' | 'anuncios' | 'analizar_plan';
 
 export const CreateOwner: React.FC = () => {
   const { refreshPlan } = useAuth();
@@ -1097,6 +1098,7 @@ export const CreateOwner: React.FC = () => {
             { id: 'sandbox'    as AdminTab, label: 'Sandbox',      icon: Sparkles },
             { id: 'whatsapp'   as AdminTab, label: 'WhatsApp',     icon: MessageCircle },
             { id: 'vendor_payments' as AdminTab, label: 'Proveedores', icon: Wallet },
+            { id: 'puntos_tools' as AdminTab, label: 'Puntos y sellos', icon: Stamp },
             { id: 'infra'      as AdminTab, label: 'Infraestructura', icon: Server },
             { id: 'analizar_plan' as AdminTab, label: 'Analizar plan', icon: Calculator },
             { id: 'landing'    as AdminTab, label: 'Página pública', icon: Globe },
@@ -1209,6 +1211,12 @@ export const CreateOwner: React.FC = () => {
       {activeTab === 'landing' && (
         <div className="max-w-5xl mx-auto p-6">
           <LandingEditorView />
+        </div>
+      )}
+
+      {activeTab === 'puntos_tools' && (
+        <div className="max-w-5xl mx-auto p-6">
+          <PuntosToolsView />
         </div>
       )}
 
