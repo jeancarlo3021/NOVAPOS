@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { prefetchCommonRoutes } from '@/utils/prefetchRoutes';
 import { ModuleGuideButton } from '@/components/ModuleGuideButton';
+import { BienvenidaDemo } from '@/components/BienvenidaDemo';
 import { GuideHighlight } from '@/components/GuideHighlight';
 import { ShareLocationToggle } from '@/components/ShareLocationToggle';
 import { PaymentReminderModal } from '@/components/PaymentReminderModal';
@@ -109,6 +110,7 @@ export const MainLayout = () => {
             enterarse. */}
         <PaymentReminderModal />
         <ModuleGuideButton />
+        <BienvenidaDemo />
         <GuideHighlight />
         <ShareLocationToggle />
       </div>
@@ -136,6 +138,7 @@ export const MainLayout = () => {
           {/* Ayuda del módulo: va en el layout para que TODA pantalla la tenga
               sin tener que tocarla una por una. */}
           <ModuleGuideButton />
+        <BienvenidaDemo />
           <GuideHighlight />
           <ShareLocationToggle />
           {/* Barra inferior (solo móvil): menú + actualizar/limpiar caché. */}

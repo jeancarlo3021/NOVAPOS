@@ -4,6 +4,7 @@ import { HelpCircle, X, Check, Lightbulb, AlertTriangle, ArrowRight, PlayCircle 
 import { GuideTour } from '@/components/GuideTour';
 import { guideForPath, type ModuleGuide } from '@/modules/help/moduleGuides';
 import { useAuth } from '@/context/AuthContext';
+import { AsistenteDelModulo } from '@/components/AsistenteDelModulo';
 
 /** La guía de cada módulo se muestra sola UNA vez por dispositivo. */
 const seenKey = (k: string) => `guide_seen_${k}`;
@@ -107,6 +108,10 @@ const GuidePanel: React.FC<{
       </div>
 
       <div className="flex-1 overflow-y-auto no-scrollbar p-4 space-y-3">
+        {/* Primero el caso de QUIEN está leyendo: los pasos escritos valen
+            mucho más cuando uno sabe si su catálogo está vacío o no. */}
+        <AsistenteDelModulo moduloKey={guide.key} titulo={guide.title} intro={guide.intro} />
+
         {/* Requisitos ANTES de los pasos: la causa número uno de "no me sirve"
             no es que el módulo falle, es que falta configurar lo de antes. */}
         {!!guide.requires?.length && (
