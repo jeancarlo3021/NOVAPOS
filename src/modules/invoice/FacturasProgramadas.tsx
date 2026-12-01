@@ -74,6 +74,25 @@ const FRECUENCIAS: Array<{ id: string; label: string; porMes: boolean }> = [
 const etiquetaFrecuencia = (f: string) => FRECUENCIAS.find(x => x.id === f)?.label ?? f;
 const esPorMes = (f: string) => FRECUENCIAS.find(x => x.id === f)?.porMes ?? true;
 
+/**
+ * LOS COMPROBANTES QUE PUEDE SACAR UNA PROGRAMACIÓN.
+ *
+ * El tiquete CORRIENTE va primero y es el que viene puesto: es el que usa el
+ * 98% de las ventas del sistema, y el único que sirve en un negocio sin
+ * facturación electrónica. Esto nació atado a Hacienda, y un alquiler que se
+ * cobra todos los meses es lo mismo tenga el negocio FE o no.
+ */
+const COMPROBANTES: Array<{ id: string; label: string; para: string; electronico: boolean }> = [
+  { id: 'ticket', electronico: false, label: 'Tiquete corriente',
+    para: 'Una venta normal. Queda registrada, entra en los reportes y, si es a crédito, en cuentas por cobrar. No va a Hacienda.' },
+  { id: 'factura_electronica', electronico: true, label: 'Factura electrónica',
+    para: 'Va a Hacienda. Necesita un cliente con cédula.' },
+  { id: 'tiquete_electronico', electronico: true, label: 'Tiquete electrónico',
+    para: 'Va a Hacienda. No necesita datos del cliente.' },
+];
+const esElectronico = (t: string) => COMPROBANTES.find(x => x.id === t)?.electronico ?? false;
+const etiquetaComprobante = (t: string) => COMPROBANTES.find(x => x.id === t)?.label ?? t;
+
 const ESTADOS: Record<string, { texto: string; clase: string }> = {
   active: { texto: 'activa', clase: 'bg-emerald-100 text-emerald-700' },
   paused: { texto: 'pausada', clase: 'bg-gray-200 text-gray-600' },
@@ -131,9 +150,11 @@ export const FacturasProgramadas: React.FC = () => {
   const correr = async (p: Programacion) => {
     if (!window.confirm(
       `¿Sacar la factura de «${p.name}» ahora?\n\n`
-      + (p.auto_emit
-        ? 'Se va a emitir a Hacienda. Una factura electrónica solo se anula con nota de crédito.'
-        : 'Se va a crear la factura sin enviarla a Hacienda, para que la revisés.'))) return;
+      + (!esElectronico(p.document_type)
+        ? 'Se va a registrar la venta. No va a Hacienda.'
+        : p.auto_emit
+          ? 'Se va a emitir a Hacienda. Una factura electrónica solo se anula con nota de crédito.'
+          : 'Se va a crear la factura sin enviarla a Hacienda, para que la revisés.'))) return;
     setCorriendo(p.id); setMsg(null);
     try {
       const r = await apiFetch<any>(`/facturas-programadas/${p.id}/correr`, { method: 'POST' }, 60000);
@@ -264,14 +285,19 @@ export const FacturasProgramadas: React.FC = () => {
                       <span className={`text-[10px] font-black uppercase px-1.5 py-0.5 rounded-full ${e.clase}`}>
                         {e.texto}
                       </span>
-                      {/* Lo más importante de la fila: si sale sola o espera. */}
+                      {/* Lo más importante de la fila: qué comprobante sale y si
+                          se manda solo. En una venta corriente «espera revisión»
+                          sería mentira: no hay nada que revisar ni que enviar. */}
                       <span className={`text-[10px] font-black uppercase px-1.5 py-0.5 rounded-full ${
-                        p.auto_emit ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-500'}`}>
-                        {p.auto_emit ? 'se emite sola' : 'espera revisión'}
+                        !esElectronico(p.document_type) ? 'bg-slate-100 text-slate-600'
+                        : p.auto_emit ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-500'}`}>
+                        {!esElectronico(p.document_type) ? 'venta corriente'
+                          : p.auto_emit ? 'se emite sola' : 'espera revisión'}
                       </span>
                     </p>
                     <p className="text-sm text-gray-600 mt-0.5">
                       {p.customer_name ?? 'Sin cliente'} · {fmt(totalDe(p.items ?? []))} ·{' '}
+                      {etiquetaComprobante(p.document_type)} ·{' '}
                       {etiquetaFrecuencia(p.frequency)}
                       {esPorMes(p.frequency) && (
                         p.day_of_month === 0 ? ', el último día del mes'
@@ -408,7 +434,7 @@ const FormularioProgramacion: React.FC<{
     inicial?.items?.length ? inicial.items : [{ name: '', quantity: 1, unit_price: 0, iva_rate: 13 }]);
   const [frequency, setFrequency] = useState(inicial?.frequency ?? 'mensual');
   const [dayOfMonth, setDayOfMonth] = useState<number>(inicial?.day_of_month ?? 1);
-  const [documentType, setDocumentType] = useState(inicial?.document_type ?? 'factura_electronica');
+  const [documentType, setDocumentType] = useState(inicial?.document_type ?? 'ticket');
   const [paymentMethod, setPaymentMethod] = useState(inicial?.payment_method ?? 'credit');
   const [notes, setNotes] = useState(inicial?.notes ?? '');
   const [endOn, setEndOn] = useState(String(inicial?.end_on ?? '').slice(0, 10));
@@ -454,6 +480,12 @@ const FormularioProgramacion: React.FC<{
       setError('Una factura electrónica necesita un cliente con cédula. '
         + 'Elegí el cliente, o cambiá el comprobante a tiquete.'); return;
     }
+    /* Una venta a crédito sin cliente no se puede cobrar: la cuenta por cobrar
+       quedaría a nombre de nadie, y nadie la va a ir a cobrar. */
+    if (paymentMethod === 'credit' && !cliente.id && !cliente.name.trim()) {
+      setError('Una venta a crédito necesita saber a quién se le cobra. '
+        + 'Elegí el cliente, o cambiá «cómo se cobra».'); return;
+    }
     setGuardando(true); setError('');
     try {
       const cuerpo = {
@@ -471,7 +503,8 @@ const FormularioProgramacion: React.FC<{
         frequency, day_of_month: esPorMes(frequency) ? dayOfMonth : null,
         end_on: endOn || null,
         max_runs: maxRuns ? Number(maxRuns) : null,
-        auto_emit: autoEmit, discount_stock: discountStock,
+        auto_emit: esElectronico(documentType) && autoEmit,
+        discount_stock: discountStock,
       };
       if (inicial) {
         await apiFetch(`/facturas-programadas/${inicial.id}`, { method: 'PUT', body: JSON.stringify(cuerpo) });
@@ -634,8 +667,7 @@ const FormularioProgramacion: React.FC<{
               <label className="block text-xs font-bold text-gray-600 mb-1">Comprobante</label>
               <select value={documentType} onChange={e => setDocumentType(e.target.value)}
                 className="w-full border border-gray-200 rounded-lg px-2 py-2 text-sm bg-white">
-                <option value="factura_electronica">Factura electrónica</option>
-                <option value="tiquete_electronico">Tiquete electrónico</option>
+                {COMPROBANTES.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}
               </select>
             </div>
             <div>
@@ -651,6 +683,10 @@ const FormularioProgramacion: React.FC<{
             </div>
           </div>
 
+          <p className="text-[11px] text-gray-500 leading-snug -mt-1">
+            {COMPROBANTES.find(x => x.id === documentType)?.para}
+          </p>
+
           <div>
             <label className="block text-xs font-bold text-gray-600 mb-1">
               Nota del comprobante <span className="text-gray-400 font-normal">(opcional)</span>
@@ -660,7 +696,10 @@ const FormularioProgramacion: React.FC<{
               className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm" />
           </div>
 
-          {/* La decisión que importa. */}
+          {/* La decisión que importa — solo cuando hay algo que mandar.
+              En una venta corriente este interruptor no haría nada, y un
+              interruptor que no hace nada es peor que no tenerlo. */}
+          {esElectronico(documentType) && (
           <label className="flex items-start gap-2 rounded-xl border-2 border-gray-200 p-3 cursor-pointer">
             <input type="checkbox" checked={autoEmit} onChange={e => setAutoEmit(e.target.checked)}
               className="w-5 h-5 rounded text-blue-600 mt-0.5 shrink-0" />
@@ -675,6 +714,7 @@ const FormularioProgramacion: React.FC<{
               </span>
             </span>
           </label>
+          )}
 
           <label className="flex items-start gap-2 cursor-pointer">
             <input type="checkbox" checked={discountStock} onChange={e => setDiscountStock(e.target.checked)}
