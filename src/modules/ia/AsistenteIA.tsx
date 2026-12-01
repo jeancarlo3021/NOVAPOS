@@ -25,6 +25,7 @@ interface Respuesta {
 
 const SUGERENCIAS = [
   '¿Cuánto vendí este mes?',
+  '¿Por qué no cuadró el cierre?',
   '¿Qué producto me deja más plata?',
   '¿Quién me compra más?',
   '¿Cuánto gasté este mes?',
@@ -88,8 +89,12 @@ export const AsistenteIA: React.FC<{ onClose: () => void }> = ({ onClose }) => {
             <div key={i} className="space-y-1.5">
               <p className="text-right"><span className="inline-block bg-violet-600 text-white text-sm font-semibold px-3 py-1.5 rounded-2xl rounded-br-sm max-w-[85%]">{h.pregunta}</span></p>
               <div className="bg-gray-50 border border-gray-200 rounded-2xl rounded-bl-sm px-3 py-2">
-                <p className="text-sm text-gray-900">{h.texto}</p>
-                {h.detalle && <p className="text-[11px] text-gray-600 mt-1">{h.detalle}</p>}
+                {/* `whitespace-pre-line`: las respuestas vienen con saltos de
+                    línea —el arqueo método por método, las pistas de un
+                    faltante— y sin esto se aplastan en un párrafo corrido
+                    donde no se distingue una pista de la siguiente. */}
+                <p className="text-sm text-gray-900 whitespace-pre-line">{h.texto}</p>
+                {h.detalle && <p className="text-[11px] text-gray-600 mt-1 whitespace-pre-line leading-relaxed">{h.detalle}</p>}
                 {/* De dónde salió el número: sin esto, no se puede verificar. */}
                 {h.fuente && <p className="text-[10px] text-gray-400 mt-1">{h.fuente}</p>}
                 {/* No entendió: en vez de dejar a alguien reescribiendo la
