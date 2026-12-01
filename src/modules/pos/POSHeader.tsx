@@ -1,6 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Home, AlertCircle, CheckCircle, X, DollarSign, LockKeyhole, RefreshCw, Ban, ArrowDownCircle, ArrowUpCircle, Printer, Inbox, Package } from 'lucide-react';
+import { Home, AlertCircle, CheckCircle, X, DollarSign, LockKeyhole, RefreshCw, Ban, ArrowDownCircle, ArrowUpCircle, Printer, Inbox, Package, Stamp } from 'lucide-react';
 import { CashSession } from '@/types/Types_POS';
 import { readCaja } from '@/hooks/useCaja';
 import brandLogo from '@/assets/brand/logo.svg';
@@ -25,6 +25,8 @@ interface POSHeaderProps {
   onCloseCash: () => void;
   onVoidInvoice?: () => void;
   onReprintInvoice?: () => void;
+  /** Abre la caja del programa de puntos: sellar y canjear sin salir del cobro. */
+  onPuntos?: () => void;
   /** Entregar un apartado: sus artículos entran al carrito. */
   onShowReservations?: () => void;
   /** Apartar lo que hay en el carrito. Solo aparece si hay algo que apartar. */
@@ -52,6 +54,7 @@ export const POSHeader: React.FC<POSHeaderProps> = ({
   onCloseCash,
   onVoidInvoice,
   onReprintInvoice,
+  onPuntos,
   onShowReservations,
   onReservar,
   onSync,
@@ -101,6 +104,19 @@ export const POSHeader: React.FC<POSHeaderProps> = ({
           >
             <Printer size={15} />
             <span className="hidden lg:inline">Reimprimir</span>
+          </button>
+        )}
+
+        {/* Puntos y sellos — con el cliente enfrente, sellar y canjear tiene
+            que estar a un toque desde la caja, no a tres pantallas. */}
+        {onPuntos && (
+          <button
+            onClick={onPuntos}
+            className="flex items-center gap-1.5 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-sm font-semibold px-3 py-2 rounded-lg transition min-h-9"
+            title="Sellar o canjear puntos"
+          >
+            <Stamp size={15} />
+            <span className="hidden lg:inline">Puntos</span>
           </button>
         )}
 

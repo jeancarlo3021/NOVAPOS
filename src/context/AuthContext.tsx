@@ -179,6 +179,15 @@ export interface Tenant {
 }
 
 export interface PlanFeatures {
+  /**
+   * PUNTOS Y SELLOS. Se vende aparte del resto del sistema.
+   *
+   * Un negocio puede comprar nada más esto: la pantalla del programa no
+   * necesita el punto de venta para operar —los sellos se suman a mano
+   * escaneando el código del cliente—, así que esta función no depende de
+   * ninguna otra.
+   */
+  loyalty: boolean;
   // ── Módulos principales ────────────────────────────────────────────────────
   pos: boolean;
   inventory: boolean;
@@ -365,6 +374,8 @@ export interface PlanFeatures {
 }
 
 export const DEFAULT_FEATURES: PlanFeatures = {
+  /* Puntos y sellos se vende aparte: no viene en el plan base. */
+  loyalty: false,
   pos: true,
   inventory: false,
   reports: false,
@@ -471,6 +482,7 @@ export const DEFAULT_FEATURES: PlanFeatures = {
 };
 
 export const FULL_FEATURES: PlanFeatures = {
+  loyalty: true,
   pos: true,
   inventory: true,
   reports: true,

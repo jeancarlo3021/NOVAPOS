@@ -38,6 +38,7 @@ export const DEMO_GROUPS: Array<{ group: string; modules: DemoModule[] }> = [
       { key: 'accounts_receivable', label: 'Cuentas por cobrar' },
       { key: 'crm_leads', label: 'Leads (seguimiento)' },
       { key: 'promotions', label: 'Promociones' },
+      { key: 'loyalty', label: 'Puntos y sellos', hint: 'Tarjeta de cliente; se vende aparte del resto' },
     ],
   },
   /**

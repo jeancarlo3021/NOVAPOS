@@ -28,7 +28,7 @@ import {
   ChevronRight,
   ChevronDown,
   BadgeInfo,
-  Inbox, Layers, Send, UserCheck, Undo2, Calculator, Building2, Smartphone, QrCode, Store, CalendarDays, CalendarPlus, ShieldCheck, TrendingUp, MonitorPlay, Crosshair, Users2, Bookmark, Printer, Link2, CalendarClock } from 'lucide-react';
+  Inbox, Layers, Send, UserCheck, Undo2, Calculator, Building2, Smartphone, QrCode, Store, CalendarDays, CalendarPlus, ShieldCheck, TrendingUp, MonitorPlay, Crosshair, Users2, Bookmark, Printer, Link2, CalendarClock, Stamp } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import type { PlanFeatures } from '@/context/AuthContext';
 import { useAssistedMode } from '@/hooks/useAssistedMode';
@@ -78,6 +78,7 @@ const NAV_GROUPS: NavGroup[] = [
       { name: 'Punto de Venta', to: '/pos',          icon: ShoppingCart,    feature: 'pos',          module: 'pos', hideForRoles: ['cajero', 'agente'] },
       { name: 'Proformas',      to: '/proformas',    icon: FileText,        feature: 'proformas'    },
       { name: 'Programadas',    to: '/facturas-programadas', icon: CalendarClock, feature: 'always' },
+      { name: 'Puntos y sellos', to: '/puntos',      icon: Stamp,           feature: 'loyalty' },
       { name: 'POS Electrónico', to: '/fe-pos',      icon: Receipt,         feature: 'fe_pos' },
       { name: 'FE Facturas',    to: '/fe-facturas',  icon: FileText,        feature: 'electronic_invoice' },
       { name: 'FE Recepción',   to: '/fe-recepcion', icon: Inbox, feature: 'electronic_invoice', },

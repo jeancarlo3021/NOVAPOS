@@ -81,6 +81,9 @@ const FeInvoicesDashboard      = lazy(() => import('./modules/hacienda/FeInvoice
 const D150Report               = lazy(() => import('./modules/hacienda/D150Report').then(m => ({ default: m.D150Report })));
 const FeposMain                = lazy(() => import('./modules/hacienda/FeposMain').then(m => ({ default: m.FeposMain })));
 const FacturasProgramadas      = lazy(() => import('./modules/invoice/FacturasProgramadas').then(m => ({ default: m.FacturasProgramadas })));
+const PuntosMain               = lazy(() => import('./modules/puntos/PuntosMain').then(m => ({ default: m.PuntosMain })));
+const TarjetaPublica           = lazy(() => import('./modules/puntos/TarjetaPublica').then(m => ({ default: m.TarjetaPublica })));
+const AltaTarjeta              = lazy(() => import('./modules/puntos/TarjetaPublica').then(m => ({ default: m.AltaTarjeta })));
 const ReceptionDashboard       = lazy(() => import('./modules/hacienda/ReceptionDashboard').then(m => ({ default: m.ReceptionDashboard })));
 
 function RouteFallback() {
@@ -122,6 +125,11 @@ function AppContent() {
               Fuera de ProtectedRoute por lo mismo que la mesa: el cliente no
               tiene cuenta, y todo cuelga del token. */}
           <Route path="/cliente/:token" element={<PortalCliente />} />
+
+          {/* La tarjeta de puntos del cliente: pública, sin cuenta y sin app.
+              `/alta/:slug` es el QR del mostrador; `/:codigo` es su tarjeta. */}
+          <Route path="/tarjeta/alta/:slug" element={<AltaTarjeta />} />
+          <Route path="/tarjeta/:codigo" element={<TarjetaPublica />} />
           {/* PANTALLA DEL CLIENTE (segundo monitor de la caja).
               Va fuera del layout: no lleva menú ni botones —el monitor puede ser
               táctil y lo toca cualquiera— y tiene que ocupar la pantalla entera.
@@ -157,6 +165,11 @@ function AppContent() {
                   sin facturación electrónica, porque puede dejar la factura
                   creada para que alguien la revise—. */}
               <Route path="/facturas-programadas" element={<FacturasProgramadas />} />
+              {/* Puntos y sellos. Se vende aparte del resto del sistema, así
+                  que va detrás de su propia función del plan. */}
+              <Route path="/puntos" element={
+                <PlanGuard feature="loyalty"><PuntosMain /></PlanGuard>
+              } />
               <Route path="/proformas" element={
                 <PlanGuard feature="proformas"><ProformasDashboard /></PlanGuard>
               } />

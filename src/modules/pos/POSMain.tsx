@@ -8,6 +8,7 @@ import { WindowQueueModal, useWindowQueue } from '@/modules/window/WindowQueueMo
 import { useDeviceRole } from '@/hooks/useDeviceRole';
 import { Monitor, ShoppingBag, X } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { PuntosPOSModal } from '@/modules/puntos/PuntosPOSModal';
 import { proformasService } from '@/services/proformas/proformasService';
 import { resolverClienteDeProforma } from '@/modules/proformas/clienteDeProforma';
 import { repreciarLinea } from './reprecioDeCarrito';
@@ -102,6 +103,8 @@ export const POSMain = () => {
    * mientras se está armando la venta. Queda la barra de abajo con la cuenta y
    * el total, y se abre al tocarla.
    */
+  /* Puntos y sellos: la caja del programa, a un toque desde el cobro. */
+  const [showPuntos, setShowPuntos] = useState(false);
   const { enCajon, setPlacement } = useCartPlacement();
   const carritoEnCajon = enCajon && !isListLayout;
   const { density, setDensity } = useCartDensity();
@@ -2236,6 +2239,7 @@ export const POSMain = () => {
         onCloseCash={() => setShowCloseModal(true)}
         onVoidInvoice={(currentSession && canVoidInvoice) ? () => setShowVoidModal(true) : undefined}
         onReprintInvoice={() => setShowReprintModal(true)}
+        onPuntos={planFeatures?.loyalty ? () => setShowPuntos(true) : undefined}
         onShowReservations={planFeatures.reservations ? () => setShowApartados(true) : undefined}
         onReservar={(planFeatures.reservations && cartItems.length > 0)
           ? () => setApartarCarrito(true) : undefined}
@@ -2501,6 +2505,8 @@ export const POSMain = () => {
         onPaymentSuccess={() => {}}
         onPaymentError={setError}
       />
+
+      {showPuntos && <PuntosPOSModal onClose={() => setShowPuntos(false)} />}
 
       {/* ── Primera vez: cómo ver los productos ─────────────────────────── */}
       {vistaProductos.pendiente && (
