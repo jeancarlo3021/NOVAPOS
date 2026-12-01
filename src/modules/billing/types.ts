@@ -119,6 +119,68 @@ export function billService(subtotal: number, isDelivery?: boolean, cfg?: Servic
   return Math.round(subtotal * (cfg?.rate ?? SERVICE_RATE));
 }
 
+/**
+ * LOS TOTALES DE UNA CUENTA, en un solo lugar.
+ *
+ * Esta cuenta se hacía en TRES lados —el panel de la mesa, el papel de la
+ * cuenta y el cobro— y cada uno con su propio orden de redondeos. Mientras
+ * fueron idénticas no se notó; al agregar el descuento manual, el panel lo
+ * calculaba sobre valores redondeados y el cobro sobre los crudos, y el
+ * servicio podía salir un colón distinto. Un colón es poco, pero es la clase
+ * de diferencia que el cliente ve entre lo que le dijo el mesero y lo que
+ * dice el papel, y nadie puede explicarle de dónde salió.
+ *
+ * Las reglas que codifica, todas de Costa Rica:
+ *
+ *  · El descuento manual va DESPUÉS de las promociones, sobre lo que queda.
+ *    Encadenarlos al revés le descuenta dos veces al mismo plato.
+ *  · El servicio se calcula sobre el consumo ya descontado: cobrarlo sobre el
+ *    precio de lista sería cobrar servicio por plata que nadie pagó.
+ *  · El servicio NO lleva IVA, y no se cobra en los pedidos para llevar.
+ *  · El IVA va sobre el consumo descontado, no sobre el servicio.
+ */
+export interface TotalesCuenta {
+  /** Suma de las líneas, con adicionales, sin ningún descuento. */
+  subtotal: number;
+  descPromos: number;
+  descManual: number;
+  /** Los dos descuentos juntos: es lo que viaja como descuento de la factura. */
+  descuento: number;
+  /** Consumo ya descontado. Base del servicio y del IVA. */
+  neto: number;
+  servicio: number;
+  impuesto: number;
+  total: number;
+}
+
+export function totalesDeCuenta(p: {
+  subtotal: number;
+  /** Descuento de las promociones, ya calculado por su motor. */
+  descuentoPromos?: number;
+  /** Descuento manual, en PORCENTAJE (0–100). */
+  descuentoPct?: number;
+  isDelivery?: boolean;
+  svc?: ServiceCfg;
+  taxEnabled?: boolean;
+  /** Fracción: 0.13, no 13. */
+  taxRate?: number;
+}): TotalesCuenta {
+  const subtotal = Math.round(Number(p.subtotal) || 0);
+  const descPromos = Math.round(Math.max(0, Number(p.descuentoPromos) || 0));
+  const trasPromos = Math.max(0, subtotal - descPromos);
+  const pct = Math.max(0, Math.min(100, Number(p.descuentoPct) || 0));
+  const descManual = Math.round(trasPromos * pct / 100);
+  const neto = Math.max(0, trasPromos - descManual);
+  const servicio = billService(neto, p.isDelivery, p.svc);
+  const impuesto = p.taxEnabled ? Math.round(neto * (Number(p.taxRate) || 0)) : 0;
+  return {
+    subtotal, descPromos, descManual,
+    descuento: descPromos + descManual,
+    neto, servicio, impuesto,
+    total: neto + servicio + impuesto,
+  };
+}
+
 // Paleta para distinguir cuentas activas en el mapa.
 export const BILL_COLORS = [
   '#ef4444', '#f97316', '#eab308', '#84cc16',

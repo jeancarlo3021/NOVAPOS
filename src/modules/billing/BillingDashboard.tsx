@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Receipt, Grid as GridIcon, ArrowLeft } from 'lucide-react';
+import { Receipt, Grid as GridIcon, ArrowLeft, Printer } from 'lucide-react';
 import { useTenantId } from '@/hooks/useTenant';
 import { useAuth } from '@/context/AuthContext';
 import { MapItemShape } from '@/modules/tables/MapShapes';
@@ -12,13 +12,16 @@ import { SplitBillModal } from './SplitBillModal';
 import { billingService, findOpenBillForSpot } from './billingService';
 import { printBillTicket } from './printBill';
 import type { Bill, BillItem, CobrableKind, SpotRef } from './types';
-import { billSubtotal, billService, billItemTotal, itemsSinMandar, proximaRonda, serviceCfgDe } from './types';
+import { billSubtotal, billService, billItemTotal, itemsSinMandar, proximaRonda, serviceCfgDe, totalesDeCuenta } from './types';
 import { cacheGet, cacheKey } from '@/utils/offlineCache';
 import { useLlamadasMesa, numeroDeEtiqueta } from './useLlamadasMesa';
 import { usePOSPromotions } from '@/hooks/POS/usePOSPromotions';
 import { useCashSession } from '@/hooks/useCashSession';
 import { PaymentConfirmationModal, type PaymentData } from '@/modules/pos/cashManagement/PaymentConfirmationModal';
 import { cobrarCuenta, type LineaCobro } from '@/services/pos/cobrarCuenta';
+import { AutorizacionPinModal } from '@/components/AutorizacionPinModal';
+import { POSCustomerSearch } from '@/modules/pos/POSCustomerSearch';
+import { ReprintInvoiceModal } from '@/modules/pos/ReprintInvoiceModal';
 import { estimarPromosDeCuenta } from '@/services/promotions/promotionsService';
 import { BarraLlamadas } from './BarraLlamadas';
 
@@ -62,6 +65,73 @@ function medidaDe(it: MapItem): { w: number; h: number } {
   return { w: 100, h: 100 };
 }
 
+/**
+ * EL MENÚ DE «GUARDAR».
+ *
+ * Guardar y mandar a cocina siguen siendo un solo gesto —el mesero termina la
+ * ronda y la suelta—, pero faltaban las dos salidas de cuando el papel no
+ * llegó: la impresora sin cinta, el papel mojado, la comanda que alguien tiró.
+ * Hasta hoy la única forma de recuperarla era volver a teclear el pedido, que
+ * encima lo mandaba como ronda nueva y la cocina lo preparaba otra vez.
+ *
+ * Las dos reimpresiones salen marcadas como REIMPRESIÓN en el papel.
+ */
+const MenuGuardar: React.FC<{
+  pendientes: number;
+  hayRondas: boolean;
+  onGuardar: () => void;
+  onUltima: () => void;
+  onTodas: () => void;
+  onClose: () => void;
+}> = ({ pendientes, hayRondas, onGuardar, onUltima, onTodas, onClose }) => (
+  <div className="fixed inset-0 z-[60] bg-black/50 flex items-end sm:items-center justify-center p-4"
+    onClick={onClose}>
+    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden"
+      onClick={e => e.stopPropagation()}>
+      <div className="px-5 py-4 border-b border-gray-100">
+        <p className="font-black text-gray-900">¿Qué querés hacer?</p>
+      </div>
+      <div className="p-3 space-y-2">
+        <button onClick={onGuardar}
+          className="w-full text-left px-4 py-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white">
+          <p className="font-black text-sm">
+            {pendientes > 0 ? `Guardar y mandar a cocina · ${pendientes}` : 'Guardar y volver'}
+          </p>
+          <p className="text-[11px] opacity-90">
+            {pendientes > 0
+              ? 'Manda solo las líneas nuevas y vuelve al mapa'
+              : 'No hay nada nuevo que mandar a cocina'}
+          </p>
+        </button>
+
+        <button onClick={onUltima} disabled={!hayRondas}
+          className="w-full text-left px-4 py-3 rounded-xl border-2 border-gray-200 hover:bg-gray-50 disabled:opacity-40">
+          <p className="font-black text-sm text-gray-900">Reimprimir la última comanda</p>
+          <p className="text-[11px] text-gray-500">
+            {hayRondas
+              ? 'El mismo papel de la última ronda, marcado REIMPRESIÓN'
+              : 'Todavía no se ha mandado ninguna ronda'}
+          </p>
+        </button>
+
+        <button onClick={onTodas} disabled={!hayRondas}
+          className="w-full text-left px-4 py-3 rounded-xl border-2 border-gray-200 hover:bg-gray-50 disabled:opacity-40">
+          <p className="font-black text-sm text-gray-900">Imprimir todas las comandas</p>
+          <p className="text-[11px] text-gray-500">
+            La cuenta entera, por si cocina perdió todo el pedido
+          </p>
+        </button>
+      </div>
+      <div className="px-3 pb-3">
+        <button onClick={onClose}
+          className="w-full py-2.5 rounded-xl border-2 border-gray-200 text-gray-600 font-bold text-sm hover:bg-gray-50">
+          Cancelar
+        </button>
+      </div>
+    </div>
+  </div>
+);
+
 const COBRABLE: CobrableKind[] = ['table', 'freeTable', 'seat'];
 function isCobrable(it: MapItem): boolean {
   return (COBRABLE as string[]).includes(it.kind);
@@ -103,6 +173,30 @@ export function BillingDashboard() {
     guardada: boolean;
   }>(null);
   const [cobrando, setCobrando] = useState(false);
+  /**
+   * DESCUENTO manual por cuenta, en porcentaje.
+   *
+   * Vive en memoria y no en la base a propósito: se aplica al final, justo
+   * antes de cobrar, y agregarle una columna a la cuenta pedía una migración
+   * para un dato que vive dos minutos. Lo que sí queda guardado es el
+   * descuento de la FACTURA, que es donde importa.
+   *
+   * El precio de esto: si se recarga la pantalla antes de cobrar, el descuento
+   * se pierde y hay que volver a ponerlo.
+   */
+  const [descuentos, setDescuentos] = useState<Record<string, number>>({});
+  /** Pidiendo el PIN para un descuento sobre el tope. */
+  const [pidiendoPinDesc, setPidiendoPinDesc] = useState<number | null>(null);
+  /** Eligiendo cliente (lo pide la factura electrónica). */
+  const [eligiendoCliente, setEligiendoCliente] = useState(false);
+  /** Cliente de la cuenta activa, para la factura electrónica. */
+  const [clienteFe, setClienteFe] = useState<any | null>(null);
+  /** Qué comprobante se emite al cobrar. */
+  const [tipoDoc, setTipoDoc] = useState<'ticket' | 'tiquete_electronico' | 'factura_electronica'>('ticket');
+  /** El menú que abre «Guardar». */
+  const [menuGuardar, setMenuGuardar] = useState(false);
+  /** Reimprimir una factura ya cobrada. */
+  const [reimprimirFactura, setReimprimirFactura] = useState(false);
   /**
    * La caja. En un negocio sin control de caja el hook la abre solo, así que el
    * mesero no tiene que saber que existe; donde sí lo hay, el cobro avisa que
@@ -149,6 +243,24 @@ export function BillingDashboard() {
    * pantalla lo lea por su lado: si el panel usara el 10 % clavado y el cobro
    * el configurado, la cuenta de la mesa y la factura saldrían distintas.
    */
+  /**
+   * El tope de descuento que la caja puede dar sin autorización.
+   *
+   * Es el MISMO de Ajustes → General que usa el punto de venta: si el negocio
+   * ya decidió hasta dónde puede un cajero, no tiene por qué decidirlo otra vez
+   * para el salón.
+   */
+  const topeDescuento = useMemo(() => {
+    if (!tenantId) return 100;
+    try {
+      const cached = cacheGet<any>(cacheKey(tenantId, 'settings_general'))
+                  ?? cacheGet<any>(cacheKey(tenantId, 'general_settings'));
+      const g = cached?.config ?? cached;
+      const n = Number(g?.maxDiscountPercent);
+      return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 100;
+    } catch { return 100; }
+  }, [tenantId]);
+
   const svcCfg = useMemo(() => {
     if (!tenantId) return serviceCfgDe(null);
     try {
@@ -348,10 +460,10 @@ export function BillingDashboard() {
   const charge = async () => {
     if (!activeBill || activeBill.items.length === 0 || !tenantId) return;
     const sub = billSubtotal(activeBill);
-    /* El 10 % va sobre lo que de verdad se consume, ya descontadas las
-       promociones: es el mismo neto que el panel mostró en la mesa. El
-       DESCUENTO en sí no viaja —lo aplica el POS con su propio motor— porque
-       restarlo acá también lo cobraría dos veces menos. */
+    /* Las promociones de ESTA cuenta, con el mismo motor que el panel y el
+       papel: sin esto la mesa cantaba un total y la factura cobraba otro. El
+       descuento resultante viaja como descuento DE LA FACTURA, así el
+       comprobante declara el precio real y la promoción como descuento. */
     const promosCuenta = estimarPromosDeCuenta(
       activeBill.items.map(it => ({
         product_id: it.product_id ?? '',
@@ -363,7 +475,23 @@ export function BillingDashboard() {
       })),
       promociones,
     );
-    const servicio = billService(Math.max(0, sub - promosCuenta.descuento), activeBill.is_delivery, svcCfg);
+    /**
+     * Los totales, con la MISMA función que el panel de la mesa.
+     *
+     * No es «la misma fórmula»: es la misma función. El mesero ya le dijo un
+     * total al cliente; dos copias de esta cuenta se separan en el primer
+     * cambio, y la diferencia la discute el cliente en la caja.
+     */
+    const t = totalesDeCuenta({
+      subtotal: sub,
+      descuentoPromos: promosCuenta.descuento,
+      descuentoPct: descuentos[activeBill.id] ?? 0,
+      isDelivery: activeBill.is_delivery,
+      svc: svcCfg,
+      taxEnabled: taxCfg.enabled,
+      taxRate: taxCfg.rate,
+    });
+    const servicio = t.servicio;
 
     // Primero se GUARDA: el POS cierra la cuenta por su id, así que tiene que
     // existir en la base con sus líneas antes de salir de esta pantalla.
@@ -419,15 +547,6 @@ export function BillingDashboard() {
      * componente.
      */
     /**
-     * Las cuentas se hacen IGUAL que en el panel, no parecido.
-     *
-     * El mesero ya le dijo un total al cliente. Si acá se calcula distinto —el
-     * IVA sobre el servicio, o el descuento restado dos veces— el papel sale
-     * con otro número que el de la mesa, y esa diferencia la discute el cliente
-     * en la caja. Es la misma fórmula de `BillPanel`: el IVA va sobre el
-     * consumo ya descontado, y el 10 % de servicio no lleva IVA.
-     */
-    /**
      * Sin caja abierta no se cobra, y se dice ANTES de pedir el pago.
      *
      * Donde el negocio no lleva control de caja el hook la abre solo y esto no
@@ -441,18 +560,15 @@ export function BillingDashboard() {
       return;
     }
 
-    const descuento = Math.round(promosCuenta.descuento);
-    const netoConsumo = Math.max(0, Math.round(sub) - descuento);
-    const impuesto = taxCfg.enabled ? Math.round(netoConsumo * taxCfg.rate) : 0;
     setGuardando(null);
     setCobro({
       lineas: lineas as any,
-      /* Subtotal del comprobante = suma de las líneas, servicio incluido. El
-         descuento viaja aparte, como descuento de la factura. */
-      subtotal: Math.round(sub) + Math.round(servicio),
-      descuento,
-      taxAmount: impuesto,
-      total: netoConsumo + Math.round(servicio) + impuesto,
+      /* Subtotal del comprobante = suma de las líneas, servicio incluido. Los
+         descuentos viajan aparte, como descuento de la factura. */
+      subtotal: t.subtotal + t.servicio,
+      descuento: t.descuento,
+      taxAmount: t.impuesto,
+      total: t.total,
       guardada: subio,
     });
   };
@@ -489,7 +605,9 @@ export function BillingDashboard() {
         taxAmount: cobro.taxAmount,
         total: cobro.total,
         pago,
-        clienteNombre: activeBill.customer_name ?? undefined,
+        documentType: tipoDoc,
+        clienteNombre: clienteFe?.name ?? activeBill.customer_name ?? undefined,
+        clienteId: clienteFe?.id ?? null,
         cajeroId: user?.id ?? null,
         cajeroNombre: user?.email ?? null,
         tableOrderId: activeBill.id,
@@ -539,6 +657,148 @@ export function BillingDashboard() {
    */
   const volverAlMapa = () => setSelectedSpotId(null);
 
+  /**
+   * PONER UN DESCUENTO a la cuenta.
+   *
+   * Hasta el tope configurado, el mesero lo pone solo. Por encima, lo autoriza
+   * quien tiene PIN —el dueño— y no se recorta en silencio: recortar sin
+   * explicar es lo que hace que el descuento termine pasando por fuera del
+   * sistema, de palabra, y sin quedar en ninguna parte.
+   */
+  const pedirDescuento = () => {
+    if (!activeBill) return;
+    const actual = descuentos[activeBill.id] ?? 0;
+    const txt = window.prompt(
+      `Descuento para ${activeSpotLabel || 'esta cuenta'} (%)\n`
+      + (topeDescuento < 100 ? `Hasta ${topeDescuento}% sin autorización.` : ''),
+      actual ? String(actual) : '');
+    if (txt === null) return;
+    const pct = Math.max(0, Math.min(100, Number(String(txt).replace(',', '.')) || 0));
+    if (pct === 0) { aplicarDescuento(0); return; }
+    if (pct > topeDescuento) { setPidiendoPinDesc(pct); return; }
+    aplicarDescuento(pct);
+  };
+
+  const aplicarDescuento = (pct: number) => {
+    if (!activeBill) return;
+    setDescuentos(prev => ({ ...prev, [activeBill.id]: pct }));
+    setAviso(pct > 0 ? `Descuento del ${pct}% aplicado a la cuenta` : 'Descuento quitado');
+    setTimeout(() => setAviso(''), 3500);
+  };
+
+  /**
+   * MANDAR A COCINA un conjunto de líneas.
+   *
+   * Está separado de «guardar y mandar» porque ahora hay tres caminos que
+   * imprimen lo mismo: la ronda nueva, la última ronda otra vez, y la cuenta
+   * entera. Si cada uno armara su propia llamada, el día que cambie algo del
+   * papel —la estación, la mesa, el mesero— se arreglaría en uno y se olvidaría
+   * en los otros dos.
+   */
+  const mandarACocina = async (
+    lineas: BillItem[],
+    opciones: { ronda?: number; reimpresion?: boolean } = {},
+  ) => {
+    if (!activeBill || !tenantId || lineas.length === 0) return;
+    const { posPrinterService } = await import('@/services/pos/posPrinterService');
+    const mesero = activeBill.waiter_name || activeBill.responsible_name;
+    /**
+     * La ESTACIÓN de cada plato, resuelta contra el menú de recetas.
+     *
+     * Es lo que manda el plato a la impresora correcta: la categoría es de
+     * venta (Bebidas, Postres) y la estación es de producción (Barra,
+     * Parrilla). Se vuelve a resolver acá y no se confía solo en lo que trae
+     * la línea porque la cuenta se guarda en la base SIN la estación: una
+     * cuenta abierta ayer, o abierta en otra tablet, llega sin ella y el
+     * plato se iría a la impresora equivocada —o a ninguna—.
+     */
+    const estaciones = new Map<string, string>();
+    try {
+      const { apiFetch } = await import('@/lib/api');
+      const menu = await apiFetch<any[]>('/recipes/menu');
+      for (const m of menu ?? []) if (m?.id && m?.station) estaciones.set(String(m.id), String(m.station));
+    } catch { /* sin menú de recetas se rutea por categoría, como antes */ }
+
+    await posPrinterService.printComandas(
+      activeBill.id.slice(-4),
+      lineas.map(it => ({
+        name: it.name,
+        quantity: it.quantity,
+        // La nota va en su propio campo, no pegada al nombre: así sale en la
+        // línea de abajo y no se pierde al recortar un nombre largo.
+        notes: [it.notes, (it.modifiers ?? []).map((m: any) => m.name).join(', ')]
+          .filter(Boolean).join(' · ') || undefined,
+        /**
+         * Las opciones CON su grupo, no solo como texto.
+         *
+         * El grupo («Término») es lo que deja imprimir la cocción arriba y los
+         * acompañamientos después. Con la nota sola hay que adivinarlo por el
+         * nombre de la opción, y «Medio» puede ser tanto un término como medio
+         * aguacate.
+         */
+        modifiers: (it.modifiers ?? []).map((m: any) => ({
+          group: m.group ?? m.group_name ?? null,
+          name: String(m.name ?? ''),
+        })),
+        category_id: it.category_id,   // para rutear a la impresora de su estación
+        station: it.station ?? (it.product_id ? estaciones.get(it.product_id) : undefined),
+      })),
+      tenantId,
+      activeBill.customer_name ?? undefined,
+      {
+        // En el salón lo que cocina busca es la MESA, no el consecutivo.
+        tableInfo: activeSpotLabel || activeBill.id.slice(-4),
+        // Una cuenta marcada para llevar se empaca, aunque venga del salón.
+        serviceMode: activeBill.is_delivery ? 'llevar' : 'mesa',
+        // Quién la tomó y qué tanda es: cocina reclama por las dos cosas.
+        waiter: mesero,
+        round: opciones.ronda,
+        reimpresion: opciones.reimpresion,
+        // El mesero lo pidió: si no se puede imprimir, tiene que saberlo.
+        exigirImpresora: true,
+      },
+    );
+  };
+
+  /**
+   * REIMPRIMIR: la última ronda, o la cuenta entera.
+   *
+   * El papel se moja, se pierde o la impresora se queda sin cinta, y hasta hoy
+   * la única salida era volver a teclear el pedido —que además lo mandaba como
+   * ronda nueva—. Va marcado como REIMPRESIÓN en grande: una comanda repetida
+   * que no lo diga es un plato que la cocina prepara dos veces.
+   */
+  const reimprimir = async (que: 'ultima' | 'todas') => {
+    if (!activeBill) return;
+    const ultima = activeBill.items.reduce((max, it) => Math.max(max, Number(it.ronda) || 0), 0);
+    const lineas = que === 'todas'
+      ? activeBill.items
+      : activeBill.items.filter(it => Number(it.ronda) === ultima);
+    if (lineas.length === 0) {
+      setAviso(que === 'ultima'
+        ? 'Todavía no se ha mandado ninguna ronda a cocina.'
+        : 'La cuenta no tiene líneas.');
+      setTimeout(() => setAviso(''), 5000);
+      return;
+    }
+    setGuardando('mandando');
+    try {
+      await mandarACocina(lineas, {
+        ronda: que === 'ultima' ? ultima : undefined,
+        reimpresion: true,
+      });
+      setAviso(que === 'ultima'
+        ? `Última ronda reimpresa · ${lineas.length} línea(s)`
+        : `Cuenta completa reimpresa · ${lineas.length} línea(s)`);
+      setTimeout(() => setAviso(''), 4000);
+    } catch (e) {
+      setAviso(`No se pudo reimprimir: ${e instanceof Error ? e.message : 'error'}`);
+      setTimeout(() => setAviso(''), 9000);
+    } finally {
+      setGuardando(null);
+    }
+  };
+
   const guardarYMandar = async () => {
     if (!activeBill || activeBill.items.length === 0 || !tenantId) return;
     const nuevas = itemsSinMandar(activeBill);
@@ -568,63 +828,7 @@ export function BillingDashboard() {
 
     // 2) MANDAR a cocina.
     try {
-      const { posPrinterService } = await import('@/services/pos/posPrinterService');
-      // Mesero que digitó (o responsable) — para que cocina sepa de quién es.
-      const mesero = activeBill.waiter_name || activeBill.responsible_name;
-      /**
-       * La ESTACIÓN de cada plato, resuelta contra el menú de recetas.
-       *
-       * Es lo que manda el plato a la impresora correcta: la categoría es de
-       * venta (Bebidas, Postres) y la estación es de producción (Barra,
-       * Parrilla). Se vuelve a resolver acá y no se confía solo en lo que trae
-       * la línea porque la cuenta se guarda en la base SIN la estación: una
-       * cuenta abierta ayer, o abierta en otra tablet, llega sin ella y el
-       * plato se iría a la impresora equivocada —o a ninguna—.
-       */
-      const estaciones = new Map<string, string>();
-      try {
-        const { apiFetch } = await import('@/lib/api');
-        const menu = await apiFetch<any[]>('/recipes/menu');
-        for (const m of menu ?? []) if (m?.id && m?.station) estaciones.set(String(m.id), String(m.station));
-      } catch { /* sin menú de recetas se rutea por categoría, como antes */ }
-      await posPrinterService.printComandas(
-        activeBill.id.slice(-4),
-        nuevas.map(it => ({
-          name: it.name,
-          quantity: it.quantity,
-          // La nota va en su propio campo, no pegada al nombre: así sale en la
-          // línea de abajo y no se pierde al recortar un nombre largo.
-          notes: [it.notes, (it.modifiers ?? []).map((m: any) => m.name).join(', ')]
-            .filter(Boolean).join(' · ') || undefined,
-          /**
-           * Las opciones CON su grupo, no solo como texto.
-           *
-           * El grupo («Término») es lo que deja imprimir la cocción arriba y los
-           * acompañamientos después. Con la nota sola hay que adivinarlo por el
-           * nombre de la opción, y «Medio» puede ser tanto un término como medio
-           * aguacate.
-           */
-          modifiers: (it.modifiers ?? []).map((m: any) => ({
-            group: m.group ?? m.group_name ?? null,
-            name: String(m.name ?? ''),
-          })),
-          category_id: it.category_id,   // para rutear a la impresora de su estación
-          station: it.station ?? (it.product_id ? estaciones.get(it.product_id) : undefined),
-        })),
-        tenantId,
-        activeBill.customer_name ?? undefined,
-        {
-          // En el salón lo que cocina busca es la MESA, no el consecutivo.
-          tableInfo: activeSpotLabel || activeBill.id.slice(-4),
-          // Una cuenta marcada para llevar se empaca, aunque venga del salón.
-          serviceMode: activeBill.is_delivery ? 'llevar' : 'mesa',
-          // Quién la tomó y qué tanda es: cocina reclama por las dos cosas.
-          waiter: mesero,
-          round: ronda,
-          // El mesero lo pidió: si no se puede imprimir, tiene que saberlo.
-          exigirImpresora: true,
-        },
-      );
+      await mandarACocina(nuevas, { ronda });
     } catch (e) {
       /**
        * Si la comanda no salió, HAY QUE DECIRLO.
@@ -690,6 +894,10 @@ export function BillingDashboard() {
         cashierName: user?.email ?? undefined,
         partLabel: `Parte ${idx + 1} de ${parts.length}`,
         promociones,
+        /* El descuento también en las partes: dividir una cuenta con descuento
+           y que las partes salgan al precio de lista es la clase de papel que
+           el cliente no firma. */
+        descuentoPct: descuentos[activeBill.id] ?? 0,
       }).catch(() => {});
     });
     // Cerrar la cuenta original como pagada
@@ -914,10 +1122,17 @@ export function BillingDashboard() {
             taxRate={taxCfg.rate}
             serviceCfg={svcCfg}
             promociones={promociones}
+            descuentoPct={activeBill ? (descuentos[activeBill.id] ?? 0) : 0}
+            onDescuento={pedirDescuento}
+            clienteFe={clienteFe}
+            onCliente={() => setEligiendoCliente(true)}
+            tipoDoc={tipoDoc}
+            onTipoDoc={setTipoDoc}
+            feDisponible={!!(planFeatures as any)?.electronic_invoice}
             onUpdate={updateBill}
             onAddItem={addItem}
             onSplit={() => setShowSplit(true)}
-            onSendKitchen={guardarYMandar}
+            onSendKitchen={() => setMenuGuardar(true)}
             mudando={mudando}
             destinos={mesasLibres}
             onMudar={() => setMudando(true)}
@@ -962,6 +1177,15 @@ export function BillingDashboard() {
         </button>
         <Receipt size={20} className="text-emerald-500" />
         <h1 className="font-black text-gray-900">Restaurante · Cobro por Mesas</h1>
+        {/* REIMPRIMIR UNA FACTURA. Va en el salón y no solo en el punto de
+            venta porque es acá donde el cliente la pide —«perdí el tiquete»,
+            «lo necesito con cédula»— y hasta hoy había que irse a otro módulo,
+            que el mesero puede no tener permitido abrir. */}
+        <button onClick={() => setReimprimirFactura(true)}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-gray-200 hover:bg-gray-50 text-gray-600 text-sm font-bold transition"
+          title="Volver a imprimir una factura ya cobrada">
+          <Printer size={15} /> Reimprimir factura
+        </button>
         <div className="flex-1" />
         <div className="flex items-center gap-2 text-xs">
           <span className="px-2 py-1 rounded bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">
@@ -1092,12 +1316,19 @@ export function BillingDashboard() {
           taxRate={taxCfg.rate}
           serviceCfg={svcCfg}
           promociones={promociones}
+          descuentoPct={activeBill ? (descuentos[activeBill.id] ?? 0) : 0}
+          onDescuento={pedirDescuento}
+          clienteFe={clienteFe}
+          onCliente={() => setEligiendoCliente(true)}
+          tipoDoc={tipoDoc}
+          onTipoDoc={setTipoDoc}
+          feDisponible={!!(planFeatures as any)?.electronic_invoice}
           onStartBill={selectedSpotId && !activeBill && spotsById.get(selectedSpotId) && isCobrable(spotsById.get(selectedSpotId)!) ? handleStartBill : undefined}
           onUpdate={updateBill}
           onAddItem={addItem}
           onOpenCatalog={() => setShowCatalog(true)}
           onSplit={() => setShowSplit(true)}
-          onSendKitchen={activeBill ? guardarYMandar : undefined}
+          onSendKitchen={activeBill ? () => setMenuGuardar(true) : undefined}
           apilado
           mudando={mudando}
           destinos={mesasLibres}
@@ -1156,6 +1387,55 @@ export function BillingDashboard() {
         <MeseroPinModal
           onClose={() => setPinForSpot(null)}
           onOk={(name) => openBillWithWaiter(pinForSpot, name)}
+        />
+      )}
+
+      {/* Descuento sobre el tope: lo autoriza quien tiene PIN. */}
+      {pidiendoPinDesc !== null && (
+        <AutorizacionPinModal
+          titulo="Autorizar descuento"
+          detalle={`Descuento del ${pidiendoPinDesc}% — el tope del salón es ${topeDescuento}%`}
+          onCancel={() => setPidiendoPinDesc(null)}
+          onAuthorize={() => { aplicarDescuento(pidiendoPinDesc); setPidiendoPinDesc(null); }}
+        />
+      )}
+
+      {/* El cliente. Lo pide la factura electrónica —necesita cédula—, y de
+          paso queda en el tiquete de quien lo pide por gasto de empresa. */}
+      {eligiendoCliente && (
+        <POSCustomerSearch
+          selected={clienteFe}
+          onPick={(c) => {
+            setClienteFe(c);
+            setEligiendoCliente(false);
+            /* Elegir un cliente es, casi siempre, que pidió factura. Se propone
+               el comprobante electrónico en vez de dejarlo en tiquete y que se
+               descubra después de cobrar. */
+            if (c && tipoDoc === 'ticket' && (planFeatures as any)?.electronic_invoice) {
+              setTipoDoc('factura_electronica');
+            }
+          }}
+          onClose={() => setEligiendoCliente(false)}
+        />
+      )}
+
+      {/* Reimprimir una factura ya cobrada, sin salir del salón. */}
+      {reimprimirFactura && (
+        <ReprintInvoiceModal
+          onClose={() => setReimprimirFactura(false)}
+          cashierName={user?.email ?? undefined}
+        />
+      )}
+
+      {/* El menú de «Guardar»: guardar, o volver a sacar un papel que ya salió. */}
+      {menuGuardar && activeBill && (
+        <MenuGuardar
+          pendientes={itemsSinMandar(activeBill).length}
+          hayRondas={activeBill.items.some(it => Number(it.ronda) > 0)}
+          onGuardar={() => { setMenuGuardar(false); void guardarYMandar(); }}
+          onUltima={() => { setMenuGuardar(false); void reimprimir('ultima'); }}
+          onTodas={() => { setMenuGuardar(false); void reimprimir('todas'); }}
+          onClose={() => setMenuGuardar(false)}
         />
       )}
 

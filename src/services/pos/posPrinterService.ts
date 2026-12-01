@@ -2780,6 +2780,8 @@ export class POSPrinterService {
       waiter?: string;
       /** Tanda del pedido (2 = segunda ronda de la misma mesa). */
       round?: number;
+      /** Este papel ya salió antes: va marcado para que cocina no cocine doble. */
+      reimpresion?: boolean;
       /**
        * `true` = alguien PIDIÓ mandar a cocina y hay que fallar si no se puede.
        *

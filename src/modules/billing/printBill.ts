@@ -1,6 +1,6 @@
 import { posPrinterService } from '@/services/pos/posPrinterService';
 import { cacheGet, cacheKey } from '@/utils/offlineCache';
-import { billSubtotal, billItemTotal, billService, serviceCfgDe, type Bill } from './types';
+import { billSubtotal, billItemTotal, serviceCfgDe, totalesDeCuenta, type Bill } from './types';
 import { estimarPromosDeCuenta, type Promotion } from '@/services/promotions/promotionsService';
 
 interface PrintOpts {
@@ -10,6 +10,14 @@ interface PrintOpts {
   partLabel?: string;       // "Parte 1 de 3" en cuentas divididas
   /** Promociones vigentes: el papel tiene que decir lo mismo que la pantalla. */
   promociones?: Promotion[];
+  /**
+   * Descuento manual de la cuenta, en %.
+   *
+   * Tiene que llegar: el papel que el cliente revisa antes de pagar es donde
+   * mira si le aplicaron el descuento que le prometieron, y un papel sin él
+   * obliga al mesero a explicarlo de palabra.
+   */
+  descuentoPct?: number;
 }
 
 /**
@@ -42,14 +50,29 @@ export async function printBillTicket(tenantId: string, bill: Bill, opts: PrintO
     })),
     opts.promociones ?? [],
   );
-  const neto = Math.max(0, subtotal - promos.descuento);
-  /* El servicio configurado. Acá se lee del mismo `general` que el IVA, que ya
+  /* El servicio configurado. Se lee del mismo `general` que el IVA, que ya
      estaba cargado: el papel tiene que decir el mismo porcentaje que la mesa. */
   const svc = serviceCfgDe(general);
-  const service = billService(neto, bill.is_delivery, svc);
+  /* Los totales, con la MISMA función del panel y del cobro. Este papel es el
+     que el cliente revisa antes de pagar: si dice otro número, la discusión
+     ocurre acá. */
+  const t = totalesDeCuenta({
+    subtotal,
+    descuentoPromos: promos.descuento,
+    descuentoPct: opts.descuentoPct,
+    isDelivery: bill.is_delivery,
+    svc,
+    taxEnabled: opts.taxEnabled,
+    taxRate: opts.taxRate,
+  });
+  const service = t.servicio;
   const svcLabel = `Servicio ${Math.round(svc.rate * 100)}%`;
-  const tax = opts.taxEnabled ? Math.round(neto * opts.taxRate) : 0;
-  const total = neto + service + tax;
+  const tax = t.impuesto;
+  const total = t.total;
+  /* Los dos descuentos se muestran juntos: el único renglón de descuento del
+     tiquete no alcanza para separarlos, y lo que el cliente quiere ver es
+     cuánto le bajaron en total. */
+  const descuentoVisible = t.descuento;
 
   const now = new Date();
 
@@ -69,7 +92,7 @@ export async function printBillTicket(tenantId: string, bill: Bill, opts: PrintO
 
   /* Con promociones en el papel, el 10 % baja a ser una línea del detalle: el
      único renglón de descuento ya está ocupado por ellas. */
-  if (promos.descuento > 0 && service > 0) {
+  if (descuentoVisible > 0 && service > 0) {
     items.push({ name: svcLabel, quantity: 1, unitPrice: service, subtotal: service });
   }
 
@@ -85,8 +108,11 @@ export async function printBillTicket(tenantId: string, bill: Bill, opts: PrintO
          ellas —que es la plata que el cliente quiere ver— y el servicio pasa a
          ser una línea más, igual que viaja a la factura desde el POS: así el
          papel de la mesa y la factura final se leen iguales. */
-      discount: promos.descuento > 0 ? promos.descuento : (service > 0 ? -service : 0),
-      discountLabel: promos.descuento > 0 ? 'Promociones' : svcLabel,
+      discount: descuentoVisible > 0 ? descuentoVisible : (service > 0 ? -service : 0),
+      discountLabel: descuentoVisible > 0
+        ? (t.descManual > 0 && t.descPromos > 0 ? 'Promos y descuento'
+          : t.descManual > 0 ? `Descuento ${opts.descuentoPct}%` : 'Promociones')
+        : svcLabel,
       total,
       paymentMethod: bill.is_delivery ? 'Delivery' : 'Mesa',
       storeName: general?.businessName,

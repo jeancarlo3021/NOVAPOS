@@ -3,10 +3,10 @@ import { fmtCRTime } from '@/utils/crDate';
 import {
   Receipt, User, Plus, Trash2, X, CreditCard, MapPin,
   Minus, AlertCircle, UtensilsCrossed, SplitSquareHorizontal, ChefHat,
-  Check, Clock, Loader2, Save, UserCog, ArrowLeftRight,
+  Check, Clock, Loader2, Save, UserCog, ArrowLeftRight, Percent, UserRound, MoreHorizontal,
 } from 'lucide-react';
 import type { Bill } from './types';
-import { billSubtotal, billItemTotal, billService, serviceCfgDe, type ServiceCfg } from './types';
+import { billSubtotal, billItemTotal, billService, serviceCfgDe, totalesDeCuenta, type ServiceCfg } from './types';
 import { estimarPromosDeCuenta, type Promotion } from '@/services/promotions/promotionsService';
 import type { MapItem } from '@/modules/tables/types';
 
@@ -33,6 +33,17 @@ interface Props {
    * mesa y la factura que se imprime podrían no coincidir.
    */
   serviceCfg?: ServiceCfg;
+  /** Descuento manual de la cuenta, en %. Lo administra el salón. */
+  descuentoPct?: number;
+  onDescuento?: () => void;
+  /** Cliente elegido para la factura electrónica (necesita cédula). */
+  clienteFe?: { name?: string; identification?: string | null } | null;
+  onCliente?: () => void;
+  /** Qué comprobante se emite al cobrar. */
+  tipoDoc?: 'ticket' | 'tiquete_electronico' | 'factura_electronica';
+  onTipoDoc?: (t: 'ticket' | 'tiquete_electronico' | 'factura_electronica') => void;
+  /** `true` = el negocio puede emitir comprobantes electrónicos. */
+  feDisponible?: boolean;
   onStartBill?: () => void;             // crear cuenta para el spot seleccionado
   onUpdate: (patch: Partial<Bill>) => void;
   onAddItem: (name: string, price: number) => void;
@@ -89,7 +100,8 @@ function spotLabel(item: MapItem | undefined): string {
 
 export function BillPanel({
   bill, spotsById, addingSpot, taxEnabled = false, taxRate = 0, promociones = [],
-  serviceCfg,
+  serviceCfg, descuentoPct = 0, onDescuento, clienteFe, onCliente,
+  tipoDoc = 'ticket', onTipoDoc, feDisponible,
   onStartBill, onUpdate, onAddItem, onOpenCatalog, onSplit, onSendKitchen, onUpdateItemQty, onRemoveItem,
   onRemoveSpot, onStartAddSpot, onCancelAddSpot, onCharge, onCancelBill,
   emptyMessage = 'Selecciona una mesa o silla en el mapa',
@@ -193,11 +205,26 @@ export function BillPanel({
     })),
     promociones,
   );
-  const neto = Math.max(0, subtotal - promos.descuento);
+  /**
+   * Los totales, con la MISMA función que usa el cobro.
+   *
+   * No es «la misma fórmula»: es la misma función. El mesero ya le dijo un
+   * total al cliente, y dos copias de la cuenta se separan en el primer cambio.
+   */
   const svc = serviceCfg ?? serviceCfgDe(null);
-  const service = billService(neto, bill.is_delivery, svc);   // en mesa; 0 en delivery
-  const tax = taxEnabled ? Math.round(neto * taxRate) : 0;
-  const total = neto + service + tax;
+  const t = totalesDeCuenta({
+    subtotal,
+    descuentoPromos: promos.descuento,
+    descuentoPct,
+    isDelivery: bill.is_delivery,
+    svc,
+    taxEnabled,
+    taxRate,
+  });
+  const descManual = t.descManual;
+  const service = t.servicio;
+  const tax = t.impuesto;
+  const total = t.total;
 
   const handleAddItem = (e: React.FormEvent) => {
     e.preventDefault();
@@ -479,6 +506,14 @@ export function BillPanel({
             🎁 Falta agregar el regalo: {promos.faltanRegalos.join(' · ')}
           </p>
         )}
+        {/* El descuento manual, con su porcentaje: «−₡2.000» sin decir de qué
+            obliga a explicárselo al cliente de memoria. */}
+        {descManual > 0 && (
+          <div className="flex items-center justify-between text-sm font-bold text-amber-700">
+            <span className="truncate pr-2">Descuento ({descuentoPct}%)</span>
+            <span className="font-mono shrink-0">−{fmt(descManual)}</span>
+          </div>
+        )}
         {service > 0 && (
           <div className="flex items-center justify-between text-sm text-gray-500">
             <span>Servicio ({Math.round(svc.rate * 100)}%)</span>
@@ -495,6 +530,65 @@ export function BillPanel({
           <span className="text-sm font-bold text-gray-500 uppercase tracking-wider">Total</span>
           <span className="text-2xl font-black text-gray-900 font-mono">{fmt(total)}</span>
         </div>
+
+        {/* DESCUENTO y CLIENTE. Los dos son del final de la cuenta: el
+            descuento se negocia al cobrar, y el cliente lo pide quien necesita
+            factura. Van juntos y chicos para no competir con Guardar. */}
+        {(onDescuento || onCliente) && (
+          <div className="flex gap-2">
+            {onDescuento && (
+              <button onClick={onDescuento} disabled={bill.items.length === 0 || ocupado}
+                className={`flex-1 flex items-center justify-center gap-1.5 px-2 py-2 rounded-xl border-2 text-xs font-black disabled:opacity-40 ${
+                  descuentoPct > 0
+                    ? 'border-amber-300 bg-amber-50 text-amber-800'
+                    : 'border-gray-200 text-gray-600 hover:bg-gray-50'
+                }`}>
+                <Percent size={13} />
+                {descuentoPct > 0 ? `${descuentoPct}% dto.` : 'Descuento'}
+              </button>
+            )}
+            {onCliente && (
+              <button onClick={onCliente} disabled={ocupado}
+                className={`flex-1 min-w-0 flex items-center justify-center gap-1.5 px-2 py-2 rounded-xl border-2 text-xs font-black disabled:opacity-40 ${
+                  clienteFe
+                    ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
+                    : 'border-gray-200 text-gray-600 hover:bg-gray-50'
+                }`}>
+                <UserRound size={13} className="shrink-0" />
+                <span className="truncate">{clienteFe?.name ?? 'Cliente'}</span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* QUÉ COMPROBANTE se emite. Solo donde el negocio factura
+            electrónicamente: en los demás, un selector de una sola opción. */}
+        {feDisponible && onTipoDoc && (
+          <div>
+            <div className="flex rounded-xl border-2 border-gray-200 overflow-hidden">
+              {([
+                ['ticket', 'Tiquete'],
+                ['tiquete_electronico', 'T. electrónico'],
+                ['factura_electronica', 'Factura'],
+              ] as const).map(([id, label]) => (
+                <button key={id} onClick={() => onTipoDoc(id)}
+                  className={`flex-1 px-1 py-1.5 text-[11px] font-black transition ${
+                    tipoDoc === id ? 'bg-gray-900 text-white' : 'bg-white text-gray-500 hover:bg-gray-50'
+                  }`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            {/* La factura SIN cédula no la acepta Hacienda. Se dice acá y no
+                después de cobrar, que es cuando el comprobante se rechaza y
+                el cliente ya se fue. */}
+            {tipoDoc === 'factura_electronica' && !clienteFe?.identification && (
+              <p className="text-[11px] font-bold text-amber-700 mt-1">
+                La factura electrónica necesita un cliente con cédula. Elegilo arriba.
+              </p>
+            )}
+          </div>
+        )}
         {/* GUARDAR (y mandar lo nuevo a cocina).
             Guardar y mandar son un solo gesto: el mesero termina la ronda y la
             suelta. Separados, se mandaba a cocina algo todavía no guardado —que
@@ -503,16 +597,16 @@ export function BillPanel({
           <button onClick={onSendKitchen}
             disabled={bill.items.length === 0 || ocupado}
             title={pendientes > 0
-              ? `Guarda la cuenta, manda a cocina las ${pendientes} línea(s) nuevas y vuelve al mapa`
-              : 'Guarda la cuenta y vuelve al mapa'}
+              ? `Guardar y mandar las ${pendientes} línea(s) nuevas, o reimprimir una comanda`
+              : 'Guardar y volver, o reimprimir una comanda'}
             className={`w-full flex items-center justify-center gap-2 px-3 py-3 rounded-xl text-white text-sm font-black transition disabled:bg-gray-200 disabled:text-gray-400 ${
               pendientes > 0 ? 'bg-orange-500 hover:bg-orange-600' : 'bg-slate-600 hover:bg-slate-700'
             }`}>
             {guardando === 'mandando'
               ? <><Loader2 size={16} className="animate-spin" /> Guardando…</>
               : pendientes > 0
-                ? <><ChefHat size={16} /> Mandar a cocina y volver · {pendientes}</>
-                : <><Save size={16} /> Guardar y volver</>}
+                ? <><ChefHat size={16} /> Guardar y mandar · {pendientes} <MoreHorizontal size={14} className="opacity-70" /></>
+                : <><Save size={16} /> Guardar <MoreHorizontal size={14} className="opacity-70" /></>}
           </button>
         )}
         {/* El botón ya trae el número: este renglón solo agrega contexto, y en

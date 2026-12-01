@@ -48,6 +48,15 @@ export interface ComandaData {
   waiter?: string;
   /** Tanda del pedido. La ronda 2 no es un pedido nuevo: es la misma mesa. */
   round?: number;
+  /**
+   * REIMPRESIÓN: este papel ya salió antes.
+   *
+   * Va marcado en grande y es lo más importante del encabezado. Una comanda
+   * reimpresa que no lo diga es un plato que la cocina prepara dos veces: no
+   * tiene forma de saber que el papel que tiene en la mano es el mismo pedido
+   * que ya hizo hace veinte minutos.
+   */
+  reimpresion?: boolean;
 }
 
 // ── ESC/POS byte builder ──────────────────────────────────────────────────────
@@ -113,6 +122,16 @@ export function formatComanda(data: ComandaData, charWidth = 42): Uint8Array {
     doubleSize(true);
     text(bigId); nl();
     doubleSize(false);
+    bold(false);
+  }
+
+  // REIMPRESIÓN, antes que nada: si la cocina no lee esto, cocina de nuevo.
+  if (data.reimpresion) {
+    bold(true);
+    doubleSize(true);
+    text('** REIMPRESION **'); nl();
+    doubleSize(false);
+    text('Ya se habia mandado. NO preparar de nuevo'); nl();
     bold(false);
   }
 
