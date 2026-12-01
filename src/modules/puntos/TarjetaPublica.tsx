@@ -23,8 +23,17 @@ import type { EstadoTarjeta, DisenoTarjeta } from '@/services/puntos/puntosServi
 
 const API = (import.meta as any).env?.VITE_API_URL ?? 'http://localhost:3001';
 
+/**
+ * Va a `/api/tarjeta`, no a `/tarjeta`.
+ *
+ * El servidor entero cuelga de `basePath('/api')` —así casa con el catch-all
+ * de Vercel—, así que las rutas «públicas» también viven bajo `/api`. Son
+ * públicas porque están fuera del grupo que lleva el middleware de sesión, no
+ * porque estén fuera de `/api`. Es el mismo camino que usan el menú digital y
+ * el portal del cliente.
+ */
 async function pedir<T>(ruta: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(`${API}/tarjeta${ruta}`, {
+  const r = await fetch(`${API}/api/tarjeta${ruta}`, {
     ...init,
     headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
   });

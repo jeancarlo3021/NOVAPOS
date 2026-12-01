@@ -572,12 +572,16 @@ const ReporteUsoVista: React.FC = () => {
             <p className="text-[11px] font-black text-gray-500 uppercase mb-2">
               {unidad} por semana
             </p>
+            {/* `h-full` en la columna NO es decorativo: sin una altura
+                definida, el `height: X%` de la barra no tiene contra qué
+                resolverse y el navegador lo trata como `auto` — o sea, cero.
+                El gráfico salía vacío. */}
             <div className="flex items-end gap-1 h-28">
               {semanas.map(s => (
-                <div key={s.semana} className="flex-1 min-w-0 flex flex-col justify-end items-center gap-1"
+                <div key={s.semana} className="flex-1 min-w-0 h-full flex flex-col justify-end items-center"
                   title={`Semana del ${s.semana}: ${s.sellos} ${unidad}, ${s.canjes} premio(s), ${s.clientes} cliente(s)`}>
-                  <span className="w-full rounded-t bg-emerald-500"
-                    style={{ height: `${Math.max(3, (s.sellos / tope) * 100)}%` }} />
+                  <span className="w-full rounded-t bg-emerald-500 block"
+                    style={{ height: `${Math.max(4, (s.sellos / tope) * 100)}%` }} />
                 </div>
               ))}
             </div>
