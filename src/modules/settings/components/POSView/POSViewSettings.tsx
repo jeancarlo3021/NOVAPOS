@@ -2,7 +2,7 @@ import { useState } from 'react';
 import {
   Hand, Mouse, Sparkles, Check, MonitorSmartphone,
   LayoutGrid, List, Accessibility, KeyRound, Banknote,
-  ShoppingBag, PanelRight, Rows3, Rows2,
+  ShoppingBag, PanelRight, Rows3, Rows2, RotateCcw,
 } from 'lucide-react';
 import { usePOSViewMode, type POSViewPreference } from '@/hooks/usePOSViewMode';
 import { usePOSLayout, type POSLayout } from '@/hooks/usePOSLayout';
@@ -13,6 +13,7 @@ import { useTerminal } from '@/hooks/useTerminal';
 import { useCaja, useCajasDelNegocio, type CajaDelNegocio } from '@/hooks/useCaja';
 import { useDeviceRole } from '@/hooks/useDeviceRole';
 import { useAuth } from '@/context/AuthContext';
+import { olvidarPrimeraVez } from '@/components/PrimeraVez';
 
 interface Option {
   value: POSViewPreference;
@@ -123,6 +124,8 @@ export function POSViewSettings() {
   const { role: deviceRole, setRole: setDeviceRole } = useDeviceRole();
   const { planFeatures } = useAuth();
   const planAllowsKiosk = !!planFeatures?.pos_kiosk;
+  /** Cuántas preguntas de primera vez se olvidaron; null = no se tocó el botón. */
+  const [olvidadas, setOlvidadas] = useState<number | null>(null);
   const [kioskEnabled, setKioskEnabled] = useState<boolean>(() => {
     try { return localStorage.getItem(KIOSK_KEY) === '1'; } catch { return false; }
   });
@@ -202,6 +205,30 @@ export function POSViewSettings() {
           <OpcionDeVista key={opt.value} opt={opt}
             selected={placement === opt.value} onPick={() => setPlacement(opt.value)} />
         ))}
+      </div>
+
+      {/* ── Volver a ver las preguntas de primera vez ───────────────────── */}
+      <div className="rounded-2xl border-2 border-gray-200 p-4 flex items-start gap-3">
+        <RotateCcw size={20} className="text-gray-400 shrink-0 mt-0.5" />
+        <div className="flex-1 min-w-0">
+          <h3 className="font-black text-gray-900 text-sm">Volver a preguntarme cómo quiero ver el POS</h3>
+          <p className="text-xs text-gray-500 leading-snug mt-0.5">
+            El POS pregunta una sola vez por equipo: la vista de los productos, la del carrito y
+            cómo contar el efectivo. Esto hace que vuelva a preguntar en ESTE equipo, con las
+            opciones aplicándose en el momento para poder compararlas.
+          </p>
+          {olvidadas !== null && (
+            <p className="text-xs font-bold text-emerald-700 mt-1">
+              {olvidadas > 0
+                ? 'Listo: la próxima vez que abrás el POS vuelve a preguntar.'
+                : 'No había ninguna contestada en este equipo: ya iba a preguntar.'}
+            </p>
+          )}
+        </div>
+        <button type="button" onClick={() => setOlvidadas(olvidarPrimeraVez())}
+          className="shrink-0 px-3 py-2 rounded-xl border-2 border-gray-200 hover:border-emerald-300 text-xs font-black text-gray-700">
+          Preguntar de nuevo
+        </button>
       </div>
 
       {/* ── Modo Kiosk POS (PIN por cajero) ─ solo si el plan lo incluye ── */}

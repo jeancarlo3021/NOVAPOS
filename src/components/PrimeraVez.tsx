@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Check } from 'lucide-react';
+import { Check, Eye, Maximize2 } from 'lucide-react';
 
 /**
  * «LA PRIMERA VEZ»: preguntar en el momento, en vez de esconderlo en Configuración.
@@ -22,6 +22,12 @@ import { Check } from 'lucide-react';
  *  · Siempre dice dónde se cambia después. Una decisión que parece definitiva
  *    se contesta con miedo, o no se contesta.
  *  · Nunca dos a la vez: cada una espera su paso.
+ *  · SE PRUEBA, no se adivina. Tocar una opción la aplica de una y la pregunta
+ *    sigue abierta, así que se pueden recorrer todas y quedarse con la que se
+ *    vio mejor. Y con «Ver la pantalla» la pregunta se encoge a una barra: la
+ *    cuadrícula, el carrito o el conteo quedan a la vista mientras se cambia,
+ *    que es la única forma de comparar dos vistas —un dibujito de 36 píxeles
+ *    no muestra si la letra alcanza, ni si la venta entera cabe sin bajar.
  */
 const PREFIJO = 'novapos_primera_vez_';
 
@@ -29,6 +35,24 @@ function yaFue(clave: string): boolean {
   if (typeof window === 'undefined') return true;
   try { return localStorage.getItem(PREFIJO + clave) === '1'; }
   catch { return true; }   /* sin localStorage no se puede recordar: no se pregunta */
+}
+
+/**
+ * VOLVER A PREGUNTAR, en este dispositivo.
+ *
+ * Contestadas, las preguntas no vuelven —si no, serían un estorbo diario—.
+ * Pero hacen falta de nuevo en dos casos reales: el que contestó a la carrera
+ * y quiere comparar con calma, y el vendedor que enseña la misma demo a otro
+ * prospecto en la misma máquina. Sin esto, la única salida era borrar los
+ * datos del sitio.
+ */
+export function olvidarPrimeraVez(): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const claves = Object.keys(localStorage).filter(k => k.startsWith(PREFIJO));
+    for (const k of claves) localStorage.removeItem(k);
+    return claves.length;
+  } catch { return 0; }
 }
 
 /**
@@ -44,8 +68,17 @@ export function usePrimeraVez(clave: string, cuando = true) {
      parpadeo —y en la apertura de caja, el parpadeo es la caja entera—. */
   const [pendiente, setPendiente] = useState(() => cuando && !yaFue(clave));
 
+  /**
+   * `cuando` manda en los DOS sentidos, no solo para encender.
+   *
+   * Antes solo prendía: una vez pendiente, la pregunta se quedaba puesta
+   * aunque su momento pasara. Eso no se notaba mientras la pregunta tapaba
+   * todo —no había cómo cobrar sin contestarla—, pero ahora se puede encoger
+   * y seguir trabajando, y entonces la barra quedaba flotando encima del
+   * cobro. Apagar con `cuando` la hace esperar y volver después.
+   */
   useEffect(() => {
-    if (cuando && !yaFue(clave)) setPendiente(true);
+    setPendiente(cuando && !yaFue(clave));
   }, [clave, cuando]);
 
   const listo = useCallback(() => {
@@ -69,54 +102,120 @@ export const PrimeraVezModal: React.FC<{
   titulo: string;
   pregunta: string;
   opciones: OpcionPrimeraVez[];
-  /** La que está activa ahora: queda marcada, así «saltar» no es una incógnita. */
+  /**
+   * La que está aplicada AHORA. Viene de arriba y cambia con cada prueba, así
+   * que la marca va siguiendo lo que la persona está mirando.
+   */
   actual?: string;
   dondeSeCambia: string;
-  onElegir: (valor: string) => void;
-  onSaltar: () => void;
-}> = ({ titulo, pregunta, opciones, actual, dondeSeCambia, onElegir, onSaltar }) => (
-  <div className="fixed inset-0 z-[60] bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden">
-      <div className="px-5 pt-4 pb-3">
-        <p className="text-[11px] font-black uppercase tracking-wide text-emerald-600">{titulo}</p>
-        <h2 className="text-lg font-black text-gray-900 leading-snug mt-0.5">{pregunta}</h2>
-      </div>
+  /** Aplica la vista YA, sin cerrar: es la prueba. */
+  onProbar: (valor: string) => void;
+  /** «Así me gusta» / «Después»: cierra y no vuelve a preguntar. */
+  onListo: () => void;
+}> = ({ titulo, pregunta, opciones, actual, dondeSeCambia, onProbar, onListo }) => {
+  /**
+   * ENCOGIDA: la pregunta pasa a ser una barra y la pantalla queda libre.
+   *
+   * Sin esto, probar no serviría de nada: el modal tapa justo lo que hay que
+   * mirar. Encogida no lleva fondo oscuro ni atrapa los toques, así que de
+   * paso se puede usar la pantalla —agregar otro producto, teclear el fondo—
+   * mientras se decide.
+   */
+  const [encogida, setEncogida] = useState(false);
+  /** ¿Ya probó alguna? Cambia el texto: antes es «Después», después «Así me gusta». */
+  const [probo, setProbo] = useState(false);
 
-      <div className="px-4 pb-2 space-y-2">
-        {opciones.map(o => {
-          const activa = actual === o.valor;
-          return (
-            <button key={o.valor} type="button" onClick={() => onElegir(o.valor)}
-              className={`w-full text-left rounded-xl border-2 p-3 flex items-start gap-3 transition ${
-                activa ? 'border-emerald-500 bg-emerald-50/60' : 'border-gray-200 hover:border-emerald-300'
-              }`}>
-              {o.muestra && <div className="shrink-0">{o.muestra}</div>}
-              <div className="flex-1 min-w-0">
-                <h3 className="font-black text-gray-900 text-sm flex items-center gap-1.5">
-                  {o.titulo}
-                  {activa && (
-                    <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded">
-                      <Check size={10} /> como está
-                    </span>
-                  )}
-                </h3>
-                <p className="text-[11px] text-gray-500 leading-snug mt-0.5">{o.para}</p>
-              </div>
+  const probar = (valor: string) => { setProbo(true); onProbar(valor); };
+
+  if (encogida) {
+    return (
+      <div className="fixed inset-x-0 bottom-0 z-[60] p-2 sm:p-3 pointer-events-none">
+        <div className="pointer-events-auto mx-auto w-full sm:max-w-2xl bg-white rounded-2xl shadow-2xl border border-gray-200 px-3 py-2.5">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <p className="text-[11px] font-black text-gray-700 truncate">{pregunta}</p>
+            <button type="button" onClick={() => setEncogida(false)}
+              className="shrink-0 text-[10px] font-bold text-gray-400 hover:text-gray-600 inline-flex items-center gap-1">
+              <Maximize2 size={11} /> Ver el detalle
             </button>
-          );
-        })}
+          </div>
+          <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+            {opciones.map(o => (
+              <button key={o.valor} type="button" onClick={() => probar(o.valor)}
+                className={`shrink-0 px-2.5 py-1.5 rounded-xl border-2 text-[11px] font-bold transition ${
+                  actual === o.valor
+                    ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                    : 'border-gray-200 text-gray-600 hover:border-emerald-300'
+                }`}>
+                {o.titulo}
+              </button>
+            ))}
+            <button type="button" onClick={onListo}
+              className="shrink-0 ml-auto px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black">
+              Así me gusta
+            </button>
+          </div>
+        </div>
       </div>
+    );
+  }
 
-      <div className="px-5 py-3 border-t border-gray-100 flex items-center justify-between gap-3">
-        <p className="text-[10px] text-gray-400 leading-snug">Lo cambiás cuando querás en {dondeSeCambia}.</p>
-        <button type="button" onClick={onSaltar}
-          className="shrink-0 text-xs font-bold text-gray-500 hover:text-gray-700 px-2 py-1">
-          Después
-        </button>
+  return (
+    <div className="fixed inset-0 z-[60] bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden">
+        <div className="px-5 pt-4 pb-3">
+          <p className="text-[11px] font-black uppercase tracking-wide text-emerald-600">{titulo}</p>
+          <h2 className="text-lg font-black text-gray-900 leading-snug mt-0.5">{pregunta}</h2>
+          <p className="text-[11px] text-gray-500 mt-1">
+            Tocá una y se aplica de una. Probá las que querás: esto no se cierra hasta que vos digás.
+          </p>
+        </div>
+
+        <div className="px-4 pb-2 space-y-2">
+          {opciones.map(o => {
+            const activa = actual === o.valor;
+            return (
+              <button key={o.valor} type="button" onClick={() => probar(o.valor)}
+                className={`w-full text-left rounded-xl border-2 p-3 flex items-start gap-3 transition ${
+                  activa ? 'border-emerald-500 bg-emerald-50/60' : 'border-gray-200 hover:border-emerald-300'
+                }`}>
+                {o.muestra && <div className="shrink-0">{o.muestra}</div>}
+                <div className="flex-1 min-w-0">
+                  <h3 className="font-black text-gray-900 text-sm flex items-center gap-1.5">
+                    {o.titulo}
+                    {/* «Así se ve ahora» sirve antes y después de probar: de
+                        entrada marca lo que ya tenía —así «Después» no es una
+                        incógnita— y mientras prueba, señala lo que está viendo. */}
+                    {activa && (
+                      <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded">
+                        <Check size={10} /> así se ve ahora
+                      </span>
+                    )}
+                  </h3>
+                  <p className="text-[11px] text-gray-500 leading-snug mt-0.5">{o.para}</p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="px-4 pb-3 pt-1 flex gap-2">
+          <button type="button" onClick={() => setEncogida(true)}
+            className="flex-1 px-3 py-2.5 rounded-xl border-2 border-gray-200 hover:border-emerald-300 text-xs font-black text-gray-700 inline-flex items-center justify-center gap-1.5">
+            <Eye size={14} /> Ver la pantalla
+          </button>
+          <button type="button" onClick={onListo}
+            className="flex-1 px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black">
+            {probo ? 'Así me gusta' : 'Después'}
+          </button>
+        </div>
+
+        <div className="px-5 py-2.5 border-t border-gray-100">
+          <p className="text-[10px] text-gray-400 leading-snug">Lo cambiás cuando querás en {dondeSeCambia}.</p>
+        </div>
       </div>
     </div>
-  </div>
-);
+  );
+};
 
 /** Dibujitos reutilizables para las muestras. Son más claros que un párrafo. */
 export const MuestraCuadricula = () => (

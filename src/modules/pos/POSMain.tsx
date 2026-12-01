@@ -2520,12 +2520,11 @@ export const POSMain = () => {
               para: 'La cuadrícula con todo más grande, para pantalla táctil o para quien no ve bien de cerca.',
               muestra: <MuestraCuadricula /> },
           ]}
-          onElegir={v => {
+          onProbar={v => {
             if (v === 'grande') { setPosLayout('grid'); setAssisted(true); }
             else { setPosLayout(v as 'grid' | 'list'); setAssisted(false); }
-            vistaProductos.listo();
           }}
-          onSaltar={vistaProductos.listo}
+          onListo={vistaProductos.listo}
         />
       )}
 
@@ -2547,12 +2546,11 @@ export const POSMain = () => {
               para: 'La pantalla es toda productos y abajo queda una barra con el total, que lo abre al tocarla. Gana espacio en tablets.',
               muestra: <MuestraCajon /> },
           ]}
-          onElegir={v => {
+          onProbar={v => {
             if (v === 'cajon') setPlacement('cajon');
             else { setPlacement('lado'); setDensity(v as 'compacta' | 'detallada'); }
-            vistaCarrito.listo();
           }}
-          onSaltar={vistaCarrito.listo}
+          onListo={vistaCarrito.listo}
         />
       )}
 

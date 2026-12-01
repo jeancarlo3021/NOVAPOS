@@ -236,29 +236,32 @@ export const CashOpenModal: React.FC<CashOpenModalProps> = ({
     );
   };
 
-  if (comoContar.pendiente) {
-    return (
-      <PrimeraVezModal
-        titulo="Primera apertura de caja"
-        pregunta="¿Cómo querés contar el efectivo?"
-        actual={simpleCash ? 'total' : 'denominaciones'}
-        dondeSeCambia="Configuración → Vista del POS"
-        opciones={[
-          { valor: 'denominaciones', titulo: 'Por denominación',
-            para: 'Cuántos billetes y monedas de cada uno. Tarda más, y es lo que deja cuadrar la gaveta al colón cuando algo no da.',
-            muestra: <MuestraBilletes /> },
-          { valor: 'total', titulo: 'Solo el monto total',
-            para: 'Un campo con el efectivo y listo. Es para el negocio que abre siempre con el mismo fondo.',
-            muestra: <MuestraMontoTotal /> },
-        ]}
-        onElegir={v => { setSimpleCash(v === 'total'); comoContar.listo(); }}
-        onSaltar={comoContar.listo}
-      />
-    );
-  }
-
   return (
     <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-3">
+      {/* ── Primera apertura: cómo contar ────────────────────────────────
+          Va ENCIMA del formulario, no en su lugar: encogida (con «Ver la
+          pantalla») deja ver el conteo real —las filas de billetes, o el
+          campo único— que es lo que hay que comparar. Reemplazarlo obligaba
+          a elegir a ciegas y recién después ver qué salía. */}
+      {comoContar.pendiente && (
+        <PrimeraVezModal
+          titulo="Primera apertura de caja"
+          pregunta="¿Cómo querés contar el efectivo?"
+          actual={simpleCash ? 'total' : 'denominaciones'}
+          dondeSeCambia="Configuración → Vista del POS"
+          opciones={[
+            { valor: 'denominaciones', titulo: 'Por denominación',
+              para: 'Cuántos billetes y monedas de cada uno. Tarda más, y es lo que deja cuadrar la gaveta al colón cuando algo no da.',
+              muestra: <MuestraBilletes /> },
+            { valor: 'total', titulo: 'Solo el monto total',
+              para: 'Un campo con el efectivo y listo. Es para el negocio que abre siempre con el mismo fondo.',
+              muestra: <MuestraMontoTotal /> },
+          ]}
+          onProbar={v => setSimpleCash(v === 'total')}
+          onListo={comoContar.listo}
+        />
+      )}
+
       <div className="bg-gray-50 rounded-3xl shadow-2xl w-full max-w-3xl max-h-[95vh] flex flex-col overflow-hidden">
 
         {/* ── Header ── */}
