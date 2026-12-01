@@ -84,6 +84,7 @@ const FacturasProgramadas      = lazy(() => import('./modules/invoice/FacturasPr
 const PuntosMain               = lazy(() => import('./modules/puntos/PuntosMain').then(m => ({ default: m.PuntosMain })));
 const TarjetaPublica           = lazy(() => import('./modules/puntos/TarjetaPublica').then(m => ({ default: m.TarjetaPublica })));
 const AltaTarjeta              = lazy(() => import('./modules/puntos/TarjetaPublica').then(m => ({ default: m.AltaTarjeta })));
+const SellarTarjeta            = lazy(() => import('./modules/puntos/TarjetaPublica').then(m => ({ default: m.SellarTarjeta })));
 const ReceptionDashboard       = lazy(() => import('./modules/hacienda/ReceptionDashboard').then(m => ({ default: m.ReceptionDashboard })));
 
 function RouteFallback() {
@@ -129,6 +130,8 @@ function AppContent() {
           {/* La tarjeta de puntos del cliente: pública, sin cuenta y sin app.
               `/alta/:slug` es el QR del mostrador; `/:codigo` es su tarjeta. */}
           <Route path="/tarjeta/alta/:slug" element={<AltaTarjeta />} />
+          {/* Lo que abre la calcomanía NFC del mostrador. */}
+          <Route path="/tarjeta/sellar/:token" element={<SellarTarjeta />} />
           <Route path="/tarjeta/:codigo" element={<TarjetaPublica />} />
           {/* PANTALLA DEL CLIENTE (segundo monitor de la caja).
               Va fuera del layout: no lleva menú ni botones —el monitor puede ser

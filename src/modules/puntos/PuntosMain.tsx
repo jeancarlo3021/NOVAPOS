@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Stamp, Plus, Search, Loader2, AlertTriangle, QrCode, Gift, History,
-  Eye, ScanLine, Users, TrendingUp, Copy, Check, ImagePlus, Printer, FileDown, FlaskConical,
+  Eye, ScanLine, Users, TrendingUp, Copy, Check, ImagePlus, Printer, FileDown, FlaskConical, Nfc, X,
 } from 'lucide-react';
 import {
   puntosService, type Programa, type Tarjeta, type Resumen, type Movimiento,
-  type DisenoTarjeta, type ReporteUso,
+  type DisenoTarjeta, type ReporteUso, type Pendiente,
 } from '@/services/puntos/puntosService';
 import { TarjetaSellos } from './TarjetaSellos';
 import { useTenantId } from '@/hooks/useTenant';
@@ -13,6 +13,7 @@ import { useAuth } from '@/context/AuthContext';
 import { imprimirCanje, valorDelPremio, type DatosCanje } from './comprobanteCanje';
 import { pdfCanje } from './comprobanteCanjePdf';
 import { simular } from './simulacion';
+import { imprimirTarjetaCliente, imprimirAfiche } from './imprimirTarjeta';
 
 /**
  * EL PROGRAMA DE PUNTOS, desde el lado del negocio.
@@ -104,7 +105,7 @@ export const PuntosMain: React.FC = () => {
         <CajaPuntos programa={programa} onCambio={() => void cargar()} onMsg={setMsg} />
       )}
       {pestana === 'tarjetas' && programa && (
-        <Tarjetas onMsg={setMsg} />
+        <Tarjetas programa={programa} onMsg={setMsg} />
       )}
       {pestana === 'reporte' && programa && <ReporteUsoVista />}
       {pestana === 'programa' && (
@@ -203,6 +204,10 @@ export const CajaPuntos: React.FC<{
 
   return (
     <div className="space-y-3">
+      {/* Lo que pidieron desde la calcomanía, arriba de todo: hay alguien
+          esperando frente al mostrador con el teléfono en la mano. */}
+      <Pendientes onCambio={onCambio} onMsg={onMsg} />
+
       {/* El buscador, grande: es lo único que se toca con un cliente enfrente. */}
       <div className="rounded-2xl border-2 border-gray-200 p-3 sm:p-4">
         <label className="block text-xs font-black text-gray-500 uppercase mb-1.5">
@@ -310,6 +315,90 @@ export const CajaPuntos: React.FC<{
   );
 };
 
+/**
+ * LOS SELLOS PEDIDOS DESDE EL TAG.
+ *
+ * El cliente acerca el teléfono a la calcomanía del mostrador, pide su sello,
+ * y acá le aparece al cajero para aprobarlo de un toque. Es lo que hace que un
+ * NTAG215 de treinta centavos alcance: el tag ahorra el tecleo del código
+ * —que es lo lento— y la persona sigue decidiendo, que es lo que no se puede
+ * delegar en una calcomanía estática que cualquiera puede tocar diez veces.
+ *
+ * Se consulta cada seis segundos. No es gratis, pero un cliente esperando
+ * frente a la caja no puede depender de que al cajero se le ocurra recargar.
+ */
+const Pendientes: React.FC<{
+  onCambio: () => void;
+  onMsg: (m: { ok: boolean; text: string }) => void;
+}> = ({ onCambio, onMsg }) => {
+  const [items, setItems] = useState<Pendiente[]>([]);
+  const [trabajando, setTrabajando] = useState<string | null>(null);
+
+  const cargar = async () => {
+    try { setItems(await puntosService.pendientes()); } catch { /* se reintenta */ }
+  };
+  useEffect(() => {
+    void cargar();
+    const t = setInterval(() => void cargar(), 6000);
+    return () => clearInterval(t);
+  }, []);
+
+  const resolver = async (p: Pendiente, aprobar: boolean) => {
+    setTrabajando(p.id);
+    try {
+      const r = await puntosService.resolverPendiente(p.id, aprobar);
+      onMsg({
+        ok: true,
+        text: aprobar
+          ? `Sello puesto en ${p.code}. ${r.estado?.texto ?? ''}`
+          : `Se descartó el sello de ${p.code}.`,
+      });
+      await cargar();
+      onCambio();
+    } catch (e) {
+      onMsg({ ok: false, text: e instanceof Error ? e.message : 'No se pudo' });
+    } finally { setTrabajando(null); }
+  };
+
+  if (items.length === 0) return null;
+
+  return (
+    <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-3 space-y-2">
+      <p className="text-xs font-black text-amber-900 uppercase flex items-center gap-1.5">
+        <Nfc size={13} /> {items.length} sello(s) pedido(s) desde el mostrador
+      </p>
+      {items.map(p => (
+        <div key={p.id} className="flex items-center gap-2 bg-white rounded-xl px-3 py-2">
+          <div className="min-w-0 flex-1">
+            <p className="font-black text-gray-900 text-sm">
+              <span className="font-mono text-amber-700">{p.code}</span>
+              {p.nombre ? ` · ${p.nombre}` : ''}
+            </p>
+            <p className="text-[11px] text-gray-500">
+              {p.estado?.texto ?? ''} · hace {Math.max(0, Math.round((Date.now() - Date.parse(p.created_at)) / 60000))} min
+              {p.source === 'qr' ? ' · por QR' : ' · por el tag'}
+            </p>
+          </div>
+          <button onClick={() => void resolver(p, false)} disabled={trabajando === p.id}
+            title="Descartar"
+            className="shrink-0 px-2 py-2 rounded-lg border-2 border-gray-200 text-gray-400 hover:text-red-600">
+            <X size={14} />
+          </button>
+          <button onClick={() => void resolver(p, true)} disabled={trabajando === p.id}
+            className="shrink-0 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:bg-gray-300 text-white text-xs font-black inline-flex items-center gap-1.5">
+            {trabajando === p.id ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
+            Poner el sello
+          </button>
+        </div>
+      ))}
+      <p className="text-[10px] text-amber-800 leading-snug">
+        El tag es una calcomanía común: cualquiera puede tocarla, así que el sello lo ponés vos.
+        Si alguien pide uno que no corresponde, descartalo.
+      </p>
+    </div>
+  );
+};
+
 const Historial: React.FC<{ tarjetaId: string }> = ({ tarjetaId }) => {
   const [filas, setFilas] = useState<Movimiento[] | null>(null);
   const [abierto, setAbierto] = useState(false);
@@ -364,8 +453,11 @@ const Historial: React.FC<{ tarjetaId: string }> = ({ tarjetaId }) => {
 // ══════════════════════════════════════════════════════════════════════════
 
 const Tarjetas: React.FC<{
+  programa: Programa;
   onMsg: (m: { ok: boolean; text: string }) => void;
-}> = ({ onMsg }) => {
+}> = ({ programa, onMsg }) => {
+  const { tenantId } = useTenantId();
+  const { tenant } = useAuth();
   const [q, setQ] = useState('');
   const [items, setItems] = useState<Tarjeta[]>([]);
   const [cargando, setCargando] = useState(true);
@@ -460,7 +552,14 @@ const Tarjetas: React.FC<{
                     : ' · sin usar todavía'}
                 </p>
               </div>
-              <div className="shrink-0 text-right">
+              <div className="shrink-0 text-right flex items-center gap-2">
+                <button onClick={() => { void imprimirTarjetaCliente(t, programa, tenantId ?? '', tenant?.name ?? '')
+                  .catch(e => onMsg({ ok: false, text: e instanceof Error ? e.message : 'No se pudo imprimir' })); }}
+                  title="Imprimir esta tarjeta para el cliente"
+                  className="p-2 rounded-lg border-2 border-gray-200 text-gray-500 hover:bg-gray-50">
+                  <Printer size={14} />
+                </button>
+                <span>
                 <p className="text-lg font-black tabular-nums text-gray-900">
                   {t.estado?.saldo ?? 0}
                   <span className="text-xs font-bold text-gray-400">/{t.estado?.meta ?? 0}</span>
@@ -469,6 +568,7 @@ const Tarjetas: React.FC<{
                   <span className="inline-flex items-center gap-0.5"><Eye size={10} />{t.views}</span>
                   <span className="inline-flex items-center gap-0.5"><ScanLine size={10} />{t.scans}</span>
                 </p>
+                </span>
               </div>
             </div>
           ))}
@@ -662,8 +762,10 @@ const ElPrograma: React.FC<{
   });
   const [guardando, setGuardando] = useState(false);
   const [copiado, setCopiado] = useState(false);
+  const [copiadoTag, setCopiadoTag] = useState(false);
   /* El catálogo, para elegir el producto del premio. */
   const { tenantId } = useTenantId();
+  const { tenant } = useAuth();
   const [productos, setProductos] = useState<Array<{ id: string; name: string; unit_price: number }>>([]);
   useEffect(() => {
     if (!tenantId) return;
@@ -958,6 +1060,48 @@ const ElPrograma: React.FC<{
                 {copiado ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
               </button>
             </div>
+            <button onClick={() => {
+              if (!programa) return;
+              void imprimirAfiche({
+                negocio: tenant?.name ?? '', programa,
+                enlaceAlta,
+                enlaceTag: programa.stamp_token
+                  ? `${window.location.origin}/tarjeta/sellar/${programa.stamp_token}` : null,
+              }).catch(e => onMsg({ ok: false, text: e instanceof Error ? e.message : 'No se pudo imprimir' }));
+            }}
+              className="w-full mt-2 py-2 rounded-lg bg-gray-900 hover:bg-black text-white text-xs font-black inline-flex items-center justify-center gap-1.5">
+              <Printer size={14} /> Imprimir el afiche para el mostrador
+            </button>
+          </div>
+        )}
+
+        {/* ── La calcomanía NFC ────────────────────────────────────────── */}
+        {programa?.stamp_token && (
+          <div className="rounded-2xl border-2 border-gray-200 p-3">
+            <p className="text-xs font-black text-gray-500 uppercase mb-1.5 flex items-center gap-1.5">
+              <Nfc size={13} /> La calcomanía del mostrador
+            </p>
+            <p className="text-[11px] text-gray-500 leading-snug mb-2">
+              Grabale esta dirección a un tag NFC (sirve un NTAG215, el más barato) y pegalo en el
+              mostrador. El iPhone y el Android la abren solos, sin instalar nada. El cliente pide
+              su sello y vos lo aprobás en la pestaña «Caja».
+            </p>
+            <div className="flex gap-2">
+              <input readOnly value={`${window.location.origin}/tarjeta/sellar/${programa.stamp_token}`}
+                className="flex-1 min-w-0 border border-gray-200 rounded-lg px-2 py-1.5 text-[11px] font-mono bg-gray-50" />
+              <button onClick={() => {
+                navigator.clipboard?.writeText(`${window.location.origin}/tarjeta/sellar/${programa.stamp_token}`)
+                  .then(() => { setCopiadoTag(true); setTimeout(() => setCopiadoTag(false), 1800); })
+                  .catch(() => {});
+              }} className="shrink-0 px-2.5 rounded-lg border-2 border-gray-200 text-gray-600">
+                {copiadoTag ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
+              </button>
+            </div>
+            <p className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 mt-2 leading-snug">
+              Un tag común es una calcomanía: cualquiera puede tocarla y nadie puede impedir que
+              la copien. Por eso el sello queda <b>esperando tu aprobación</b> en vez de sumarse
+              solo — el tag ahorra el tecleo del código, no el criterio.
+            </p>
           </div>
         )}
 

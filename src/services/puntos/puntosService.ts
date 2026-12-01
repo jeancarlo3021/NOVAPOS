@@ -37,6 +37,9 @@ export interface Programa {
   design: DisenoTarjeta;
   expires_days: number | null;
   public_slug: string | null;
+  /** Token de la calcomanía NFC del mostrador. */
+  stamp_token: string | null;
+  stamp_cooldown_min: number;
   is_active: boolean;
   signup_views: number;
   signups: number;
@@ -126,6 +129,17 @@ export interface Recompensa {
   descuento_monto?: number | null;
 }
 
+/** Un sello pedido desde el tag o el QR, esperando que el cajero lo apruebe. */
+export interface Pendiente {
+  id: string;
+  source: 'nfc' | 'qr';
+  created_at: string;
+  card_id: string;
+  code: string;
+  nombre: string | null;
+  estado: EstadoTarjeta | null;
+}
+
 export const puntosService = {
   programa: () => apiFetch<{ programa: Programa | null; aviso?: string }>('/puntos/programa'),
 
@@ -162,6 +176,13 @@ export const puntosService = {
 
   /** El uso en el tiempo: la pregunta es si el programa funciona o se apaga. */
   reporte: (dias = 90) => apiFetch<ReporteUso>(`/puntos/reporte?dias=${dias}`),
+
+  /** Los sellos pedidos desde el tag del mostrador, esperando aprobación. */
+  pendientes: () => apiFetch<Pendiente[]>('/puntos/pendientes'),
+
+  resolverPendiente: (id: string, aprobar: boolean) =>
+    apiFetch<{ aprobado?: boolean; rechazado?: boolean; code?: string; estado?: EstadoTarjeta }>(
+      `/puntos/pendientes/${id}`, { method: 'POST', body: JSON.stringify({ aprobar }) }),
 };
 
 export default puntosService;

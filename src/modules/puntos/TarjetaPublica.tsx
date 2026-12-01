@@ -123,6 +123,172 @@ export const TarjetaPublica: React.FC = () => {
   );
 };
 
+// ── /tarjeta/sellar/:token — LO QUE ABRE EL TAG DEL MOSTRADOR ─────────────
+
+/**
+ * EL SELLADO POR NFC, que funciona en los dos sistemas.
+ *
+ * La calcomanía lleva esta dirección adentro y nada más. El iPhone (del XS en
+ * adelante) y Android la abren solos, sin instalar nada — por eso alcanza un
+ * NTAG215 de treinta centavos y por eso NO se usa Web NFC, que existe solo en
+ * Chrome de Android y dejaría fuera a todos los iPhone.
+ *
+ * El código de la tarjeta se recuerda en ESTE teléfono: la primera vez se
+ * teclea una sola vez, y de ahí en adelante acercar el teléfono es todo. Sin
+ * eso, el tag no ahorraría nada —seguir dictando el código es justamente lo
+ * lento— y nadie lo usaría dos veces.
+ */
+const CLAVE_CODIGO = 'novapos_tarjeta_codigo';
+
+const recordado = (): string => {
+  try { return localStorage.getItem(CLAVE_CODIGO) ?? ''; } catch { return ''; }
+};
+const recordar = (codigo: string) => {
+  try { localStorage.setItem(CLAVE_CODIGO, codigo); } catch { /* bloqueado */ }
+};
+
+export const SellarTarjeta: React.FC = () => {
+  const { token } = useParams();
+  const [p, setP] = useState<VistaAlta | null>(null);
+  const [error, setError] = useState('');
+  const [codigo, setCodigo] = useState(recordado());
+  const [pidiendo, setPidiendo] = useState(false);
+  const [pedido, setPedido] = useState<{
+    pedido_id?: string; codigo: string; nombre?: string | null;
+    estado: EstadoTarjeta; mensaje: string; ya_pedido?: boolean;
+  } | null>(null);
+  const [aprobado, setAprobado] = useState(false);
+
+  useEffect(() => {
+    pedir<VistaAlta>(`/sellar/${encodeURIComponent(String(token ?? ''))}`)
+      .then(setP)
+      .catch(e => setError(e instanceof Error ? e.message : 'No se pudo leer la calcomanía'));
+  }, [token]);
+
+  /**
+   * Mientras espera, la pantalla se actualiza sola.
+   *
+   * El cliente está parado frente al cajero mirando el teléfono: que tenga que
+   * recargar para saber si se lo aprobaron es exactamente lo que convierte una
+   * función cómoda en una incómoda. Se consulta cada tres segundos y se corta
+   * al minuto y medio, que es más de lo que dura cualquier fila.
+   */
+  useEffect(() => {
+    if (!pedido?.pedido_id || aprobado) return;
+    let vivo = true, vueltas = 0;
+    const t = setInterval(async () => {
+      if (!vivo || ++vueltas > 30) { clearInterval(t); return; }
+      try {
+        const r = await pedir<{ estado_pedido: string; estado: EstadoTarjeta | null }>(
+          `/pedido/${pedido.pedido_id}`);
+        if (!vivo) return;
+        if (r.estado_pedido === 'aprobado') {
+          setAprobado(true);
+          if (r.estado) setPedido(x => (x ? { ...x, estado: r.estado! } : x));
+          clearInterval(t);
+        } else if (r.estado_pedido === 'rechazado') {
+          setError('El cajero no aprobó este sello.');
+          clearInterval(t);
+        }
+      } catch { /* se reintenta en la próxima vuelta */ }
+    }, 3000);
+    return () => { vivo = false; clearInterval(t); };
+  }, [pedido?.pedido_id, aprobado]);
+
+  const pedirSello = async () => {
+    const c = codigo.trim().toUpperCase();
+    if (!c) { setError('Escribí el código de tu tarjeta.'); return; }
+    setPidiendo(true); setError('');
+    try {
+      const r = await pedir<any>(`/sellar/${encodeURIComponent(String(token ?? ''))}`, {
+        method: 'POST', body: JSON.stringify({ codigo: c, source: 'nfc' }),
+      });
+      recordar(r.codigo ?? c);
+      setPedido(r);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo pedir el sello');
+    } finally { setPidiendo(false); }
+  };
+
+  if (error && !p) {
+    return (
+      <Marco>
+        <div className="rounded-2xl bg-white border border-gray-200 p-5 text-center">
+          <p className="font-black text-gray-800">{error}</p>
+        </div>
+      </Marco>
+    );
+  }
+  if (!p) {
+    return (
+      <Marco>
+        <p className="text-sm text-gray-500 flex items-center justify-center gap-2 py-10">
+          <Loader2 size={15} className="animate-spin" /> Un momento…
+        </p>
+      </Marco>
+    );
+  }
+
+  /* Ya pidió: la pantalla es para mostrársela al cajero. */
+  if (pedido) {
+    return (
+      <Marco>
+        <div className={`rounded-2xl p-4 mb-3 text-center ${
+          aprobado ? 'bg-emerald-600' : 'bg-amber-500'}`}>
+          <p className="text-white font-black text-xl leading-tight">
+            {aprobado ? '¡Sello puesto!' : 'Mostrale esto al cajero'}
+          </p>
+          <p className="text-white/90 text-sm mt-1">
+            {aprobado ? pedido.estado.texto : (pedido.ya_pedido
+              ? 'Ya habías pedido tu sello: está esperando aprobación.'
+              : 'Está esperando que te lo aprueben.')}
+          </p>
+          <p className="text-white font-mono font-black text-2xl tracking-widest mt-2">
+            {pedido.codigo}
+          </p>
+        </div>
+        <TarjetaSellos estado={pedido.estado} diseno={p.diseno} negocio={p.negocio}
+          nombrePrograma={p.nombre} premio={p.premio} codigo={pedido.codigo}
+          titular={pedido.nombre} />
+        {error && <p className="text-sm font-semibold text-red-600 mt-2 text-center">{error}</p>}
+      </Marco>
+    );
+  }
+
+  return (
+    <Marco>
+      <p className="text-center text-sm font-black uppercase tracking-wide text-gray-400">{p.negocio}</p>
+      <h1 className="text-center text-2xl font-black text-gray-900 mt-0.5 mb-4">Pedí tu sello</h1>
+
+      <div className="rounded-2xl bg-white border border-gray-200 p-4 space-y-3">
+        <div>
+          <label className="block text-xs font-bold text-gray-600 mb-1">
+            El código de tu tarjeta
+          </label>
+          <input value={codigo} autoFocus={!recordado()}
+            onChange={e => setCodigo(e.target.value.toUpperCase())}
+            placeholder="A3F9KQ"
+            className="w-full border-2 border-gray-200 rounded-xl px-4 py-3 text-xl font-mono font-bold tracking-widest text-center uppercase" />
+          <p className="text-[11px] text-gray-400 mt-1 text-center">
+            {recordado()
+              ? 'Lo guardamos en este teléfono: la próxima vez solo acercalo.'
+              : 'Lo escribís una sola vez; después queda guardado en este teléfono.'}
+          </p>
+        </div>
+        {error && <p className="text-sm font-semibold text-red-600">{error}</p>}
+        <button onClick={() => void pedirSello()} disabled={pidiendo}
+          className="w-full py-3 rounded-xl text-white font-black disabled:opacity-60"
+          style={{ background: p.diseno?.color || '#0c8f63' }}>
+          {pidiendo ? 'Un momento…' : 'Pedir mi sello'}
+        </button>
+        <p className="text-[11px] text-gray-400 text-center leading-snug">
+          El cajero lo aprueba en su pantalla. ¿Todavía no tenés tarjeta? Pedila en la caja.
+        </p>
+      </div>
+    </Marco>
+  );
+};
+
 // ── /tarjeta/alta/:slug ───────────────────────────────────────────────────
 interface VistaAlta {
   negocio: string;
