@@ -46,7 +46,24 @@ export function netoDeLinea(l: {
   return linea - desc;
 }
 
-export function calcularVenta(lineas: LineaConDescuento[], general: DescuentoGeneral) {
+/**
+ * Extras del comprobante que cambian el total y NO son descuentos.
+ *
+ *  · `exoneracionPct`: el cliente tiene autorizado no pagar una parte del IVA.
+ *    El precio no cambia; cambia el impuesto. Si la pantalla no lo aplica, el
+ *    cajero cobra un IVA que la factura no va a declarar, y la venta queda
+ *    registrada por más de lo que el cliente pagó.
+ *  · `otrosCargos`: lo que se cobra y no es una venta —el servicio 10% del
+ *    restaurante—. Suma al total y no lleva IVA.
+ */
+export interface ExtrasDeVenta {
+  exoneracionPct?: number;
+  otrosCargos?: number;
+}
+
+export function calcularVenta(
+  lineas: LineaConDescuento[], general: DescuentoGeneral, extras: ExtrasDeVenta = {},
+) {
   const brutos = lineas.map(l => (Number(l.quantity) || 0) * (Number(l.unit_price) || 0));
   const trasLinea = lineas.map((l, i) => {
     const pct = Math.min(100, Math.max(0, Number(l.discount_percent) || 0));
@@ -62,7 +79,12 @@ export function calcularVenta(lineas: LineaConDescuento[], general: DescuentoGen
   const netos = trasLinea.map(n => r2(n * factor));
   const bruto = r2(brutos.reduce((s, n) => s + n, 0));
   const subtotal = r2(netos.reduce((s, n) => s + n, 0));
-  const iva = r2(netos.reduce((s, n, i) => s + n * ((Number(lineas[i].iva_rate) || 0) / 100), 0));
+  /* La parte del IVA que el cliente no paga por su exoneración. */
+  const exoPct = Math.min(100, Math.max(0, Number(extras.exoneracionPct) || 0));
+  const ivaPleno = r2(netos.reduce((s, n, i) => s + n * ((Number(lineas[i].iva_rate) || 0) / 100), 0));
+  const ivaExonerado = r2(ivaPleno * (exoPct / 100));
+  const iva = r2(ivaPleno - ivaExonerado);
+  const otrosCargos = r2(Math.max(0, Number(extras.otrosCargos) || 0));
   return {
     /** Neto (sin IVA) de cada línea, en el mismo orden. */
     netos,
@@ -76,7 +98,12 @@ export function calcularVenta(lineas: LineaConDescuento[], general: DescuentoGen
     descuentoGeneral: r2(descGeneral),
     subtotal,
     iva,
-    total: r2(subtotal + iva),
+    /** IVA a tarifa plena, antes de la exoneración. */
+    ivaPleno,
+    /** Lo que el cliente no paga por estar exonerado. */
+    ivaExonerado,
+    otrosCargos,
+    total: r2(subtotal + iva + otrosCargos),
   };
 }
 

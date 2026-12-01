@@ -419,7 +419,13 @@ export const haciendaService = {
 
   /** POS de FE: crea la factura desde el carrito (precio/IVA editables) y emite. */
   emitDirect: (payload: {
-    document_type: 'tiquete_electronico' | 'factura_electronica';
+    /**
+     * Comprobante a emitir. Además del tiquete (04) y la factura (01), la
+     * **factura de compra** (08, autofactura: se le compra a quien no está
+     * inscrito) y la de **exportación** (09, cliente del extranjero).
+     */
+    document_type:
+      'tiquete_electronico' | 'factura_electronica' | 'factura_compra' | 'factura_exportacion';
     /**
      * Medio de pago del comprobante. Son los que Hacienda reconoce por código:
      * efectivo, tarjeta, cheque, transferencia, recaudado por terceros (las
@@ -431,6 +437,18 @@ export const haciendaService = {
     notes?: string;
     customer?: any;
     lines: Array<{ product_id?: string; name: string; sku?: string; quantity: number; unit_price: number; iva_rate: number; cabys_code?: string; unit?: string }>;
+    /**
+     * PAGO DIVIDIDO: hasta cuatro medios en un comprobante. Vacío o con un solo
+     * medio se declara como siempre, desde `payment_method`.
+     */
+    payments?: Array<{ method: string; amount: number }>;
+    /** Otros cargos (servicio 10%, timbres): suman al total y no llevan IVA. */
+    other_charges?: Array<{ type: string; detail?: string; amount: number; percent?: number | null }>;
+    /** Moneda del comprobante. `USD` exige `exchange_rate`. */
+    currency?: string | null;
+    exchange_rate?: number | null;
+    /** Condición de venta de Hacienda cuando no es contado ni crédito (04 = apartado). */
+    sale_condition?: string | null;
   }) => apiFetch<{ ok: boolean; invoice_id: string; invoice_number: string; clave?: string; consecutivo?: string; tipo?: string }>(
     '/hacienda/emit-direct', { method: 'POST', body: JSON.stringify(payload) }),
 };

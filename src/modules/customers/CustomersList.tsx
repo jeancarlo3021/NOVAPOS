@@ -1,6 +1,9 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Plus, Search, Edit2, Trash2, RefreshCw, Mail, Phone, IdCard, Users as UsersIcon, X, Check, Tag, Power, HandCoins, MapPin, Map, Crosshair, Loader2, Link2, Copy, MessageCircle, Ban, ShoppingCart, Receipt } from 'lucide-react';
-import { customersService, ID_TYPES, type Customer, type CustomerInput, type CustomerZone } from '@/services/customers/customersService';
+import {
+  customersService, ID_TYPES, TIPOS_EXONERACION, INSTITUCIONES_EXONERACION,
+  exoneracionAplicable, type Customer, type CustomerInput, type CustomerZone,
+} from '@/services/customers/customersService';
 import { LocationPickerModal } from './LocationPickerModal';
 import { CustomersMapModal } from './CustomersMapModal';
 import { formatCedula, cleanCedula, cedulaPlaceholder } from '@/utils/cedula';
@@ -648,7 +651,23 @@ function CustomerFormModal({ customer, onClose, onSaved }: {
     credit_enabled:      customer?.credit_enabled ?? false,
     credit_limit:        customer?.credit_limit ?? 0,
     exclude_from_cash_close: customer?.exclude_from_cash_close ?? false,
+    // Exoneración del IVA y plazo propio de crédito (migración 155).
+    exoneration_type:        customer?.exoneration_type ?? '',
+    exoneration_number:      customer?.exoneration_number ?? '',
+    exoneration_institution: customer?.exoneration_institution ?? '',
+    exoneration_institution_other: customer?.exoneration_institution_other ?? '',
+    exoneration_date:        customer?.exoneration_date ?? '',
+    exoneration_percent:     customer?.exoneration_percent ?? 0,
+    exoneration_article:     customer?.exoneration_article ?? '',
+    exoneration_expires_on:  customer?.exoneration_expires_on ?? '',
+    credit_days:             customer?.credit_days ?? null,
   });
+  /* El bloque de exoneración arranca abierto si el cliente ya tiene una: no
+     tiene sentido esconderle a nadie el dato por el que entró a la pantalla. */
+  const [verExoneracion, setVerExoneracion] = useState(
+    !!(customer?.exoneration_type || customer?.exoneration_percent));
+  /* La MISMA regla que usa el servidor para decidir si la aplica. */
+  const exoAplica = exoneracionAplicable(form as any);
   const [saving, setSaving] = useState(false);
   const [error, setError]   = useState('');
   const [zones, setZones]   = useState<string[]>([]);
@@ -832,11 +851,23 @@ function CustomerFormModal({ customer, onClose, onSaved }: {
               </label>
             )}
             {creditoOn && form.credit_enabled && (
-              <div>
-                <label className="block text-xs font-bold text-gray-600 mb-1">Límite de crédito <span className="text-gray-400 font-normal">(0 = sin límite)</span></label>
-                <input type="number" inputMode="decimal" value={form.credit_limit ?? 0}
-                  onChange={e => set('credit_limit', Number(e.target.value) || 0)}
-                  className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm" />
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs font-bold text-gray-600 mb-1">Límite de crédito <span className="text-gray-400 font-normal">(0 = sin límite)</span></label>
+                  <input type="number" inputMode="decimal" value={form.credit_limit ?? 0}
+                    onChange={e => set('credit_limit', Number(e.target.value) || 0)}
+                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  {/* El PLAZO va al comprobante electrónico. Antes salían 30 días
+                      para todos, aunque el cliente tuviera 60: el plazo es lo que
+                      dice cuándo se vuelve exigible el cobro. */}
+                  <label className="block text-xs font-bold text-gray-600 mb-1">Plazo <span className="text-gray-400 font-normal">(días)</span></label>
+                  <input type="number" inputMode="numeric" min={1} max={365}
+                    value={form.credit_days ?? ''} placeholder="30"
+                    onChange={e => set('credit_days', e.target.value === '' ? null : Math.max(1, Math.min(365, Number(e.target.value) || 0)))}
+                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm" />
+                </div>
               </div>
             )}
             {/* Excluir del cierre de caja (ej. compras de empleados). Solo si el plan lo habilita. */}
@@ -852,6 +883,105 @@ function CustomerFormModal({ customer, onClose, onSaved }: {
             )}
           </div>
           )}
+
+          {/* ── EXONERACIÓN DEL IVA ──────────────────────────────────────────
+              No es un descuento: el precio no cambia, cambia el IMPUESTO. Y el
+              comprobante tiene que decir con qué documento se autorizó, porque
+              ese documento es el respaldo de que el IVA no se cobró. Sin esto
+              había que cobrarle el IVA completo a un cliente exonerado —que lo
+              reclama, con razón— o ponerle tarifa 0, que declara una venta
+              EXENTA, que es otra cosa. */}
+          <div className="rounded-xl border border-gray-100 bg-gray-50 p-3 space-y-2">
+            <button type="button" onClick={() => setVerExoneracion(v => !v)}
+              className="w-full flex items-center justify-between gap-2 text-left">
+              <span className="text-sm font-bold text-gray-700">
+                Exonerado del IVA
+                <span className="block text-xs font-normal text-gray-400">
+                  Institución pública, zona franca, diplomático, proyecto con exención.
+                </span>
+              </span>
+              <span className="text-xs font-black text-emerald-700 shrink-0">
+                {verExoneracion ? 'Ocultar' : (exoAplica.pct > 0 ? `${exoAplica.pct}% ✓` : 'Agregar')}
+              </span>
+            </button>
+
+            {verExoneracion && (
+              <div className="space-y-2 pt-1">
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 mb-1">Tipo de documento</label>
+                    <select value={form.exoneration_type ?? ''} onChange={e => set('exoneration_type', e.target.value)}
+                      className="w-full border border-gray-200 rounded-lg px-2 py-2 text-sm bg-white">
+                      <option value="">—</option>
+                      {TIPOS_EXONERACION.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 mb-1">% exonerado</label>
+                    <input type="number" inputMode="decimal" min={0} max={100}
+                      value={form.exoneration_percent ?? 0}
+                      onChange={e => set('exoneration_percent', Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
+                      className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm" />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-gray-600 mb-1">Número del documento</label>
+                  <input value={form.exoneration_number ?? ''} onChange={e => set('exoneration_number', e.target.value)}
+                    placeholder="El número de la autorización"
+                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-gray-600 mb-1">Institución que la emitió</label>
+                  <select value={form.exoneration_institution ?? ''} onChange={e => set('exoneration_institution', e.target.value)}
+                    className="w-full border border-gray-200 rounded-lg px-2 py-2 text-sm bg-white">
+                    <option value="">—</option>
+                    {INSTITUCIONES_EXONERACION.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+                  </select>
+                </div>
+                {form.exoneration_institution === '99' && (
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 mb-1">¿Cuál institución?</label>
+                    <input value={form.exoneration_institution_other ?? ''} onChange={e => set('exoneration_institution_other', e.target.value)}
+                      className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm" />
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 mb-1">Fecha de emisión</label>
+                    <input type="date" value={String(form.exoneration_date ?? '').slice(0, 10)}
+                      onChange={e => set('exoneration_date', e.target.value)}
+                      className="w-full border border-gray-200 rounded-lg px-2 py-2 text-sm" />
+                  </div>
+                  <div>
+                    {/* No es un campo de Hacienda: es para no aplicar una
+                        exoneración vencida, que sería un impuesto cobrado de
+                        menos sin respaldo. */}
+                    <label className="block text-xs font-bold text-gray-600 mb-1">Vence <span className="text-gray-400 font-normal">(opcional)</span></label>
+                    <input type="date" value={String(form.exoneration_expires_on ?? '').slice(0, 10)}
+                      onChange={e => set('exoneration_expires_on', e.target.value)}
+                      className="w-full border border-gray-200 rounded-lg px-2 py-2 text-sm" />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-gray-600 mb-1">Artículo o inciso de la ley <span className="text-gray-400 font-normal">(opcional)</span></label>
+                  <input value={form.exoneration_article ?? ''} onChange={e => set('exoneration_article', e.target.value)}
+                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm" />
+                </div>
+
+                {/* Qué va a pasar al facturarle, dicho acá y no al cobrar. */}
+                {exoAplica.pct > 0 ? (
+                  <p className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1.5">
+                    Listo: a este cliente se le rebajará el {exoAplica.pct}% del IVA, y el
+                    comprobante va a declarar la exoneración con su documento.
+                  </p>
+                ) : exoAplica.falta ? (
+                  <p className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5">
+                    Todavía no se puede aplicar: {exoAplica.falta}. Mientras tanto se le cobra el IVA completo.
+                  </p>
+                ) : null}
+              </div>
+            )}
+          </div>
 
           <div className="flex gap-2 pt-2 border-t border-gray-100">
             <button type="button" onClick={onClose}

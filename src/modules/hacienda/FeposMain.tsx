@@ -4,7 +4,7 @@ import { Search, Plus, Trash2, UserPlus, X, Loader2, FileText, Check, ShoppingCa
 import { posPrinterService } from '@/services/pos/posPrinterService';
 import { getAllProducts, createProduct } from '@/services/Inventory/InventoryProductsService';
 import { proformasService } from '@/services/proformas/proformasService';
-import { customersService } from '@/services/customers/customersService';
+import { customersService, exoneracionAplicable } from '@/services/customers/customersService';
 import { resolverClienteDeProforma, sirveParaFactura } from '@/modules/proformas/clienteDeProforma';
 import type { Product } from '@/types/Types_POS';
 import { haciendaService } from '@/services/hacienda/haciendaService';
@@ -31,6 +31,7 @@ const MEDIOS_PAGO: Array<{ id: MedioPago; label: string; hacienda: string | null
 ];
 import { useTenantId } from '@/hooks/useTenant';
 import { useCashSession } from '@/hooks/useCashSession';
+import { useExchangeRate } from '@/hooks/useExchangeRate';
 import { POSCustomerSearch } from '@/modules/pos/POSCustomerSearch';
 import { ReprintInvoiceModal } from '@/modules/pos/ReprintInvoiceModal';
 import { useAuth } from '@/context/AuthContext';
@@ -38,6 +39,33 @@ import { CabysPicker } from '@/modules/inventory/products/CabysPicker';
 import type { Customer } from '@/services/customers/customersService';
 
 const fmt = (n: number) => `₡${Number(n || 0).toLocaleString('es-CR', { minimumFractionDigits: 0 })}`;
+
+/** Los cuatro comprobantes que se pueden emitir desde esta pantalla. */
+export type TipoComprobante =
+  | 'tiquete_electronico' | 'factura_electronica' | 'factura_compra' | 'factura_exportacion';
+
+const TIPOS_DOC: Array<{ id: TipoComprobante; label: string; hacienda: string; para: string }> = [
+  { id: 'tiquete_electronico', label: 'Tiquete', hacienda: '04',
+    para: 'Venta al público. No necesita datos del cliente.' },
+  { id: 'factura_electronica', label: 'Factura', hacienda: '01',
+    para: 'El cliente la usa para su declaración: necesita su cédula.' },
+  { id: 'factura_compra', label: 'Compra', hacienda: '08',
+    para: 'Autofactura: le comprás a alguien que no está inscrito y emitís por él. '
+        + 'El «cliente» es ese proveedor.' },
+  { id: 'factura_exportacion', label: 'Exportación', hacienda: '09',
+    para: 'Venta a un cliente del extranjero. Suele ir en dólares y admite '
+        + 'identificación foránea (pasaporte o tax id).' },
+];
+
+/** Tipos de otros cargos del comprobante (catálogo de Hacienda). */
+const TIPOS_CARGO: Array<{ code: string; label: string }> = [
+  { code: '05', label: 'Impuesto de servicio 10%' },
+  { code: '04', label: 'Costo de transporte' },
+  { code: '02', label: 'Timbre de la Cruz Roja' },
+  { code: '03', label: 'Timbre de Bomberos' },
+  { code: '06', label: 'Timbre de colegio profesional' },
+  { code: '99', label: 'Otros cargos' },
+];
 const IVA_OPTIONS = [13, 4, 2, 1, 0];
 
 interface Line {
@@ -63,13 +91,42 @@ const feReceptorComplete = (c: Customer | null): boolean =>
 export const FeposMain: React.FC = () => {
   const { tenantId } = useTenantId();
   const { currentSession } = useCashSession();
+  const { rate } = useExchangeRate();
   const { user } = useAuth();
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [lines, setLines] = useState<Line[]>([]);
   const [customer, setCustomer] = useState<Customer | null>(null);
-  const [documentType, setDocumentType] = useState<'tiquete_electronico' | 'factura_electronica'>('tiquete_electronico');
+  /**
+   * TIPO DE COMPROBANTE.
+   *
+   * Además del tiquete y la factura, ahora se pueden emitir los dos que
+   * faltaban: la **factura de compra** (autofactura, 08) para comprarle a quien
+   * no está inscrito, y la **factura de exportación** (09) para un cliente del
+   * extranjero.
+   */
+  const [documentType, setDocumentType] = useState<TipoComprobante>('tiquete_electronico');
+  /**
+   * OTROS CARGOS: lo que se cobra y no es una venta.
+   *
+   * El del día a día es el servicio 10% del restaurante, que tiene su propio
+   * renglón en el comprobante (código 05) y venía yendo como una línea de
+   * producto, con un CAByS que no le corresponde.
+   */
+  const [cargos, setCargos] = useState<Array<{ type: string; detail: string; amount: number }>>([]);
+  /**
+   * PAGO DIVIDIDO: mitad efectivo, mitad tarjeta.
+   *
+   * Hacienda admite hasta cuatro medios en un comprobante. Vacío = un solo
+   * medio, el de los botones de abajo, que es el caso de casi toda venta.
+   */
+  const [pagos, setPagos] = useState<Array<{ method: MedioPago; amount: number }>>([]);
+  /** Moneda del comprobante. En USD hay que declarar el tipo de cambio. */
+  const [moneda, setMoneda] = useState<'CRC' | 'USD'>('CRC');
+  /** Identificación foránea, para la factura de exportación. */
+  const [idForanea, setIdForanea] = useState('');
+  const [verComprobante, setVerComprobante] = useState(false);
   /**
    * Medios de pago del comprobante electrónico.
    *
@@ -199,8 +256,23 @@ export const FeposMain: React.FC = () => {
     setLines(prev => prev.map((l, i) => i === idx ? { ...l, ...patch } : l));
   const removeLine = (idx: number) => setLines(prev => prev.filter((_, i) => i !== idx));
 
-  const venta = useMemo(() => calcularVenta(lines, descGeneral), [lines, descGeneral]);
+  /**
+   * LA EXONERACIÓN DEL CLIENTE, con la MISMA regla del servidor.
+   *
+   * Tiene que estar en los dos lados. El servidor decide cuánto impuesto
+   * declara el comprobante; si la pantalla no lo supiera, el cajero cobraría el
+   * IVA completo y la factura saldría por menos —la venta quedaría registrada
+   * por menos de lo cobrado, y con ella la caja, el cierre y los reportes—.
+   */
+  const exo = useMemo(() => exoneracionAplicable(customer), [customer]);
+  const cargosTotal = useMemo(
+    () => cargos.reduce((t, x) => t + (Number(x.amount) || 0), 0), [cargos]);
+  const venta = useMemo(
+    () => calcularVenta(lines, descGeneral, { exoneracionPct: exo.pct, otrosCargos: cargosTotal }),
+    [lines, descGeneral, exo.pct, cargosTotal]);
   const { subtotal, iva, total } = venta;
+  /** El servicio 10% se calcula sobre la venta, no sobre el total con IVA. */
+  const servicioSugerido = Math.round(venta.subtotal * 0.10);
 
   /**
    * Líneas tal como van al servidor: con su NETO ya descontado. El comprobante
@@ -216,12 +288,35 @@ export const FeposMain: React.FC = () => {
     subtotal: venta.netos[i],
   }));
 
+  /**
+   * Lo nuevo del comprobante: cargos, pago dividido y moneda.
+   *
+   * La EXONERACIÓN no va acá a propósito: la lee el servidor del cliente
+   * guardado. Es el dato que decide cuánto impuesto se cobra, y si viajara en
+   * el pedido, un pedido armado a mano podría exonerarle el IVA a cualquier
+   * venta.
+   */
+  const extrasDelComprobante = () => ({
+    other_charges: cargos.filter(x => Number(x.amount) > 0),
+    payments: pagos.filter(p => Number(p.amount) > 0),
+    currency: moneda,
+    exchange_rate: moneda === 'USD' ? (rate?.venta ?? rate?.compra ?? null) : null,
+  });
+
   // Con FE activa el selector solo ofrece electrónicos.
+  /**
+   * Si se cambia de cliente, el tipo de comprobante tiene que seguir siendo
+   * posible. La factura (01) y la autofactura (08) necesitan al otro con
+   * cédula; la exportación (09) acepta identificación foránea. Quedarse en un
+   * tipo imposible se descubriría al tocar «Emitir», después de armar la venta.
+   */
   useEffect(() => {
-    if (documentType === 'factura_electronica' && !feReceptorComplete(customer)) {
-      setDocumentType('tiquete_electronico');
-    }
-  }, [customer]); // eslint-disable-line react-hooks/exhaustive-deps
+    const conCedula = feReceptorComplete(customer);
+    const imposible =
+      ((documentType === 'factura_electronica' || documentType === 'factura_compra') && !conCedula)
+      || (documentType === 'factura_exportacion' && !conCedula && !idForanea.trim());
+    if (imposible) setDocumentType('tiquete_electronico');
+  }, [customer, idForanea]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Guardar el carrito actual como PROFORMA (cotización) para pasarla a venta luego.
   const saveProforma = async () => {
@@ -269,8 +364,11 @@ export const FeposMain: React.FC = () => {
         payment_method: paymentMethod,
         session_id: currentSession?.id ?? null,
         notes: notes.trim() || undefined,
-        customer: customer ?? undefined,
+        customer: customer
+          ? { ...customer, foreign_identification: idForanea.trim() || null }
+          : undefined,
         lines: lineasParaEnviar(),
+        ...extrasDelComprobante(),
       });
       // Lo que de verdad se quiere ver es el TIQUETE: cómo sale en papel, con los
       // productos, los totales y el consecutivo. Se imprime siempre, marcado como
@@ -341,8 +439,11 @@ export const FeposMain: React.FC = () => {
         payment_method: paymentMethod,
         session_id: currentSession?.id ?? null,
         notes: notes.trim() || undefined,
-        customer: customer ?? undefined,
+        customer: customer
+          ? { ...customer, foreign_identification: idForanea.trim() || null }
+          : undefined,
         lines: lineasParaEnviar(),
+        ...extrasDelComprobante(),
       });
       const tipo = res.tipo === '01' ? 'Factura' : 'Tiquete';
       setMsg({ ok: true, text: (res as any).demo
@@ -357,6 +458,9 @@ export const FeposMain: React.FC = () => {
       setLines([]); setCustomer(null); setDocumentType('tiquete_electronico'); setCartOpen(false);
       setNotes('');
       setDescGeneral({ tipo: 'pct', valor: 0 });
+      /* Los extras son de ESA venta: dejarlos puestos aplicaría el servicio 10%
+         o el pago dividido de la venta anterior a la siguiente. */
+      setCargos([]); setPagos([]); setMoneda('CRC'); setIdForanea('');
       haciendaService.quota().then(setQuota).catch(() => {});   // refrescar contador
     } catch (e) {
       setMsg({ ok: false, text: e instanceof Error ? e.message : 'No se pudo emitir' });
@@ -551,17 +655,238 @@ export const FeposMain: React.FC = () => {
           ) : (
             <div className="flex justify-between text-sm text-gray-500"><span>Subtotal</span><span>{fmt(subtotal)}</span></div>
           )}
-          <div className="flex justify-between text-sm text-gray-500"><span>IVA</span><span>{fmt(iva)}</span></div>
+          {/* El IVA, con la exoneración a la vista.
+              Un impuesto que baja sin decir por qué es un número que nadie
+              puede defender frente al cliente ni frente al contador. */}
+          {exo.pct > 0 ? (
+            <>
+              <div className="flex justify-between text-sm text-gray-400"><span>IVA</span><span>{fmt(venta.ivaPleno)}</span></div>
+              <div className="flex justify-between text-sm font-bold text-emerald-700">
+                <span>Exonerado {exo.pct}%</span><span>−{fmt(venta.ivaExonerado)}</span>
+              </div>
+              {venta.iva > 0 && (
+                <div className="flex justify-between text-sm text-gray-500"><span>IVA a cobrar</span><span>{fmt(iva)}</span></div>
+              )}
+            </>
+          ) : (
+            <div className="flex justify-between text-sm text-gray-500"><span>IVA</span><span>{fmt(iva)}</span></div>
+          )}
+          {cargosTotal > 0 && (
+            <div className="flex justify-between text-sm text-gray-500">
+              <span>{cargos.length === 1 ? cargos[0].detail : 'Otros cargos'}</span><span>{fmt(cargosTotal)}</span>
+            </div>
+          )}
           <div className="flex justify-between text-lg font-black text-gray-900"><span>Total</span><span>{fmt(total)}</span></div>
+          {moneda === 'USD' && rate?.venta ? (
+            <div className="flex justify-between text-xs font-bold text-cyan-700">
+              <span>En dólares (TC ₡{rate.venta.toLocaleString('es-CR')})</span>
+              <span>${(total / rate.venta).toFixed(2)}</span>
+            </div>
+          ) : null}
+
+          {/* Exoneración del cliente: lo que se aplicó, o lo que le falta. */}
+          {exo.pct > 0 && (
+            <p className="text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1">
+              {customer?.name} está exonerado del {exo.pct}% del IVA. El comprobante lo declara con su documento.
+            </p>
+          )}
+          {exo.falta && (
+            <p className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">
+              La exoneración de {customer?.name} no se puede aplicar: {exo.falta}. Se cobra el IVA completo.
+            </p>
+          )}
+
           <div className="grid grid-cols-4 gap-1.5">
             {MEDIOS_PAGO.map(m => (
-              <button key={m.id} onClick={() => setPaymentMethod(m.id)}
+              <button key={m.id} onClick={() => { setPaymentMethod(m.id); setPagos([]); }}
                 title={m.hacienda ? `Hacienda: código ${m.hacienda}` : 'Condición de venta: crédito'}
-                className={`py-1.5 rounded-lg text-xs font-bold ${paymentMethod === m.id ? 'bg-cyan-600 text-white' : 'bg-gray-100 text-gray-600'}`}>
+                className={`py-1.5 rounded-lg text-xs font-bold ${
+                  pagos.length === 0 && paymentMethod === m.id ? 'bg-cyan-600 text-white' : 'bg-gray-100 text-gray-600'
+                }`}>
                 {m.label}
               </button>
             ))}
           </div>
+
+          {/* ── DATOS DEL COMPROBANTE ───────────────────────────────────────
+              Plegado: son cosas que casi nunca se tocan —el tipo, la moneda,
+              el servicio 10%, un pago dividido—. Abierto por omisión robaría
+              la pantalla a lo que se usa en cada venta. */}
+          <button type="button" onClick={() => setVerComprobante(v => !v)}
+            className="w-full flex items-center justify-between text-xs font-bold text-gray-500 hover:text-gray-700 pt-1">
+            <span>
+              {TIPOS_DOC.find(t => t.id === documentType)?.label}
+              {moneda === 'USD' ? ' · USD' : ''}
+              {pagos.length > 1 ? ` · ${pagos.length} pagos` : ''}
+              {cargosTotal > 0 ? ' · con cargos' : ''}
+            </span>
+            <span>{verComprobante ? 'Ocultar' : 'Cambiar'}</span>
+          </button>
+
+          {verComprobante && (
+            <div className="rounded-xl border border-gray-200 p-2.5 space-y-2.5">
+              {/* Tipo de comprobante */}
+              <div>
+                <p className="text-[10px] font-black text-gray-400 uppercase mb-1">Tipo de comprobante</p>
+                <div className="grid grid-cols-4 gap-1">
+                  {TIPOS_DOC.map(t => {
+                    /* La factura y la autofactura necesitan al otro con cédula;
+                       la exportación admite identificación foránea. Un botón que
+                       no se puede usar se dice por qué, no se esconde. */
+                    const puede = t.id === 'tiquete_electronico'
+                      || (t.id === 'factura_exportacion'
+                        ? (feReceptorComplete(customer) || !!idForanea.trim())
+                        : feReceptorComplete(customer));
+                    return (
+                      <button key={t.id} type="button" disabled={!puede}
+                        onClick={() => setDocumentType(t.id)}
+                        title={puede ? `${t.hacienda} · ${t.para}` : 'Necesita un cliente con tipo y número de identificación'}
+                        className={`py-1.5 rounded-lg text-[11px] font-bold ${
+                          documentType === t.id ? 'bg-blue-600 text-white'
+                          : puede ? 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                          : 'bg-gray-50 text-gray-300 cursor-not-allowed'
+                        }`}>
+                        {t.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[10px] text-gray-400 mt-1 leading-snug">
+                  {TIPOS_DOC.find(t => t.id === documentType)?.para}
+                </p>
+              </div>
+
+              {/* Identificación foránea, solo donde sirve */}
+              {documentType === 'factura_exportacion' && (
+                <div>
+                  <label className="block text-[10px] font-black text-gray-400 uppercase mb-1">
+                    Identificación del extranjero <span className="font-normal normal-case">(pasaporte o tax id)</span>
+                  </label>
+                  <input value={idForanea} onChange={e => setIdForanea(e.target.value.slice(0, 20))}
+                    className="w-full border border-gray-200 rounded-lg px-2 py-1.5 text-sm" />
+                </div>
+              )}
+
+              {/* Moneda */}
+              <div>
+                <p className="text-[10px] font-black text-gray-400 uppercase mb-1">Moneda</p>
+                <div className="flex gap-1">
+                  {(['CRC', 'USD'] as const).map(m => (
+                    <button key={m} type="button" onClick={() => setMoneda(m)}
+                      disabled={m === 'USD' && !rate?.venta}
+                      title={m === 'USD' && !rate?.venta ? 'Sin tipo de cambio del día no se puede declarar en dólares' : ''}
+                      className={`flex-1 py-1.5 rounded-lg text-[11px] font-bold ${
+                        moneda === m ? 'bg-cyan-600 text-white'
+                        : m === 'USD' && !rate?.venta ? 'bg-gray-50 text-gray-300 cursor-not-allowed'
+                        : 'bg-gray-100 text-gray-600'
+                      }`}>
+                      {m === 'CRC' ? 'Colones' : 'Dólares'}
+                    </button>
+                  ))}
+                </div>
+                {moneda === 'USD' && (
+                  <p className="text-[10px] text-gray-400 mt-1">
+                    {rate?.venta
+                      ? `Tipo de cambio del BCCR: ₡${rate.venta.toLocaleString('es-CR')} por $1. Va en el comprobante.`
+                      : 'Sin tipo de cambio no se puede emitir en dólares: Hacienda los pide juntos.'}
+                  </p>
+                )}
+              </div>
+
+              {/* Otros cargos */}
+              <div>
+                <p className="text-[10px] font-black text-gray-400 uppercase mb-1">Otros cargos</p>
+                {cargos.map((x, i) => (
+                  <div key={i} className="flex gap-1 mb-1">
+                    <select value={x.type}
+                      onChange={e => setCargos(cs => cs.map((c, j) => j === i
+                        ? { ...c, type: e.target.value, detail: TIPOS_CARGO.find(t => t.code === e.target.value)?.label ?? c.detail }
+                        : c))}
+                      className="flex-1 min-w-0 border border-gray-200 rounded-lg px-1.5 py-1.5 text-[11px] bg-white">
+                      {TIPOS_CARGO.map(t => <option key={t.code} value={t.code}>{t.label}</option>)}
+                    </select>
+                    <input type="number" inputMode="decimal" value={x.amount || ''}
+                      onChange={e => setCargos(cs => cs.map((c, j) => j === i
+                        ? { ...c, amount: Math.max(0, Number(e.target.value) || 0) } : c))}
+                      className="w-20 border border-gray-200 rounded-lg px-2 py-1.5 text-sm text-right" />
+                    <button type="button" onClick={() => setCargos(cs => cs.filter((_, j) => j !== i))}
+                      className="px-2 rounded-lg bg-gray-100 text-gray-500 hover:bg-red-50 hover:text-red-600">
+                      <X size={13} />
+                    </button>
+                  </div>
+                ))}
+                <div className="flex gap-1">
+                  {/* El servicio 10% de un toque: es el cargo de todos los días
+                      en un restaurante, y calculado a mano se equivoca. */}
+                  <button type="button"
+                    onClick={() => setCargos(cs => [...cs, { type: '05', detail: 'Impuesto de servicio 10%', amount: servicioSugerido }])}
+                    disabled={cargos.some(x => x.type === '05') || servicioSugerido <= 0}
+                    className="flex-1 py-1.5 rounded-lg text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200 disabled:opacity-40">
+                    + Servicio 10% ({fmt(servicioSugerido)})
+                  </button>
+                  <button type="button"
+                    onClick={() => setCargos(cs => [...cs, { type: '99', detail: 'Otros cargos', amount: 0 }])}
+                    className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-gray-100 text-gray-600">
+                    + Otro
+                  </button>
+                </div>
+              </div>
+
+              {/* Pago dividido */}
+              <div>
+                <p className="text-[10px] font-black text-gray-400 uppercase mb-1">
+                  Pago dividido <span className="font-normal normal-case">(hasta 4 medios)</span>
+                </p>
+                {pagos.map((pg, i) => (
+                  <div key={i} className="flex gap-1 mb-1">
+                    <select value={pg.method}
+                      onChange={e => setPagos(ps => ps.map((q, j) => j === i ? { ...q, method: e.target.value as MedioPago } : q))}
+                      className="flex-1 min-w-0 border border-gray-200 rounded-lg px-1.5 py-1.5 text-[11px] bg-white">
+                      {MEDIOS_PAGO.filter(m => m.hacienda).map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
+                    </select>
+                    <input type="number" inputMode="decimal" value={pg.amount || ''}
+                      onChange={e => setPagos(ps => ps.map((q, j) => j === i ? { ...q, amount: Math.max(0, Number(e.target.value) || 0) } : q))}
+                      className="w-20 border border-gray-200 rounded-lg px-2 py-1.5 text-sm text-right" />
+                    <button type="button" onClick={() => setPagos(ps => ps.filter((_, j) => j !== i))}
+                      className="px-2 rounded-lg bg-gray-100 text-gray-500 hover:bg-red-50 hover:text-red-600">
+                      <X size={13} />
+                    </button>
+                  </div>
+                ))}
+                {pagos.length < 4 && (
+                  <button type="button"
+                    onClick={() => setPagos(ps => [...ps, {
+                      method: ps.length === 0 ? paymentMethod : 'card',
+                      /* El primero arranca con el total y el siguiente con lo
+                         que falta: así dividir una venta es teclear un monto. */
+                      amount: Math.max(0, total - ps.reduce((t, q) => t + q.amount, 0)),
+                    }])}
+                    className="w-full py-1.5 rounded-lg text-[11px] font-bold bg-gray-100 text-gray-600">
+                    + Agregar medio de pago
+                  </button>
+                )}
+                {pagos.length > 0 && (() => {
+                  const suma = pagos.reduce((t, q) => t + q.amount, 0);
+                  const dif = Math.round((suma - total) * 100) / 100;
+                  return (
+                    <p className={`text-[10px] font-bold mt-1 ${dif === 0 ? 'text-emerald-700' : 'text-amber-700'}`}>
+                      {dif === 0
+                        ? `Los pagos suman el total: ${fmt(suma)}`
+                        : dif > 0
+                          ? `Los pagos se pasan ${fmt(dif)} del total.`
+                          : `Faltan ${fmt(-dif)} por asignar.`}
+                    </p>
+                  );
+                })()}
+                {pagos.length === 1 && (
+                  <p className="text-[10px] text-gray-400 mt-0.5">
+                    Con un solo medio el comprobante sale igual que con los botones de arriba.
+                    Agregá el segundo para que declare los dos.
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
           <div>
             <textarea
               value={notes}
