@@ -1,10 +1,20 @@
 // ESC/POS formatter for kitchen/bar comanda tickets.
 // Comandas show what to prepare — no prices, no totals.
 
+import { detallesOrdenados, type ModificadorElegido } from './detallesComanda';
+
 export interface ComandaItem {
   name: string;
   quantity: number;
   notes?: string;
+  /**
+   * Opciones elegidas, con su grupo.
+   *
+   * Van aparte de `notes` —que las trae como texto— porque el GRUPO es lo que
+   * dice si «Tres cuartos» es un término o un acompañamiento, y de eso depende
+   * en qué renglón del papel se imprime. Cuando vienen, manda esto.
+   */
+  modifiers?: ModificadorElegido[] | null;
   category_id?: string;   // para rutear a la impresora de su estación
   /**
    * Estación de cocina de la RECETA del plato ("Cocina", "Barra", "Parrilla").
@@ -55,6 +65,15 @@ export function formatComanda(data: ComandaData, charWidth = 42): Uint8Array {
     push(0x1b, 0x61, a === 'left' ? 0 : a === 'center' ? 1 : 2);
   const doubleSize = (on: boolean) =>
     push(0x1d, 0x21, on ? 0x11 : 0x00); // double width + height
+  /**
+   * Doble ALTO, ancho normal: para los detalles del plato.
+   *
+   * Es la diferencia entre un detalle legible de lejos y uno que hay que
+   * acercarse a leer. Se usa el doble alto y no el doble ancho porque el ancho
+   * doble deja 21 caracteres por renglón y «TERMINO: TRES CUARTOS» ya no cabe.
+   */
+  const doubleHeight = (on: boolean) =>
+    push(0x1d, 0x21, on ? 0x01 : 0x00);
 
   // ── Init ──
   push(0x1b, 0x40); // ESC @ reset
@@ -144,10 +163,39 @@ export function formatComanda(data: ComandaData, charWidth = 42): Uint8Array {
     doubleSize(false);
     bold(false);
 
-    // Notes
-    if (item.notes?.trim()) {
-      text(`  * ${item.notes.trim()}`); nl();
+    /**
+     * Los detalles, GRANDES y en orden de prioridad.
+     *
+     * Antes salían los tres revueltos en un solo renglón de letra chica, tal
+     * como los tecleó el mesero: el término —que decide cuándo el plato entra a
+     * la plancha— podía quedar en el medio, entre dos acompañamientos. Y en
+     * letra normal, que al lado del nombre en doble tamaño se lee como una nota
+     * al pie: en una cocina con prisa, eso es un detalle que no se lee.
+     *
+     * Ahora van uno por renglón, en doble alto, y en el orden en que la cocina
+     * los usa: primero el término, después lo que se monta, y de último lo que
+     * NO lleva —que es lo que se revisa cuando el plato ya está por salir.
+     */
+    const detalles = detallesOrdenados(item.notes, item.modifiers);
+    for (const d of detalles) {
+      const marca = d.clase === 'termino' ? '>>' : d.clase === 'sin' ? '!!' : '+';
+      // «TERMINO:» no se repite si la opción ya lo dice («Termino medio»).
+      const cuerpo = d.clase === 'termino' && !d.texto.includes('TERMINO')
+        ? `TERMINO: ${d.texto}`
+        : d.texto;
+      doubleHeight(true);
+      // El término y las exclusiones, además, en negrita: son las dos que
+      // cuestan un plato si se leen mal.
+      if (d.clase !== 'acompanamiento') bold(true);
+      for (const linea of envolver(`${marca} ${cuerpo}`, charWidth, 3)) {
+        text(linea); nl();
+      }
+      if (d.clase !== 'acompanamiento') bold(false);
+      doubleHeight(false);
     }
+
+    // Aire entre platos: sin esto, el detalle de uno se lee como del siguiente.
+    if (detalles.length > 0) nl();
   }
 
   sep('=');
@@ -160,6 +208,35 @@ export function formatComanda(data: ComandaData, charWidth = 42): Uint8Array {
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+
+/**
+ * Corta un detalle largo en renglones, sin partir palabras.
+ *
+ * Antes se cortaba con `substring` y «SIN CULANTRO NI CEBOLLA» se quedaba en
+ * «SIN CULANTRO NI CEB»: el papel decía algo distinto de lo que pidió el
+ * cliente, que es peor que no decir nada. La sangría de la continuación deja
+ * claro que sigue siendo el mismo detalle y no uno nuevo.
+ */
+export function envolver(texto: string, ancho: number, sangria = 0): string[] {
+  const palabras = texto.split(/\s+/).filter(Boolean);
+  if (palabras.length === 0) return [];
+  const lineas: string[] = [];
+  let actual = '';
+  const margen = () => (lineas.length === 0 ? '' : ' '.repeat(sangria));
+  for (const p of palabras) {
+    const tentativa = actual ? `${actual} ${p}` : `${margen()}${p}`;
+    if (tentativa.length <= ancho) { actual = tentativa; continue; }
+    if (actual) lineas.push(actual);
+    actual = `${' '.repeat(sangria)}${p}`;
+    // Una palabra sola más larga que el papel: ahí sí hay que cortarla.
+    while (actual.length > ancho) {
+      lineas.push(actual.slice(0, ancho));
+      actual = `${' '.repeat(sangria)}${actual.slice(ancho)}`;
+    }
+  }
+  if (actual) lineas.push(actual);
+  return lineas;
+}
 
 // Basic accent stripping for thermal printers that use CP437 encoding.
 // Full unicode may not render on older thermal heads.

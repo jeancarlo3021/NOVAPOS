@@ -1653,6 +1653,11 @@ export const POSMain = () => {
           name: item.product.name,
           quantity: item.quantity,
           notes: item.notes ?? undefined,
+          /* Con su GRUPO: es lo que deja poner el término arriba y los
+             acompañamientos después, sin adivinarlo por el nombre. */
+          modifiers: ((item as any).modifiers ?? []).map((m: any) => ({
+            group: m.group ?? null, name: String(m.name ?? ''),
+          })),
           category_id: (item.product as any).category_id ?? undefined,
           station: recipeStationsRef.current.get(item.product_id) ?? undefined,
         })),
@@ -1708,6 +1713,11 @@ export const POSMain = () => {
           name: item.product.name,
           quantity: item.quantity,
           notes: item.notes ?? undefined,
+          /* Con su GRUPO: es lo que deja poner el término arriba y los
+             acompañamientos después, sin adivinarlo por el nombre. */
+          modifiers: ((item as any).modifiers ?? []).map((m: any) => ({
+            group: m.group ?? null, name: String(m.name ?? ''),
+          })),
           category_id: (item.product as any).category_id ?? undefined,
           station: recipeStationsRef.current.get(item.product_id) ?? undefined,
         })),

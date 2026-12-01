@@ -491,16 +491,16 @@ export function BillPanel({
           <button onClick={onSendKitchen}
             disabled={bill.items.length === 0 || ocupado}
             title={pendientes > 0
-              ? `Guarda la cuenta y manda a cocina las ${pendientes} línea(s) nuevas`
-              : 'Guarda la cuenta (no hay nada nuevo que mandar a cocina)'}
+              ? `Guarda la cuenta, manda a cocina las ${pendientes} línea(s) nuevas y vuelve al mapa`
+              : 'Guarda la cuenta y vuelve al mapa'}
             className={`w-full flex items-center justify-center gap-2 px-3 py-3 rounded-xl text-white text-sm font-black transition disabled:bg-gray-200 disabled:text-gray-400 ${
               pendientes > 0 ? 'bg-orange-500 hover:bg-orange-600' : 'bg-slate-600 hover:bg-slate-700'
             }`}>
             {guardando === 'mandando'
               ? <><Loader2 size={16} className="animate-spin" /> Guardando…</>
               : pendientes > 0
-                ? <><ChefHat size={16} /> Guardar y mandar a cocina · {pendientes}</>
-                : <><Save size={16} /> Guardar</>}
+                ? <><ChefHat size={16} /> Mandar a cocina y volver · {pendientes}</>
+                : <><Save size={16} /> Guardar y volver</>}
           </button>
         )}
         {/* El botón ya trae el número: este renglón solo agrega contexto, y en

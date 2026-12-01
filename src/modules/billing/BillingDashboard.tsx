@@ -16,6 +16,9 @@ import { billSubtotal, billService, billItemTotal, itemsSinMandar, proximaRonda,
 import { cacheGet, cacheKey } from '@/utils/offlineCache';
 import { useLlamadasMesa, numeroDeEtiqueta } from './useLlamadasMesa';
 import { usePOSPromotions } from '@/hooks/POS/usePOSPromotions';
+import { useCashSession } from '@/hooks/useCashSession';
+import { PaymentConfirmationModal, type PaymentData } from '@/modules/pos/cashManagement/PaymentConfirmationModal';
+import { cobrarCuenta, type LineaCobro } from '@/services/pos/cobrarCuenta';
 import { estimarPromosDeCuenta } from '@/services/promotions/promotionsService';
 import { BarraLlamadas } from './BarraLlamadas';
 
@@ -83,6 +86,47 @@ export function BillingDashboard() {
   /** Qué se está haciendo contra el servidor, para bloquear el doble toque. */
   const [guardando, setGuardando] = useState<null | 'mandando' | 'cobrando' | 'dividiendo'>(null);
   const [aviso, setAviso] = useState('');
+  /**
+   * La cuenta lista para cobrar, con sus totales ya cerrados.
+   *
+   * Existe para que el modal de cobro —el mismo de Vender— se abra ENCIMA del
+   * salón. Los totales se congelan al abrirlo: si alguien agrega un plato
+   * desde otra tablet mientras el cliente paga, se cobra lo que se le dijo.
+   */
+  const [cobro, setCobro] = useState<null | {
+    lineas: LineaCobro[];
+    subtotal: number;
+    descuento: number;
+    taxAmount: number;
+    total: number;
+    /** `false` = la cuenta no llegó al servidor; se cobra igual y se avisa. */
+    guardada: boolean;
+  }>(null);
+  const [cobrando, setCobrando] = useState(false);
+  /**
+   * La caja. En un negocio sin control de caja el hook la abre solo, así que el
+   * mesero no tiene que saber que existe; donde sí lo hay, el cobro avisa que
+   * falta abrirla en vez de fallar con un error del servidor.
+   */
+  const { currentSession } = useCashSession();
+  /**
+   * Los medios de pago que el negocio encendió.
+   *
+   * Sin esto el modal ofrece los predeterminados, y un restaurante que no
+   * recibe SINPE se encontraba el botón igual —y un cobro registrado por un
+   * medio que no usa descuadra el cierre de caja—.
+   */
+  const [mediosPago, setMediosPago] = useState<string[] | undefined>(undefined);
+  useEffect(() => {
+    if (!tenantId) return;
+    void import('@/services/pos/posPrinterService')
+      .then(({ posPrinterService }) => posPrinterService.loadReceiptConfig(tenantId))
+      .then((cfg: any) => {
+        const m = cfg?.paymentMethods;
+        if (Array.isArray(m) && m.length > 0) setMediosPago(m.map(String));
+      })
+      .catch(() => { /* sin config se usan los predeterminados del modal */ });
+  }, [tenantId]);
 
   // Config de impuestos (cacheada desde Settings → General)
   const taxCfg = useMemo(() => {
@@ -347,26 +391,54 @@ export function BillingDashboard() {
       });
     }
 
-    try {
-      sessionStorage.setItem('novapos_pending_table_order', JSON.stringify({
-        order_id: activeBill.id,
-        table_id: activeBill.spots[0]?.id,
-        table_label: activeSpotLabel || 'Mesa',
-        customer_name: activeBill.customer_name ?? null,
-        /* PARA LLEVAR viaja con la cuenta: el POS abre en modo delivery, con
-           el repartidor y la zona a mano. Antes el dato se quedaba acá y en la
-           caja había que volver a marcarlo —o se cobraba como consumo en el
-           salón un pedido que salió en moto—. */
-        is_delivery: !!activeBill.is_delivery,
-        items: lineas,
-      }));
-    } catch {
+    /**
+     * EL COBRO PASA ACÁ, en la vista del restaurante.
+     *
+     * Antes la cuenta se guardaba en `sessionStorage` y la pantalla se iba a
+     * `/pos`. Eso mandaba al mesero a otro módulo —que el negocio puede no
+     * tener activado, o que su rol no puede abrir— y el viaje de vuelta lo
+     * tenía que hacer él. Ahora se abre el MISMO modal de cobro que usa
+     * Vender, encima del salón: los medios de pago, el vuelto, los dólares y
+     * la factura electrónica son los de siempre, porque es el mismo
+     * componente.
+     */
+    /**
+     * Las cuentas se hacen IGUAL que en el panel, no parecido.
+     *
+     * El mesero ya le dijo un total al cliente. Si acá se calcula distinto —el
+     * IVA sobre el servicio, o el descuento restado dos veces— el papel sale
+     * con otro número que el de la mesa, y esa diferencia la discute el cliente
+     * en la caja. Es la misma fórmula de `BillPanel`: el IVA va sobre el
+     * consumo ya descontado, y el 10 % de servicio no lleva IVA.
+     */
+    /**
+     * Sin caja abierta no se cobra, y se dice ANTES de pedir el pago.
+     *
+     * Donde el negocio no lleva control de caja el hook la abre solo y esto no
+     * se ve nunca. Donde sí lo lleva, enterarse después de teclear el efectivo
+     * y el vuelto —con el cliente esperando— es lo que había que evitar.
+     */
+    if (!currentSession) {
       setGuardando(null);
-      alert('El navegador no dejó pasar la cuenta al POS. Cobrala desde el POS a mano.');
+      setAviso('No hay una caja abierta. Abrila en Caja y volvé a cobrar.');
+      setTimeout(() => setAviso(''), 9000);
       return;
     }
+
+    const descuento = Math.round(promosCuenta.descuento);
+    const netoConsumo = Math.max(0, Math.round(sub) - descuento);
+    const impuesto = taxCfg.enabled ? Math.round(netoConsumo * taxCfg.rate) : 0;
     setGuardando(null);
-    navigate('/pos');
+    setCobro({
+      lineas: lineas as any,
+      /* Subtotal del comprobante = suma de las líneas, servicio incluido. El
+         descuento viaja aparte, como descuento de la factura. */
+      subtotal: Math.round(sub) + Math.round(servicio),
+      descuento,
+      taxAmount: impuesto,
+      total: netoConsumo + Math.round(servicio) + impuesto,
+      guardada: subio,
+    });
   };
 
   /**
@@ -380,6 +452,77 @@ export function BillingDashboard() {
    * Se manda SOLO lo que no tiene ronda. Antes se reimprimía el pedido entero
    * en cada toque y cocina volvía a preparar lo ya servido.
    */
+  /**
+   * COBRAR DE VERDAD: crear la factura, imprimir y cerrar la mesa.
+   *
+   * Todo acá, sin salir del salón. Lo que hace el trabajo es `cobrarCuenta`,
+   * que es el mismo camino que usa el punto de venta: factura, cola sin
+   * conexión, tiquete y cierre de la cuenta. Esta función solo decide qué
+   * hacer con el resultado en la pantalla.
+   */
+  const confirmarCobro = async (pago: PaymentData) => {
+    if (!cobro || !activeBill || !tenantId) return;
+    setCobrando(true);
+    try {
+      const r = await cobrarCuenta({
+        tenantId,
+        sessionId: currentSession?.id ?? '',
+        lineas: cobro.lineas,
+        subtotal: cobro.subtotal,
+        descuento: cobro.descuento,
+        taxAmount: cobro.taxAmount,
+        total: cobro.total,
+        pago,
+        clienteNombre: activeBill.customer_name ?? undefined,
+        cajeroId: user?.id ?? null,
+        cajeroNombre: user?.email ?? null,
+        tableOrderId: activeBill.id,
+        mesa: activeSpotLabel || undefined,
+        mesero: activeBill.waiter_name || activeBill.responsible_name || undefined,
+      });
+
+      // La cuenta sale del salón: la mesa queda libre en el mapa.
+      setBills(prev => prev.filter(b => b.id !== activeBill.id));
+      setCobro(null);
+      const avisos = [
+        `Cobrado - factura ${r.invoiceNumber}`,
+        /* La cuenta no había llegado al servidor: la factura sí se hizo, pero
+           la cuenta de la mesa puede seguir viéndose abierta en otra tablet. */
+        cobro.guardada ? '' : 'La cuenta no se había subido: revisá la mesa en las otras tablets.',
+        r.aviso,
+      ].filter(Boolean);
+      setAviso(avisos.join(' · '));
+      setTimeout(() => setAviso(''), avisos.length > 1 ? 9000 : 4000);
+      volverAlMapa();
+    } catch (e) {
+      /**
+       * El modal se queda ABIERTO cuando falla.
+       *
+       * Cerrarlo obligaría al mesero a rearmar el cobro desde cero con el
+       * cliente esperando, y —peor— deja la duda de si la venta se registró o
+       * no. Mientras el modal siga ahí con el mensaje, se ve que no se cobró.
+       */
+      const msg = e instanceof Error ? e.message : 'No se pudo cobrar';
+      if (msg !== 'cancelado') setAviso(`No se cobró: ${msg}`);
+      setTimeout(() => setAviso(''), 9000);
+    } finally {
+      setCobrando(false);
+    }
+  };
+
+  /**
+   * VOLVER AL MAPA.
+   *
+   * Guardar es el final del gesto del mesero: terminó de digitar la ronda, la
+   * suelta y se va a la mesa siguiente. Quedarse en la cuenta lo obligaba a
+   * buscar la salida —y mientras la pantalla mostrara una cuenta abierta, la
+   * tablet quedaba ocupada con una mesa que ya se atendió.
+   *
+   * NO se vuelve cuando la comanda falló: ahí el mesero tiene que ver el aviso
+   * y volver a mandarla, y sacarlo de la pantalla esconde justamente eso.
+   */
+  const volverAlMapa = () => setSelectedSpotId(null);
+
   const guardarYMandar = async () => {
     if (!activeBill || activeBill.items.length === 0 || !tenantId) return;
     const nuevas = itemsSinMandar(activeBill);
@@ -393,6 +536,7 @@ export function BillingDashboard() {
       setAviso(subio ? 'Cuenta guardada' : SOLO_EN_ESTA_TABLET);
       setGuardando(null);
       setTimeout(() => setAviso(''), subio ? 3000 : 8000);
+      volverAlMapa();
       return;
     }
 
@@ -436,6 +580,18 @@ export function BillingDashboard() {
           // línea de abajo y no se pierde al recortar un nombre largo.
           notes: [it.notes, (it.modifiers ?? []).map((m: any) => m.name).join(', ')]
             .filter(Boolean).join(' · ') || undefined,
+          /**
+           * Las opciones CON su grupo, no solo como texto.
+           *
+           * El grupo («Término») es lo que deja imprimir la cocción arriba y los
+           * acompañamientos después. Con la nota sola hay que adivinarlo por el
+           * nombre de la opción, y «Medio» puede ser tanto un término como medio
+           * aguacate.
+           */
+          modifiers: (it.modifiers ?? []).map((m: any) => ({
+            group: m.group ?? m.group_name ?? null,
+            name: String(m.name ?? ''),
+          })),
           category_id: it.category_id,   // para rutear a la impresora de su estación
           station: it.station ?? (it.product_id ? estaciones.get(it.product_id) : undefined),
         })),
@@ -480,6 +636,7 @@ export function BillingDashboard() {
       ? `Ronda ${ronda} mandada a cocina · ${nuevas.length} línea(s)`
       : `Ronda ${ronda} mandada a cocina. ${SOLO_EN_ESTA_TABLET}`);
     setTimeout(() => setAviso(''), subio ? 4000 : 9000);
+    volverAlMapa();
   };
 
   // Dividir cuenta → genera N facturas (una por parte) y cierra la original.
@@ -979,6 +1136,43 @@ export function BillingDashboard() {
         <MeseroPinModal
           onClose={() => setPinForSpot(null)}
           onOk={(name) => openBillWithWaiter(pinForSpot, name)}
+        />
+      )}
+
+      {/**
+        * EL COBRO, acá mismo.
+        *
+        * Es el MISMO componente que usa Vender: efectivo, tarjeta, SINPE,
+        * mixto, dólares y el vuelto se comportan igual porque son el mismo
+        * código, no una copia. Lo único distinto es lo que el salón no usa
+        * (plataformas de delivery, bipper), que simplemente no se le pasa.
+        */}
+      {cobro && (
+        <PaymentConfirmationModal
+          cartItems={cobro.lineas.map(l => ({
+            product_id: l.product_id ?? '',
+            product_name: l.product_name,
+            product: { id: l.product_id ?? '', name: l.product_name, unit_price: l.unit_price },
+            unit_price: l.unit_price,
+            quantity: l.quantity,
+            subtotal: l.subtotal,
+          })) as any}
+          subtotal={cobro.subtotal}
+          taxAmount={cobro.taxAmount}
+          total={cobro.total}
+          taxEnabled={taxCfg.enabled}
+          onConfirm={confirmarCobro}
+          onCancel={() => setCobro(null)}
+          loading={cobrando}
+          enabledMethods={mediosPago}
+          allowCard={planFeatures.pos_card}
+          allowSinpe={planFeatures.pos_sinpe}
+          /* Crédito no: una cuenta de salón a crédito necesita el cliente con
+             su límite, y en el salón no se pide cliente. Quien lo necesite lo
+             cobra desde el punto de venta, como hasta ahora. */
+          allowCredit={false}
+          allowUsd={!!(planFeatures as any).pos_usd}
+          allowPdf={!!(planFeatures as any).invoice_pdf_a4}
         />
       )}
     </div>

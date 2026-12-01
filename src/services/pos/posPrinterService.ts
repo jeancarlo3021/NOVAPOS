@@ -2856,7 +2856,15 @@ export class POSPrinterService {
       formatComanda({
         invoiceNumber, time, label: printer.label, items: its, customerName,
         ...context,
-      }, 42);
+        /**
+         * El ancho REAL del papel de cocina, no 42 fijo.
+         *
+         * 42 no es ninguno de los anchos que existen (32, 40 o 48). En un papel
+         * de 58 mm —32 caracteres— las separaciones de 42 daban la vuelta y cada
+         * línea salía partida en dos; en uno de 80 mm se desperdiciaban seis
+         * columnas justo en los renglones que cocina lee de lejos.
+         */
+      }, anchoEnCaracteres(cfg.paperWidth));
 
     // Solo las estaciones que TIENEN ítems para imprimir.
     const jobs = comandaPrinters
