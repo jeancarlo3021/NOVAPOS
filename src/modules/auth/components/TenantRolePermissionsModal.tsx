@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { X, Shield, Loader2, Save, AlertCircle, ChevronLeft } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { ROLE_META, USER_ROLES } from '@/types/Types_Users';
@@ -34,6 +34,44 @@ const EMPTY: PermRow = { can_access: false, can_create: false, can_edit: false, 
  * el servidor, no solo en la pantalla.
  */
 export const TenantRolePermissionsModal: React.FC<Props> = ({ owner, onClose, onToast }) => {
+  /**
+   * LOS MÓDULOS DE ESTA EMPRESA, no todos los que existen.
+   *
+   * La matriz mostraba los treinta y tantos módulos del sistema, así que
+   * configurar un rol obligaba a ignorar veinte filas de cosas que ese negocio
+   * no compró — y peor: conceder un módulo que no tiene parece que lo habilita,
+   * y no hace nada. Se piden las funciones de la empresa y se muestran solo
+   * esas. Si no se pueden leer, se muestran todas: es mejor una matriz larga
+   * que una matriz incompleta donde falte el módulo que se venía a configurar.
+   */
+  const [features, setFeatures] = useState<Record<string, boolean> | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    (async () => {
+      try {
+        const d = await apiFetch<{ base: Record<string, any>; overrides: Record<string, boolean> }>(
+          `/admin/tenants/${owner.id}/features`);
+        if (vivo) setFeatures({ ...(d?.base ?? {}), ...(d?.overrides ?? {}) });
+      } catch { if (vivo) setFeatures(null); }
+    })();
+    return () => { vivo = false; };
+  }, [owner.id]);
+
+  const modulosVisibles = useMemo(() => {
+    if (!features) return PERMISSION_MODULES;
+    return PERMISSION_MODULES.filter(m => {
+      /* Los que no son función de plan: dependen de otra cosa o los tiene todo
+         negocio. Es la misma regla de Usuarios → Roles. */
+      if (m.key === 'caja' || m.key === 'agent_orders') return features.pos === true;
+      if (m.key === 'portal_cliente') return features.customer_portal === true;
+      if (m.key === 'settings' || m.key === 'users') return true;
+      if (m.key === 'inventory') {
+        return features.inventory === true || features.inventory_products_only === true;
+      }
+      return features[m.key] === true;
+    });
+  }, [features]);
+
   const [role, setRole] = useState<UserRole | null>(null);
   const [draft, setDraft] = useState<UserPermissionMatrix>({});
   const [counts, setCounts] = useState<Record<string, number>>({});
@@ -63,7 +101,7 @@ export const TenantRolePermissionsModal: React.FC<Props> = ({ owner, onClose, on
       const stored = await apiFetch<UserPermissionMatrix>(
         `/admin/tenants/${owner.id}/role-permissions/${r}`).catch(() => ({} as UserPermissionMatrix));
       const m: UserPermissionMatrix = {};
-      for (const mod of PERMISSION_MODULES) {
+      for (const mod of modulosVisibles) {
         m[mod.key] = { ...EMPTY, ...(stored?.[mod.key] ?? {}) } as any;
       }
       setDraft(m);
@@ -166,7 +204,7 @@ export const TenantRolePermissionsModal: React.FC<Props> = ({ owner, onClose, on
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50">
-                  {PERMISSION_MODULES.map(mod => {
+                  {modulosVisibles.map(mod => {
                     const row = (draft[mod.key] ?? EMPTY) as PermRow;
                     return (
                       <tr key={mod.key}>

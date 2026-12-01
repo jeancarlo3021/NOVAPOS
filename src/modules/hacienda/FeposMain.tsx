@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Search, Plus, Trash2, UserPlus, X, Loader2, FileText, Check, ShoppingCart, FlaskConical, Printer } from 'lucide-react';
+import { Search, Plus, Trash2, UserPlus, X, Loader2, FileText, Check, ShoppingCart, FlaskConical, Printer, Stamp } from 'lucide-react';
 import { posPrinterService } from '@/services/pos/posPrinterService';
 import { getAllProducts, createProduct } from '@/services/Inventory/InventoryProductsService';
 import { proformasService } from '@/services/proformas/proformasService';
@@ -35,6 +35,7 @@ import { useExchangeRate } from '@/hooks/useExchangeRate';
 import { POSCustomerSearch } from '@/modules/pos/POSCustomerSearch';
 import { ReprintInvoiceModal } from '@/modules/pos/ReprintInvoiceModal';
 import { useAuth } from '@/context/AuthContext';
+import { PuntosPOSModal } from '@/modules/puntos/PuntosPOSModal';
 import { CabysPicker } from '@/modules/inventory/products/CabysPicker';
 import type { Customer } from '@/services/customers/customersService';
 
@@ -92,7 +93,7 @@ export const FeposMain: React.FC = () => {
   const { tenantId } = useTenantId();
   const { currentSession } = useCashSession();
   const { rate } = useExchangeRate();
-  const { user } = useAuth();
+  const { user, planFeatures } = useAuth();
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -127,6 +128,9 @@ export const FeposMain: React.FC = () => {
   /** Identificación foránea, para la factura de exportación. */
   const [idForanea, setIdForanea] = useState('');
   const [verComprobante, setVerComprobante] = useState(false);
+  /* Puntos y sellos: una venta con factura electrónica gana igual que una con
+     tiquete, así que el botón tiene que estar en los dos POS. */
+  const [showPuntos, setShowPuntos] = useState(false);
   /**
    * Medios de pago del comprobante electrónico.
    *
@@ -494,6 +498,13 @@ export const FeposMain: React.FC = () => {
             className="flex items-center gap-1.5 px-3 py-2 border-2 border-gray-200 text-gray-700 hover:bg-gray-50 rounded-lg text-sm font-bold whitespace-nowrap">
             <Printer size={15} /> <span className="hidden sm:inline">Reimprimir</span>
           </button>
+          {planFeatures?.loyalty && (
+            <button onClick={() => setShowPuntos(true)}
+              title="Sellar o canjear puntos"
+              className="flex items-center gap-1.5 px-3 py-2 border-2 border-emerald-200 text-emerald-700 hover:bg-emerald-50 rounded-lg text-sm font-bold whitespace-nowrap">
+              <Stamp size={15} /> <span className="hidden sm:inline">Puntos</span>
+            </button>
+          )}
         </div>
         <div className="flex-1 overflow-y-auto divide-y divide-gray-50">
           {loading ? (
@@ -1015,6 +1026,8 @@ export const FeposMain: React.FC = () => {
       {showNew && (
         <NewProductModal onClose={() => setShowNew(false)} onCreated={(p) => { setProducts(prev => [p, ...prev]); addProduct(p); setShowNew(false); }} tenantId={tenantId} />
       )}
+      {showPuntos && <PuntosPOSModal onClose={() => setShowPuntos(false)} />}
+
       {showReprint && (
         <ReprintInvoiceModal
           cashierName={user?.email ?? undefined}

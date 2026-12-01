@@ -1,14 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Stamp, Plus, Search, Loader2, AlertTriangle, QrCode, Gift, History,
-  Eye, ScanLine, Users, TrendingUp, Copy, Check, ImagePlus,
+  Eye, ScanLine, Users, TrendingUp, Copy, Check, ImagePlus, Printer, FileDown, FlaskConical,
 } from 'lucide-react';
 import {
   puntosService, type Programa, type Tarjeta, type Resumen, type Movimiento,
-  type DisenoTarjeta,
+  type DisenoTarjeta, type ReporteUso,
 } from '@/services/puntos/puntosService';
 import { TarjetaSellos } from './TarjetaSellos';
 import { useTenantId } from '@/hooks/useTenant';
+import { useAuth } from '@/context/AuthContext';
+import { imprimirCanje, pdfCanje, valorDelPremio, type DatosCanje } from './comprobanteCanje';
+import { simular } from './simulacion';
 
 /**
  * EL PROGRAMA DE PUNTOS, desde el lado del negocio.
@@ -24,7 +27,7 @@ import { useTenantId } from '@/hooks/useTenant';
 
 const fmt = (n: number) => `₡${Math.round(Number(n) || 0).toLocaleString('es-CR')}`;
 
-type Pestana = 'caja' | 'tarjetas' | 'programa';
+type Pestana = 'caja' | 'tarjetas' | 'reporte' | 'programa';
 
 export const PuntosMain: React.FC = () => {
   const [pestana, setPestana] = useState<Pestana>('caja');
@@ -85,7 +88,7 @@ export const PuntosMain: React.FC = () => {
       {programa && (
         <div className="flex gap-1 rounded-xl bg-gray-100 p-1 w-fit">
           {([
-            ['caja', 'Caja'], ['tarjetas', 'Tarjetas'], ['programa', 'El programa'],
+            ['caja', 'Caja'], ['tarjetas', 'Tarjetas'], ['reporte', 'Reporte'], ['programa', 'El programa'],
           ] as Array<[Pestana, string]>).map(([id, label]) => (
             <button key={id} onClick={() => setPestana(id)}
               className={`px-3.5 py-1.5 rounded-lg text-sm font-black ${
@@ -102,6 +105,7 @@ export const PuntosMain: React.FC = () => {
       {pestana === 'tarjetas' && programa && (
         <Tarjetas onMsg={setMsg} />
       )}
+      {pestana === 'reporte' && programa && <ReporteUsoVista />}
       {pestana === 'programa' && (
         <ElPrograma programa={programa} resumen={resumen}
           onGuardado={async (p, texto) => { setPrograma(p); setMsg({ ok: true, text: texto }); await cargar(); }}
@@ -133,11 +137,15 @@ export const CajaPuntos: React.FC<{
   const [trabajando, setTrabajando] = useState(false);
   const [monto, setMonto] = useState('');
   const [error, setError] = useState('');
+  /** El último canje, para poder entregar su comprobante. */
+  const [ultimoCanje, setUltimoCanje] = useState<DatosCanje | null>(null);
+  const { tenantId } = useTenantId();
+  const { user, tenant } = useAuth();
 
   const buscar = async (c = codigo) => {
     const q = c.trim();
     if (!q) return;
-    setBuscando(true); setError(''); setTarjeta(null);
+    setBuscando(true); setError(''); setTarjeta(null); setUltimoCanje(null);
     try {
       /* `true` suma al contador de escaneos: acá es donde se usa de verdad. */
       setTarjeta(await puntosService.porCodigo(q, true));
@@ -172,6 +180,18 @@ export const CajaPuntos: React.FC<{
     try {
       const r = await puntosService.canjear(tarjeta.id);
       setTarjeta({ ...tarjeta, estado: r.estado });
+      setUltimoCanje({
+        negocio: tenant?.name ?? '',
+        programa: programa.name,
+        codigoTarjeta: r.tarjeta?.codigo ?? tarjeta.code,
+        titular: r.tarjeta?.nombre ?? tarjeta.holder_name,
+        recompensa: r.recompensa,
+        descontado: r.canjeado,
+        unidad: r.estado.unidad,
+        saldoDespues: r.saldo,
+        cajero: user?.full_name ?? null,
+        fecha: new Date(),
+      });
       onMsg({ ok: true, text: `Premio entregado: ${r.premio}. ${r.estado.texto}` });
       onCambio();
     } catch (e) {
@@ -240,6 +260,46 @@ export const CajaPuntos: React.FC<{
               </button>
             )}
           </div>
+
+          {/* El comprobante del premio. Un canje entrega mercadería y descuenta
+              saldo; el día que alguien dice «yo nunca recibí ese café», sin
+              comprobante los dos se quedan con la palabra del otro. */}
+          {ultimoCanje && (
+            <div className="rounded-2xl border-2 border-amber-200 bg-amber-50 p-3">
+              <p className="text-sm font-black text-amber-900">
+                Entregado: {ultimoCanje.recompensa.texto}
+              </p>
+              <p className="text-[11px] text-amber-800 mt-0.5">
+                Tarjeta {ultimoCanje.codigoTarjeta} · se descontaron {ultimoCanje.descontado}{' '}
+                {ultimoCanje.unidad} · le quedan {ultimoCanje.saldoDespues}
+                {valorDelPremio(ultimoCanje.recompensa) !== null
+                  && ` · vale ${fmt(valorDelPremio(ultimoCanje.recompensa)!)}`}
+              </p>
+              {ultimoCanje.recompensa.tipo === 'producto' && (
+                <p className="text-[11px] text-amber-800 mt-1">
+                  Es un producto del catálogo: agregalo al carrito en ₡0 para que el inventario baje.
+                </p>
+              )}
+              {ultimoCanje.recompensa.tipo === 'descuento' && (
+                <p className="text-[11px] text-amber-800 mt-1">
+                  Aplicale {ultimoCanje.recompensa.descuento_pct
+                    ? `${ultimoCanje.recompensa.descuento_pct}%`
+                    : fmt(ultimoCanje.recompensa.descuento_monto ?? 0)} de descuento a esta venta.
+                </p>
+              )}
+              <div className="flex gap-2 mt-2">
+                <button onClick={() => { void imprimirCanje(ultimoCanje, tenantId ?? '').catch(e =>
+                  onMsg({ ok: false, text: e instanceof Error ? e.message : 'No se pudo imprimir' })); }}
+                  className="flex-1 py-2 rounded-lg bg-gray-900 hover:bg-black text-white text-xs font-black inline-flex items-center justify-center gap-1.5">
+                  <Printer size={14} /> Imprimir tiquete
+                </button>
+                <button onClick={() => { void pdfCanje(ultimoCanje).catch(() => {}); }}
+                  className="flex-1 py-2 rounded-lg border-2 border-gray-300 text-gray-700 text-xs font-black inline-flex items-center justify-center gap-1.5">
+                  <FileDown size={14} /> PDF
+                </button>
+              </div>
+            </div>
+          )}
 
           <Historial tarjetaId={tarjeta.id} />
         </>
@@ -422,6 +482,145 @@ const Tarjetas: React.FC<{
 };
 
 // ══════════════════════════════════════════════════════════════════════════
+// REPORTE — ¿funciona o se está apagando?
+// ══════════════════════════════════════════════════════════════════════════
+
+/**
+ * El resumen del programa contesta «cómo va hoy». Esto contesta la pregunta
+ * que decide si el programa sigue: un programa de lealtad no muere de golpe,
+ * se apaga. Se dan menos tarjetas, se sella menos, y el día que alguien mira
+ * ya nadie lo usa hace tres meses.
+ *
+ * Va por SEMANA y no por mes: con meses, ver una tendencia toma un trimestre.
+ */
+const ReporteUsoVista: React.FC = () => {
+  const [dias, setDias] = useState(90);
+  const [r, setR] = useState<ReporteUso | null>(null);
+  const [cargando, setCargando] = useState(true);
+
+  useEffect(() => {
+    setCargando(true);
+    puntosService.reporte(dias).then(setR).catch(() => setR(null)).finally(() => setCargando(false));
+  }, [dias]);
+
+  if (cargando) {
+    return (
+      <p className="text-sm text-gray-500 flex items-center gap-2 py-6">
+        <Loader2 size={15} className="animate-spin" /> Armando el reporte…
+      </p>
+    );
+  }
+  const semanas = r?.semanas ?? [];
+  const tope = Math.max(1, ...semanas.map(s => s.sellos));
+  const unidad = r?.programa?.mode === 'sellos' ? 'sellos' : 'puntos';
+
+  /* La tendencia: las últimas cuatro semanas contra las cuatro anteriores. */
+  const ult = semanas.slice(-4).reduce((t, s) => t + s.sellos, 0);
+  const prev = semanas.slice(-8, -4).reduce((t, s) => t + s.sellos, 0);
+  const cambio = prev > 0 ? Math.round(((ult - prev) / prev) * 100) : null;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex gap-1 rounded-xl bg-gray-100 p-1 w-fit">
+        {[30, 90, 180, 365].map(d => (
+          <button key={d} onClick={() => setDias(d)}
+            className={`px-3 py-1 rounded-lg text-xs font-black ${
+              dias === d ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'}`}>
+            {d === 365 ? '1 año' : `${d} días`}
+          </button>
+        ))}
+      </div>
+
+      {semanas.length === 0 ? (
+        <p className="text-sm text-gray-400 py-6 text-center">
+          Todavía no hay movimientos en este período.
+        </p>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <Dato icono={<Stamp size={14} />} n={r?.total_sellos ?? 0} label={`${unidad} dados`} />
+            <Dato icono={<Gift size={14} />} n={r?.total_canjes ?? 0} label="premios entregados" />
+            <Dato icono={<Users size={14} />} n={r?.clientes_distintos ?? 0} label="clientes distintos" />
+            <div>
+              <p className="text-2xl font-black tabular-nums text-gray-900">{fmt(r?.vendido ?? 0)}</p>
+              <p className="text-[11px] text-gray-500 flex items-center gap-1">
+                <TrendingUp size={14} /> vendido con sello
+              </p>
+            </div>
+          </div>
+
+          {/* La tendencia, dicha en palabras: un porcentaje suelto no se lee. */}
+          {cambio !== null && (
+            <div className={`rounded-xl border-2 p-3 ${
+              cambio < -20 ? 'border-amber-200 bg-amber-50'
+              : cambio > 10 ? 'border-emerald-200 bg-emerald-50' : 'border-gray-200'}`}>
+              <p className="text-sm font-black text-gray-900">
+                {cambio < -20
+                  ? `El programa se está apagando: ${Math.abs(cambio)}% menos que el mes anterior`
+                  : cambio > 10
+                    ? `Va creciendo: ${cambio}% más que el mes anterior`
+                    : 'Se mantiene parejo contra el mes anterior'}
+              </p>
+              <p className="text-[11px] text-gray-500 mt-0.5">
+                Últimas 4 semanas: {ult} {unidad}. Las 4 anteriores: {prev}.
+              </p>
+            </div>
+          )}
+
+          {/* Una barra por semana. Las barras dicen la forma; la tabla, el dato. */}
+          <div className="rounded-2xl border border-gray-200 p-3">
+            <p className="text-[11px] font-black text-gray-500 uppercase mb-2">
+              {unidad} por semana
+            </p>
+            <div className="flex items-end gap-1 h-28">
+              {semanas.map(s => (
+                <div key={s.semana} className="flex-1 min-w-0 flex flex-col justify-end items-center gap-1"
+                  title={`Semana del ${s.semana}: ${s.sellos} ${unidad}, ${s.canjes} premio(s), ${s.clientes} cliente(s)`}>
+                  <span className="w-full rounded-t bg-emerald-500"
+                    style={{ height: `${Math.max(3, (s.sellos / tope) * 100)}%` }} />
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-between text-[10px] text-gray-400 mt-1">
+              <span>{semanas[0]?.semana}</span>
+              <span>{semanas[semanas.length - 1]?.semana}</span>
+            </div>
+          </div>
+
+          {(r?.top ?? []).length > 0 && (
+            <div className="rounded-2xl border border-gray-200 overflow-hidden">
+              <p className="px-3 py-2 bg-gray-50 border-b border-gray-100 text-[11px] font-black text-gray-500 uppercase">
+                Los que más vuelven
+              </p>
+              <div className="divide-y divide-gray-50">
+                {(r?.top ?? []).map(t => (
+                  <div key={t.code} className="px-3 py-2 flex items-center justify-between gap-3 text-sm">
+                    <span className="min-w-0 truncate">
+                      <b className="font-mono text-emerald-700">{t.code}</b>
+                      {t.nombre ? ` · ${t.nombre}` : ''}
+                    </span>
+                    <span className="shrink-0 text-xs text-gray-500 tabular-nums">
+                      {t.gana} {unidad} · {t.canjes} premio(s) · saldo {t.saldo}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* El hueco honesto. */}
+          <p className="text-[11px] text-gray-500 bg-gray-50 rounded-lg px-3 py-2">
+            <b>Qué NO dice «vendido con sello»:</b> es lo que suman las ventas que llevaron sello,
+            no lo que el programa hizo vender. Para saber eso habría que comparar contra los
+            clientes que no tienen tarjeta, y eso es otra medición.
+          </p>
+        </>
+      )}
+    </div>
+  );
+};
+
+// ══════════════════════════════════════════════════════════════════════════
 // EL PROGRAMA — se arma una vez.
 // ══════════════════════════════════════════════════════════════════════════
 
@@ -442,6 +641,10 @@ const ElPrograma: React.FC<{
     colones_per_point: programa?.colones_per_point ?? 1000,
     points_goal: programa?.points_goal ?? 100,
     reward_text: programa?.reward_text ?? 'Un café gratis',
+    reward_type: (programa?.reward_type ?? 'texto') as 'texto' | 'producto' | 'descuento',
+    reward_product_id: programa?.reward_product_id ?? null as string | null,
+    reward_discount_pct: programa?.reward_discount_pct ?? null as number | null,
+    reward_discount_amount: programa?.reward_discount_amount ?? null as number | null,
     expires_days: programa?.expires_days ?? null as number | null,
     design: {
       color: programa?.design?.color ?? COLORES[0],
@@ -453,6 +656,21 @@ const ElPrograma: React.FC<{
   });
   const [guardando, setGuardando] = useState(false);
   const [copiado, setCopiado] = useState(false);
+  /* El catálogo, para elegir el producto del premio. */
+  const { tenantId } = useTenantId();
+  const [productos, setProductos] = useState<Array<{ id: string; name: string; unit_price: number }>>([]);
+  useEffect(() => {
+    if (!tenantId) return;
+    void (async () => {
+      try {
+        const { getAllProducts } = await import('@/services/Inventory/InventoryProductsService');
+        const ps = await getAllProducts(tenantId);
+        setProductos((ps ?? []).map((p: any) => ({
+          id: p.id, name: p.name, unit_price: Number(p.unit_price) || 0,
+        })).filter(p => p.name));
+      } catch { /* sin catálogo: queda el texto libre */ }
+    })();
+  }, [tenantId]);
 
   /* La vista previa usa el MISMO componente que la caja y que el cliente. */
   const vistaPrevia = useMemo(() => {
@@ -547,11 +765,84 @@ const ElPrograma: React.FC<{
           </div>
         )}
 
+        {/* ── ¿QUÉ SE GANA? ───────────────────────────────────────────────
+            Con un texto suelto, el canje solo se anota: el cajero tiene que
+            acordarse de regalar el café y el inventario nunca se entera de que
+            salió uno. Con un producto del catálogo o un descuento, el canje
+            HACE lo que promete. */}
         <div>
           <label className="block text-xs font-bold text-gray-600 mb-1">¿Qué se gana?</label>
-          <input value={f.reward_text} onChange={e => setF({ ...f, reward_text: e.target.value.slice(0, 160) })}
-            placeholder="Un café gratis"
-            className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm" />
+          <div className="grid grid-cols-3 gap-1 mb-2">
+            {([
+              ['texto', 'Lo escribo'], ['producto', 'Un producto'], ['descuento', 'Un descuento'],
+            ] as const).map(([id, t]) => (
+              <button key={id} onClick={() => setF({ ...f, reward_type: id })}
+                className={`py-1.5 rounded-lg border-2 text-[11px] font-black ${
+                  f.reward_type === id ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                    : 'border-gray-200 text-gray-600'}`}>
+                {t}
+              </button>
+            ))}
+          </div>
+
+          {f.reward_type === 'producto' ? (
+            <>
+              <select value={f.reward_product_id ?? ''}
+                onChange={e => {
+                  const p = productos.find(x => x.id === e.target.value);
+                  setF({
+                    ...f, reward_product_id: e.target.value || null,
+                    reward_text: p?.name ?? f.reward_text,
+                  });
+                }}
+                className="w-full border border-gray-200 rounded-lg px-2 py-2 text-sm bg-white">
+                <option value="">Elegí el producto…</option>
+                {productos.map(p => (
+                  <option key={p.id} value={p.id}>{p.name} · {fmt(Number(p.unit_price) || 0)}</option>
+                ))}
+              </select>
+              <p className="text-[11px] text-gray-400 mt-1 leading-snug">
+                Al canjear, el premio entra al carrito en ₡0 y el inventario baja solo. Así el
+                costo del programa aparece en los reportes en vez de ser plata que desaparece.
+              </p>
+            </>
+          ) : f.reward_type === 'descuento' ? (
+            <>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1">Porcentaje</label>
+                  <input type="number" min={0} max={100} value={f.reward_discount_pct ?? ''}
+                    onChange={e => setF({
+                      ...f,
+                      reward_discount_pct: e.target.value === '' ? null : Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                      reward_discount_amount: e.target.value ? null : f.reward_discount_amount,
+                      reward_text: e.target.value ? `${Number(e.target.value)}% de descuento` : f.reward_text,
+                    })}
+                    placeholder="10"
+                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm text-right" />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1">O un monto</label>
+                  <input type="number" min={0} value={f.reward_discount_amount ?? ''}
+                    onChange={e => setF({
+                      ...f,
+                      reward_discount_amount: e.target.value === '' ? null : Math.max(0, Number(e.target.value) || 0),
+                      reward_discount_pct: e.target.value ? null : f.reward_discount_pct,
+                      reward_text: e.target.value ? `${fmt(Number(e.target.value))} de descuento` : f.reward_text,
+                    })}
+                    placeholder="2000"
+                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm text-right" />
+                </div>
+              </div>
+              <p className="text-[11px] text-gray-400 mt-1">
+                Uno u otro, no los dos: el que escribas último borra el otro.
+              </p>
+            </>
+          ) : (
+            <input value={f.reward_text} onChange={e => setF({ ...f, reward_text: e.target.value.slice(0, 160) })}
+              placeholder="Un café gratis"
+              className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm" />
+          )}
         </div>
 
         <div>
@@ -632,6 +923,20 @@ const ElPrograma: React.FC<{
           <TarjetaSellos estado={vistaPrevia as any} diseno={f.design}
             nombrePrograma={f.name} premio={f.reward_text} codigo="A3F9KQ" />
         </div>
+
+        <Simulador
+          modo={f.mode}
+          meta={f.mode === 'sellos' ? f.stamps_goal : f.points_goal}
+          minimoCompra={Number(f.min_purchase) || 0}
+          colonesPorPunto={Number(f.colones_per_point) || 1000}
+          valorPremio={
+            f.reward_type === 'producto'
+              ? (productos.find(x => x.id === f.reward_product_id)?.unit_price ?? null)
+              : f.reward_type === 'descuento' ? (f.reward_discount_amount ?? null)
+              : null
+          }
+          descuentoPct={f.reward_type === 'descuento' ? (f.reward_discount_pct ?? null) : null}
+        />
 
         {enlaceAlta && (
           <div className="rounded-2xl border-2 border-gray-200 p-3">
@@ -761,6 +1066,110 @@ const SubirImagen: React.FC<{
           onChange={e => void elegir(e.target.files?.[0])} />
       </div>
       <p className="text-[10px] text-gray-400 mt-1 leading-snug">{ayuda}</p>
+    </div>
+  );
+};
+
+/**
+ * «¿Y ESTO CÓMO ME SALE?»
+ *
+ * Va pegado a la vista previa a propósito: la pregunta aparece justo cuando
+ * alguien acaba de poner «10 sellos» y «un café gratis» y se queda mirando la
+ * pantalla. La cuenta no es difícil; lo difícil es que no está a la vista, así
+ * que los programas se arman al tanteo y a los tres meses el negocio descubre
+ * que está regalando el 12% de la venta.
+ */
+const Simulador: React.FC<{
+  modo: 'sellos' | 'puntos';
+  meta: number;
+  minimoCompra: number;
+  colonesPorPunto: number;
+  valorPremio: number | null;
+  descuentoPct: number | null;
+}> = ({ modo, meta, minimoCompra, colonesPorPunto, valorPremio, descuentoPct }) => {
+  const [compra, setCompra] = useState(5000);
+  const [visitas, setVisitas] = useState(4);
+
+  const r = useMemo(
+    () => simular({ modo, meta, minimoCompra, colonesPorPunto, valorPremio, descuentoPct },
+      { compraPromedio: compra, visitasPorMes: visitas }),
+    [modo, meta, minimoCompra, colonesPorPunto, valorPremio, descuentoPct, compra, visitas]);
+
+  const unidad = modo === 'sellos' ? 'sellos' : 'puntos';
+
+  return (
+    <div className="rounded-2xl border-2 border-gray-200 p-3">
+      <p className="text-xs font-black text-gray-500 uppercase mb-1.5 flex items-center gap-1.5">
+        <FlaskConical size={13} /> Probá cómo funcionaría
+      </p>
+      <div className="grid grid-cols-2 gap-2 mb-2.5">
+        <div>
+          <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1">
+            Compra promedio
+          </label>
+          <input type="number" min={0} value={compra}
+            onChange={e => setCompra(Math.max(0, Number(e.target.value) || 0))}
+            className="w-full border border-gray-200 rounded-lg px-2 py-1.5 text-sm text-right" />
+        </div>
+        <div>
+          <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1">
+            Visitas al mes
+          </label>
+          <input type="number" min={0} max={60} value={visitas}
+            onChange={e => setVisitas(Math.max(0, Math.min(60, Number(e.target.value) || 0)))}
+            className="w-full border border-gray-200 rounded-lg px-2 py-1.5 text-sm text-right" />
+        </div>
+      </div>
+
+      {r.ganaPorVisita === 0 ? (
+        <p className="text-sm font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5">
+          {r.aviso}
+        </p>
+      ) : (
+        <>
+          <ul className="text-sm text-gray-700 space-y-1">
+            <li>
+              Gana <b>{r.ganaPorVisita} {r.ganaPorVisita === 1 ? unidad.slice(0, -1) : unidad}</b> por visita.
+            </li>
+            <li>
+              Se gana el premio cada <b>{r.visitasParaPremio} visitas</b>
+              {r.mesesParaPremio !== null && (
+                <> — como viene {visitas} {visitas === 1 ? 'vez' : 'veces'} al mes, cada{' '}
+                  <b>{r.mesesParaPremio < 1 ? 'menos de un mes' : `${r.mesesParaPremio} meses`}</b></>
+              )}.
+            </li>
+            <li>
+              En un año: <b>{r.premiosPorAno} premio{r.premiosPorAno === 1 ? '' : 's'}</b>, y te
+              gasta <b>{fmt(r.gastoAnual)}</b>.
+            </li>
+            {r.devueltoAnual !== null ? (
+              <li>
+                Le devolvés <b>{fmt(r.devueltoAnual)}</b> al año
+                {r.porcentajeDevuelto !== null && (
+                  <>, que es el{' '}
+                    <b className={r.porcentajeDevuelto > 10 ? 'text-amber-700' : 'text-emerald-700'}>
+                      {r.porcentajeDevuelto}%
+                    </b>{' '}de lo que gasta</>
+                )}.
+              </li>
+            ) : (
+              <li className="text-gray-500">
+                Para saber cuánto te cuesta, poné el premio como un producto del catálogo o como un
+                descuento: con un premio escrito a mano no hay precio que calcular.
+              </li>
+            )}
+          </ul>
+          {r.aviso && (
+            <p className="text-[12px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 mt-2">
+              {r.aviso}
+            </p>
+          )}
+        </>
+      )}
+      <p className="text-[10px] text-gray-400 mt-2 leading-snug">
+        Es una proyección sobre un cliente promedio, no un pronóstico. Sirve para comparar
+        configuraciones entre sí, no para presupuestar.
+      </p>
     </div>
   );
 };

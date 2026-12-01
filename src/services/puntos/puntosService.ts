@@ -29,7 +29,11 @@ export interface Programa {
   colones_per_point: number;
   points_goal: number;
   reward_text: string;
+  /** `producto` lo saca del catálogo, `descuento` rebaja la venta del momento. */
+  reward_type: 'texto' | 'producto' | 'descuento';
   reward_product_id: string | null;
+  reward_discount_pct: number | null;
+  reward_discount_amount: number | null;
   design: DisenoTarjeta;
   expires_days: number | null;
   public_slug: string | null;
@@ -92,6 +96,36 @@ export interface Resumen {
   meta?: number;
 }
 
+export interface SemanaUso {
+  semana: string;
+  sellos: number;
+  canjes: number;
+  clientes: number;
+  vendido: number;
+}
+
+export interface ReporteUso {
+  programa: { mode: ModoPrograma; meta: number; reward_text: string } | null;
+  dias?: number;
+  semanas?: SemanaUso[];
+  total_sellos?: number;
+  total_canjes?: number;
+  clientes_distintos?: number;
+  vendido?: number;
+  top?: Array<{ code: string; nombre: string | null; gana: number; canjes: number; saldo: number }>;
+}
+
+/** El premio ya resuelto, como lo devuelve el canje. */
+export interface Recompensa {
+  tipo: 'texto' | 'producto' | 'descuento';
+  texto: string;
+  product_id?: string | null;
+  product_name?: string | null;
+  product_price?: number | null;
+  descuento_pct?: number | null;
+  descuento_monto?: number | null;
+}
+
 export const puntosService = {
   programa: () => apiFetch<{ programa: Programa | null; aviso?: string }>('/puntos/programa'),
 
@@ -117,10 +151,17 @@ export const puntosService = {
       `/puntos/tarjetas/${id}/sumar`, { method: 'POST', body: JSON.stringify(datos) }),
 
   canjear: (id: string) =>
-    apiFetch<{ canjeado: number; premio: string; saldo: number; reward_product_id: string | null; estado: EstadoTarjeta }>(
-      `/puntos/tarjetas/${id}/canjear`, { method: 'POST' }),
+    apiFetch<{
+      canjeado: number; premio: string; saldo: number;
+      recompensa: Recompensa;
+      tarjeta: { codigo: string; nombre: string | null };
+      estado: EstadoTarjeta;
+    }>(`/puntos/tarjetas/${id}/canjear`, { method: 'POST' }),
 
   resumen: () => apiFetch<Resumen>('/puntos/resumen'),
+
+  /** El uso en el tiempo: la pregunta es si el programa funciona o se apaga. */
+  reporte: (dias = 90) => apiFetch<ReporteUso>(`/puntos/reporte?dias=${dias}`),
 };
 
 export default puntosService;

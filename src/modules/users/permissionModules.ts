@@ -27,6 +27,16 @@ export const PERMISSION_MODULES: PermissionModuleMeta[] = [
   { key: 'purchases', label: 'Compras', description: 'Órdenes a proveedores' },
   { key: 'accounts_payable', label: 'Cuentas por Pagar', description: 'Pagos a proveedores' },
   { key: 'promotions', label: 'Promociones', description: 'Descuentos y ofertas' },
+  /**
+   * Quién puede sellar y canjear.
+   *
+   * Importa más que en otros módulos: entregar un premio es regalar
+   * mercadería, y sumar sellos a mano es poder regalárselos a quien uno
+   * quiera. Por eso se concede por rol como cualquier otro permiso, con sus
+   * cuatro niveles: entrar, dar tarjetas (crear), sellar (editar) y canjear
+   * (borrar, porque descuenta saldo).
+   */
+  { key: 'loyalty', label: 'Puntos y sellos', description: 'Dar tarjetas, sellar y entregar premios' },
   { key: 'users', label: 'Usuarios', description: 'Gestión de usuarios y roles' },
   { key: 'hr', label: 'Recursos Humanos', description: 'Empleados y nómina' },
   { key: 'customers', label: 'Clientes', description: 'Gestión de clientes' },
