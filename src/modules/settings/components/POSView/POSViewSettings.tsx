@@ -2,11 +2,13 @@ import { useState } from 'react';
 import {
   Hand, Mouse, Sparkles, Check, MonitorSmartphone,
   LayoutGrid, List, Accessibility, KeyRound, Banknote,
+  ShoppingBag, PanelRight, Rows3, Rows2,
 } from 'lucide-react';
 import { usePOSViewMode, type POSViewPreference } from '@/hooks/usePOSViewMode';
 import { usePOSLayout, type POSLayout } from '@/hooks/usePOSLayout';
 import { useAssistedMode } from '@/hooks/useAssistedMode';
 import { useSimpleCashCount } from '@/hooks/useSimpleCashCount';
+import { useCartDensity, useCartPlacement, type CartDensity, type CartPlacement } from '@/hooks/useCartView';
 import { useTerminal } from '@/hooks/useTerminal';
 import { useCaja, useCajasDelNegocio, type CajaDelNegocio } from '@/hooks/useCaja';
 import { useDeviceRole } from '@/hooks/useDeviceRole';
@@ -38,12 +40,85 @@ const LAYOUT_OPTIONS: { value: POSLayout; title: string; description: string; ic
   },
 ];
 
+const DENSITY_OPTIONS: { value: CartDensity; title: string; description: string; icon: React.ElementType; accent: string }[] = [
+  {
+    value: 'detallada',
+    title: 'Detallada',
+    description: 'Cada línea con sus botones de cantidad, el precio unitario y el descuento siempre a la vista. Es como viene.',
+    icon: Rows3,
+    accent: 'emerald',
+  },
+  {
+    value: 'compacta',
+    title: 'Compacta',
+    description: 'Una línea por producto, para ver la venta completa sin bajar la lista. Los controles aparecen en la línea que tocás. Los extras y la nota de cocina se siguen viendo siempre.',
+    icon: Rows2,
+    accent: 'teal',
+  },
+];
+
+const PLACEMENT_OPTIONS: { value: CartPlacement; title: string; description: string; icon: React.ElementType; accent: string }[] = [
+  {
+    value: 'lado',
+    title: 'Al lado',
+    description: 'El carrito ocupa una columna fija a la derecha. Es como viene.',
+    icon: PanelRight,
+    accent: 'emerald',
+  },
+  {
+    value: 'cajon',
+    title: 'En un cajón',
+    description: 'La pantalla es toda productos y abajo queda una barra con la cuenta y el total; se abre al tocarla. Gana espacio en tablets. No se abre solo al agregar: taparía la cuadrícula mientras armás la venta.',
+    icon: ShoppingBag,
+    accent: 'teal',
+  },
+];
+
+/**
+ * Una tarjeta de opción, con clases LITERALES.
+ *
+ * Las tarjetas de más arriba arman el color con `border-${opt.accent}-500`.
+ * Tailwind no ve esas clases —se forman en tiempo de ejecución— así que no las
+ * genera y el acento se pierde. Acá los dos colores van escritos completos.
+ */
+function OpcionDeVista({ opt, selected, onPick }: {
+  opt: { title: string; description: string; icon: React.ElementType; accent: string };
+  selected: boolean;
+  onPick: () => void;
+}) {
+  const Icon = opt.icon;
+  const teal = opt.accent === 'teal';
+  const borde = selected
+    ? (teal ? 'border-teal-500 bg-teal-50/50 shadow-md' : 'border-emerald-500 bg-emerald-50/50 shadow-md')
+    : 'border-gray-200 bg-white hover:border-gray-300';
+  const punto = teal ? 'bg-teal-500' : 'bg-emerald-500';
+  const caja = teal ? 'bg-teal-100' : 'bg-emerald-100';
+  const tinta = teal ? 'text-teal-600' : 'text-emerald-600';
+  return (
+    <button type="button" onClick={onPick}
+      className={`text-left rounded-2xl border-2 p-5 transition relative ${borde}`}>
+      {selected && (
+        <span className={`absolute top-3 right-3 w-6 h-6 rounded-full flex items-center justify-center ${punto}`}>
+          <Check size={14} className="text-white" />
+        </span>
+      )}
+      <div className={`w-12 h-12 rounded-xl flex items-center justify-center mb-3 ${caja}`}>
+        <Icon size={22} className={tinta} />
+      </div>
+      <h3 className="font-black text-gray-900 text-base mb-1">{opt.title}</h3>
+      <p className="text-xs text-gray-500 leading-relaxed">{opt.description}</p>
+    </button>
+  );
+}
+
 const KIOSK_KEY = 'novapos_pos_kiosk_enabled';
 
 export function POSViewSettings() {
   const { layout, setLayout } = usePOSLayout();
   const { assisted, setAssisted } = useAssistedMode();
   const { simpleCash, setSimpleCash } = useSimpleCashCount();
+  const { density, setDensity } = useCartDensity();
+  const { placement, setPlacement } = useCartPlacement();
   const { terminal, setTerminal } = useTerminal();
   const { role: deviceRole, setRole: setDeviceRole } = useDeviceRole();
   const { planFeatures } = useAuth();
@@ -102,6 +177,31 @@ export function POSViewSettings() {
             </button>
           );
         })}
+      </div>
+
+      {/* ── Cómo se ve el CARRITO: densidad y ubicación ─────────────────── */}
+      <div className="border-t border-gray-200 pt-6">
+        <h2 className="text-2xl font-black text-gray-900 flex items-center gap-2">
+          <ShoppingBag size={24} className="text-emerald-600" />
+          Cómo se ve el carrito
+        </h2>
+        <p className="text-gray-500 text-sm mt-1">
+          Cuánto ocupa cada línea, y si el carrito va fijo al lado o en un cajón que se abre.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {DENSITY_OPTIONS.map(opt => (
+          <OpcionDeVista key={opt.value} opt={opt}
+            selected={density === opt.value} onPick={() => setDensity(opt.value)} />
+        ))}
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {PLACEMENT_OPTIONS.map(opt => (
+          <OpcionDeVista key={opt.value} opt={opt}
+            selected={placement === opt.value} onPick={() => setPlacement(opt.value)} />
+        ))}
       </div>
 
       {/* ── Modo Kiosk POS (PIN por cajero) ─ solo si el plan lo incluye ── */}

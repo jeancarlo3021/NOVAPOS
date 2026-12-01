@@ -22,6 +22,11 @@ import { usePOSProducts } from '@/hooks/POS/usePOSProducts';
 import { usePOSViewMode } from '@/hooks/usePOSViewMode';
 import { useAssistedMode } from '@/hooks/useAssistedMode';
 import { usePOSLayout } from '@/hooks/usePOSLayout';
+import { useCartPlacement, useCartDensity } from '@/hooks/useCartView';
+import {
+  usePrimeraVez, PrimeraVezModal,
+  MuestraCuadricula, MuestraLista, MuestraCajon, MuestraCompacta, MuestraDetallada,
+} from '@/components/PrimeraVez';
 import { usePOSTabs } from '@/hooks/POS/usePOSTabs';
 import { POSTabs } from './POSTabs';
 import { cacheSet, cacheGet, cacheKey } from '@/utils/offlineCache';
@@ -79,9 +84,27 @@ export const POSMain = () => {
   // destructiva). Si el owner no lo permite, el botón Anular queda oculto.
   const canVoidInvoice = canDo('pos', 'delete');
   const { mode: posViewMode } = usePOSViewMode();
-  const { assisted } = useAssistedMode();
-  const { layout: posLayout } = usePOSLayout();
+  const { assisted, setAssisted } = useAssistedMode();
+  const { layout: posLayout, setLayout: setPosLayout } = usePOSLayout();
   const isListLayout = posLayout === 'list';
+  /**
+   * EL CARRITO EN UN CAJÓN, también en pantalla grande.
+   *
+   * El carrito fijo a la derecha se come una columna entera. En la tablet de
+   * 10 pulgadas de un mesero eso deja los productos en dos columnas apretadas,
+   * y el cajón —que ya existía para teléfono— resuelve justo eso. Acá se
+   * extiende a `lg+` para quien lo prefiera.
+   *
+   * No aplica en el formato LISTA: ahí el carrito ya va a todo lo ancho debajo
+   * de los productos, así que no hay columna que recuperar.
+   *
+   * Y NO se abre solo al agregar un producto: taparía la cuadrícula justo
+   * mientras se está armando la venta. Queda la barra de abajo con la cuenta y
+   * el total, y se abre al tocarla.
+   */
+  const { enCajon, setPlacement } = useCartPlacement();
+  const carritoEnCajon = enCajon && !isListLayout;
+  const { density, setDensity } = useCartDensity();
   const { currentSession, loading: sessionLoading, refetchSession } = useCashSession();
   const { isOnline } = useOfflineSync();
   const { rate: exchangeRate } = useExchangeRate();
@@ -477,6 +500,20 @@ export const POSMain = () => {
   const [customerPrices, setCustomerPrices] = useState<Record<string, number>>({});
   // Carrito como panel deslizable en pantallas chicas (teléfono).
   const [cartOpen, setCartOpen] = useState(false);
+
+  /**
+   * LAS PREGUNTAS DE LA PRIMERA VEZ, una por paso.
+   *
+   * No se preguntan todas al entrar: cada una espera el momento en que la
+   * decisión se entiende sola —la de los productos con la cuadrícula a la
+   * vista, la del carrito cuando ya hay algo adentro—. Y nunca encima de otra
+   * pantalla: si hay que abrir la caja, cobrar o cerrar, esperan.
+   */
+  const sinOtraPantalla = !showOpenModal && !showCloseModal && !showPaymentModal;
+  const vistaProductos = usePrimeraVez('pos_vista_productos', sinOtraPantalla);
+  const vistaCarrito = usePrimeraVez(
+    'pos_vista_carrito', sinOtraPantalla && cartItems.length > 0 && !vistaProductos.pendiente);
+
   // ── Kiosk mode: cajero activo ─────────────────────────────────────────────
   // El terminal del POS se queda con un user base. Cada cajero entra con su
   // PIN y queda como "cajero activo" — todas las acciones que haga (facturas,
@@ -2325,7 +2362,8 @@ export const POSMain = () => {
         {/* Carrito inline — solo en pantallas grandes (lg+). En formato lista se le da
             altura acotada (flex-1 + min-h-0) para que el listado haga scroll y el botón
             de cobrar quede fijo abajo. */}
-        <div className={isListLayout ? 'hidden lg:flex flex-1 min-h-0' : 'hidden lg:flex'}>
+        <div className={carritoEnCajon ? 'hidden'
+          : isListLayout ? 'hidden lg:flex flex-1 min-h-0' : 'hidden lg:flex'}>
           <POSCartPanel
             cartItems={cartItems}
             subtotal={subtotalBruto}
@@ -2372,7 +2410,7 @@ export const POSMain = () => {
       </div>
 
       {/* Carrito como panel deslizable — teléfono/tablet (< lg) */}
-      <div className={`lg:hidden fixed inset-0 z-40 ${cartOpen ? '' : 'pointer-events-none'}`}>
+      <div className={`${carritoEnCajon ? '' : 'lg:hidden'} fixed inset-0 z-40 ${cartOpen ? '' : 'pointer-events-none'}`}>
         <div className={`absolute inset-0 bg-black/40 transition-opacity ${cartOpen ? 'opacity-100' : 'opacity-0'}`}
           onClick={() => setCartOpen(false)} />
         <div className={`absolute right-0 top-0 bottom-0 w-[90%] max-w-sm bg-white shadow-2xl flex flex-col transition-transform duration-200 ${cartOpen ? 'translate-x-0' : 'translate-x-full'}`}>
@@ -2428,7 +2466,7 @@ export const POSMain = () => {
       {/* Botón flotante "Ver carrito" — teléfono/tablet, oculto cuando el panel está abierto */}
       {!cartOpen && (
         <button onClick={() => setCartOpen(true)}
-          className="lg:hidden fixed bottom-4 right-4 z-30 flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 text-white font-black px-5 py-3.5 rounded-full shadow-xl">
+          className={`${carritoEnCajon ? '' : 'lg:hidden'} fixed bottom-4 right-4 z-30 flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 text-white font-black px-5 py-3.5 rounded-full shadow-xl`}>
           <ShoppingBag size={20} />
           <span>Ver carrito</span>
           {cartItems.length > 0 && (
@@ -2463,6 +2501,60 @@ export const POSMain = () => {
         onPaymentSuccess={() => {}}
         onPaymentError={setError}
       />
+
+      {/* ── Primera vez: cómo ver los productos ─────────────────────────── */}
+      {vistaProductos.pendiente && (
+        <PrimeraVezModal
+          titulo="Primera vez en el POS"
+          pregunta="¿Cómo querés ver los productos?"
+          actual={assisted ? 'grande' : posLayout}
+          dondeSeCambia="Configuración → Vista del POS"
+          opciones={[
+            { valor: 'grid', titulo: 'Cuadrícula',
+              para: 'Tarjetas grandes para tocar. Es lo mejor si vendés lo mismo todos los días y lo reconocés de vista.',
+              muestra: <MuestraCuadricula /> },
+            { valor: 'list', titulo: 'Lista con buscador grande',
+              para: 'Filas con un buscador arriba. Es lo mejor si trabajás por código o con pistola, y tenés muchos artículos.',
+              muestra: <MuestraLista /> },
+            { valor: 'grande', titulo: 'Letra y botones grandes',
+              para: 'La cuadrícula con todo más grande, para pantalla táctil o para quien no ve bien de cerca.',
+              muestra: <MuestraCuadricula /> },
+          ]}
+          onElegir={v => {
+            if (v === 'grande') { setPosLayout('grid'); setAssisted(true); }
+            else { setPosLayout(v as 'grid' | 'list'); setAssisted(false); }
+            vistaProductos.listo();
+          }}
+          onSaltar={vistaProductos.listo}
+        />
+      )}
+
+      {/* ── Primera vez: cómo ver el carrito (con el primer producto dentro) ── */}
+      {vistaCarrito.pendiente && (
+        <PrimeraVezModal
+          titulo="Ya tenés algo en el carrito"
+          pregunta="¿Cómo querés ver el carrito?"
+          actual={enCajon ? 'cajon' : density}
+          dondeSeCambia="Configuración → Vista del POS"
+          opciones={[
+            { valor: 'detallada', titulo: 'Detallada, al lado',
+              para: 'Cada línea con sus botones de cantidad, el precio unitario y el descuento siempre a la vista.',
+              muestra: <MuestraDetallada /> },
+            { valor: 'compacta', titulo: 'Compacta, al lado',
+              para: 'Una línea por producto, para ver la venta completa sin bajar. Los controles aparecen en la línea que tocás.',
+              muestra: <MuestraCompacta /> },
+            { valor: 'cajon', titulo: 'En un cajón',
+              para: 'La pantalla es toda productos y abajo queda una barra con el total, que lo abre al tocarla. Gana espacio en tablets.',
+              muestra: <MuestraCajon /> },
+          ]}
+          onElegir={v => {
+            if (v === 'cajon') setPlacement('cajon');
+            else { setPlacement('lado'); setDensity(v as 'compacta' | 'detallada'); }
+            vistaCarrito.listo();
+          }}
+          onSaltar={vistaCarrito.listo}
+        />
+      )}
 
       {showOpenModal && tenantId && user && (
         <CashOpenModal

@@ -8,6 +8,7 @@ import { cashSessionCacheService } from '@/services/cache/cashSessionCacheServic
 import { cashSessionOfflineService } from '@/services/cashManagement/cashSessionOfflineService';
 import { CashSession } from '@/types/Types_POS';
 import { useSimpleCashCount } from '@/hooks/useSimpleCashCount';
+import { usePrimeraVez, PrimeraVezModal, MuestraBilletes, MuestraMontoTotal } from '@/components/PrimeraVez';
 
 interface CashOpenModalProps {
   tenantId: string;
@@ -46,7 +47,19 @@ export const CashOpenModal: React.FC<CashOpenModalProps> = ({
   const [error, setError] = useState('');
   const [usd, setUsd] = useState('');   // dólares en efectivo al abrir (opcional)
   // Conteo SIMPLE: un solo campo con el monto, sin cuadrícula de denominaciones.
-  const { simpleCash } = useSimpleCashCount();
+  const { simpleCash, setSimpleCash } = useSimpleCashCount();
+  /**
+   * LA PRIMERA APERTURA PREGUNTA CÓMO SE CUENTA.
+   *
+   * La cuadrícula de denominaciones es lo que viene, y para un negocio que
+   * cuenta billete por billete es exactamente lo que quiere. Para el que abre
+   * siempre con los mismos ₡50.000 es una pantalla de dieciséis casillas para
+   * escribir un número. La opción del campo único existe desde antes, en
+   * Configuración → Vista del POS, donde nunca la encontró nadie.
+   *
+   * Se pregunta acá, con la cuadrícula a la vista, una sola vez por equipo.
+   */
+  const comoContar = usePrimeraVez('caja_conteo');
   const [simpleAmount, setSimpleAmount] = useState('');
 
   const set = (value: number, qty: number) =>
@@ -222,6 +235,27 @@ export const CashOpenModal: React.FC<CashOpenModalProps> = ({
       </div>
     );
   };
+
+  if (comoContar.pendiente) {
+    return (
+      <PrimeraVezModal
+        titulo="Primera apertura de caja"
+        pregunta="¿Cómo querés contar el efectivo?"
+        actual={simpleCash ? 'total' : 'denominaciones'}
+        dondeSeCambia="Configuración → Vista del POS"
+        opciones={[
+          { valor: 'denominaciones', titulo: 'Por denominación',
+            para: 'Cuántos billetes y monedas de cada uno. Tarda más, y es lo que deja cuadrar la gaveta al colón cuando algo no da.',
+            muestra: <MuestraBilletes /> },
+          { valor: 'total', titulo: 'Solo el monto total',
+            para: 'Un campo con el efectivo y listo. Es para el negocio que abre siempre con el mismo fondo.',
+            muestra: <MuestraMontoTotal /> },
+        ]}
+        onElegir={v => { setSimpleCash(v === 'total'); comoContar.listo(); }}
+        onSaltar={comoContar.listo}
+      />
+    );
+  }
 
   return (
     <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-3">

@@ -4,6 +4,7 @@ import { CartItem, CashSession } from '@/types/Types_POS';
 import type { AppliedCombo } from '@/services/promotions/promotionsService';
 import { displayPrice, productIvaPct } from '@/utils/priceUtils';
 import { DiscountAuthModal } from './DiscountAuthModal';
+import { useCartDensity } from '@/hooks/useCartView';
 
 // Formato de moneda con 2 decimales (el carrito muestra los céntimos).
 const money = (n: number) => Number(n ?? 0).toLocaleString('es-CR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -209,6 +210,20 @@ export const POSCartPanel: React.FC<POSCartPanelProps> = ({
   // product_id, no por índice, para que la selección sobreviva a que se agreguen
   // o quiten líneas. NO actúa mientras se escribe en un input (el campo de
   // captura del POS usa las mismas flechas para elegir coincidencias).
+  /**
+   * CARRITO COMPACTO: una línea por producto.
+   *
+   * Los controles de cantidad, el precio unitario y el descuento ocupan una
+   * segunda fila por línea, y con quince artículos en el carrito eso obliga a
+   * bajar la lista para ver la venta completa. En compacto esa fila aparece
+   * solo en la línea que se está tocando —la que el cursor señala o la que se
+   * tocó—, así que no se pierde ningún control: se muestra cuando hace falta.
+   *
+   * Lo que NO se esconde nunca son los extras y la nota de cocina: es lo que
+   * hay que confirmar antes de cobrar un plato, y ahorrar dos líneas no vale
+   * mandar a la cocina un pedido sin el «sin cebolla».
+   */
+  const { compacta } = useCartDensity();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   /**
    * Línea bajo el mouse: se ABRE para mostrar el nombre completo.
@@ -588,14 +603,22 @@ export const POSCartPanel: React.FC<POSCartPanelProps> = ({
                 onClick={() => setSelectedId(item.product_id)}
                 onMouseEnter={() => setHoverId(item.product_id)}
                 onMouseLeave={() => setHoverId(h => (h === item.product_id ? null : h))}
-                className={`py-1.5 px-1.5 -mx-1.5 rounded-lg cursor-pointer transition-colors ${
+                className={`${compacta ? 'py-0.5' : 'py-1.5'} px-1.5 -mx-1.5 rounded-lg cursor-pointer transition-colors ${
                   selectedId === item.product_id
                     ? 'bg-emerald-100/70 ring-2 ring-emerald-500'
                     : hoverId === item.product_id ? 'bg-emerald-50/60' : ''
                 }`}>
                 {/* Fila 1: nombre + subtotal + eliminar */}
                 <div className="flex items-start gap-2">
-                  <span className={`flex-1 min-w-0 text-gray-900 text-base font-bold leading-snug ${
+                  {/* La cantidad al frente: en compacto los botones +/- están en
+                      la fila que se abre, así que el número tiene que verse acá
+                      o no se sabe cuántos lleva la línea. */}
+                  {compacta && (
+                    <span className="shrink-0 text-emerald-700 font-black text-sm tabular-nums self-center">
+                      {item.quantity}×
+                    </span>
+                  )}
+                  <span className={`flex-1 min-w-0 text-gray-900 font-bold leading-snug ${compacta ? 'text-sm' : 'text-base'} ${
                     lineaAbierta(item.product_id) ? 'whitespace-normal break-words' : 'truncate'
                   }`}>
                     {item.product.name}
@@ -661,7 +684,9 @@ export const POSCartPanel: React.FC<POSCartPanelProps> = ({
                   </p>
                 )}
 
-                {/* Fila 2: cantidad + precio unitario + (descuento) */}
+                {/* Fila 2: cantidad + precio unitario + (descuento).
+                    En compacto aparece solo en la línea que se está tocando. */}
+                {(!compacta || lineaAbierta(item.product_id)) && (
                 <div className="flex items-center gap-1.5 mt-1">
                   <button
                     onPointerDown={() => onChangeQuantity(item.product_id, item.quantity - 1)}
@@ -695,6 +720,7 @@ export const POSCartPanel: React.FC<POSCartPanelProps> = ({
                     </span>
                   )}
                 </div>
+                )}
               </li>
               );
             })}
