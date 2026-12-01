@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Stamp, Plus, Search, Loader2, AlertTriangle, QrCode, Gift, History,
-  Eye, ScanLine, Users, TrendingUp, Copy, Check, ImagePlus, Printer, FileDown, FlaskConical, Nfc, X,
+  Eye, ScanLine, Users, TrendingUp, Copy, Check, ImagePlus, Printer, FileDown, FlaskConical, Nfc, X, Wallet,
 } from 'lucide-react';
 import {
   puntosService, type Programa, type Tarjeta, type Resumen, type Movimiento,
-  type DisenoTarjeta, type ReporteUso, type Pendiente,
+  type DisenoTarjeta, type ReporteUso, type Pendiente, type EstadoWallet,
 } from '@/services/puntos/puntosService';
 import { TarjetaSellos } from './TarjetaSellos';
 import { useTenantId } from '@/hooks/useTenant';
@@ -1105,6 +1105,8 @@ const ElPrograma: React.FC<{
           </div>
         )}
 
+        <GoogleWallet onMsg={onMsg} />
+
         {resumen?.programa && (
           <div className="rounded-2xl border-2 border-gray-200 p-3">
             <p className="text-xs font-black text-gray-500 uppercase mb-2">Cómo va</p>
@@ -1131,6 +1133,88 @@ const ElPrograma: React.FC<{
           </div>
         )}
       </div>
+    </div>
+  );
+};
+
+/**
+ * GOOGLE WALLET: lo que falta para encenderlo.
+ *
+ * Es gratis y no necesita servicio web, así que es la billetera por la que
+ * conviene empezar. Lo único que hace falta son tres datos en el servidor, y
+ * este panel los nombra uno por uno — «falta configuración» obliga a alguien a
+ * ir a buscar qué configuración.
+ *
+ * El botón crea la plantilla del programa en Google. Se hace a mano y no al
+ * guardar el programa a propósito: mientras la cuenta de emisor esté en
+ * revisión, la llamada puede fallar por motivos que no tienen nada que ver con
+ * el color que alguien acaba de cambiar, y un botón que falla cuando uno
+ * cambia un color enseña a desconfiar de la pantalla.
+ */
+const GoogleWallet: React.FC<{ onMsg: (m: { ok: boolean; text: string }) => void }> = ({ onMsg }) => {
+  const [e, setE] = useState<EstadoWallet | null>(null);
+  const [trabajando, setTrabajando] = useState(false);
+
+  const cargar = async () => {
+    try { setE(await puntosService.walletEstado()); } catch { setE(null); }
+  };
+  useEffect(() => { void cargar(); }, []);
+  if (!e) return null;
+
+  return (
+    <div className="rounded-2xl border-2 border-gray-200 p-3">
+      <p className="text-xs font-black text-gray-500 uppercase mb-1.5 flex items-center gap-1.5">
+        <Wallet size={13} /> Google Wallet
+      </p>
+
+      {e.configurado ? (
+        <>
+          <p className="text-[11px] text-gray-500 leading-snug mb-2">
+            Configurado con el emisor <b className="font-mono">{e.issuer}</b>. El botón «Guardar en
+            Google Wallet» le aparece al cliente en su propia tarjeta.
+          </p>
+          {e.clase ? (
+            <p className="text-[11px] text-emerald-700 font-bold bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1.5">
+              La plantilla del programa ya está en Google
+              {e.sincronizado && ` (${new Date(e.sincronizado).toLocaleDateString('es-CR')})`}.
+              Volvé a enviarla si cambiaste el logo o el color.
+            </p>
+          ) : (
+            <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5">
+              Falta enviar la plantilla del programa. Sin eso, las tarjetas no se pueden guardar.
+            </p>
+          )}
+          <button onClick={async () => {
+            setTrabajando(true);
+            try {
+              const r = await puntosService.walletClase();
+              onMsg({ ok: true, text: `Plantilla enviada a Google: ${r.clase}` });
+              await cargar();
+            } catch (err) {
+              onMsg({ ok: false, text: err instanceof Error ? err.message : 'Google no respondió' });
+            } finally { setTrabajando(false); }
+          }} disabled={trabajando}
+            className="w-full mt-2 py-2 rounded-lg bg-gray-900 hover:bg-black disabled:bg-gray-300 text-white text-xs font-black inline-flex items-center justify-center gap-1.5">
+            {trabajando ? <Loader2 size={13} className="animate-spin" /> : <Wallet size={13} />}
+            {e.clase ? 'Volver a enviar la plantilla' : 'Enviar la plantilla a Google'}
+          </button>
+        </>
+      ) : (
+        <>
+          <p className="text-[11px] text-gray-500 leading-snug mb-2">
+            Todo lo demás ya está listo. Google Wallet <b>es gratis</b> y no necesita ningún
+            servicio aparte: faltan tres datos en el <span className="font-mono">.env</span> del
+            servidor.
+          </p>
+          <ul className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 space-y-1">
+            {e.falta.map(f => <li key={f}>· <span className="font-mono">{f}</span></li>)}
+          </ul>
+          <p className="text-[10px] text-gray-400 mt-1.5 leading-snug">
+            El emisor sale de Google Pay &amp; Wallet Console; los otros dos, del JSON de una
+            cuenta de servicio de Google Cloud con el permiso de Wallet Objects.
+          </p>
+        </>
+      )}
     </div>
   );
 };

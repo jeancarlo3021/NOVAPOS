@@ -40,6 +40,9 @@ export interface Programa {
   /** Token de la calcomanía NFC del mostrador. */
   stamp_token: string | null;
   stamp_cooldown_min: number;
+  /** Id de la plantilla en Google Wallet, si ya se creó. */
+  wallet_google_class_id: string | null;
+  wallet_google_synced_at: string | null;
   is_active: boolean;
   signup_views: number;
   signups: number;
@@ -140,6 +143,15 @@ export interface Pendiente {
   estado: EstadoTarjeta | null;
 }
 
+export interface EstadoWallet {
+  configurado: boolean;
+  /** Qué variable falta en el `.env` del servidor, con su nombre exacto. */
+  falta: string[];
+  issuer: string | null;
+  clase: string | null;
+  sincronizado: string | null;
+}
+
 export const puntosService = {
   programa: () => apiFetch<{ programa: Programa | null; aviso?: string }>('/puntos/programa'),
 
@@ -179,6 +191,12 @@ export const puntosService = {
 
   /** Los sellos pedidos desde el tag del mostrador, esperando aprobación. */
   pendientes: () => apiFetch<Pendiente[]>('/puntos/pendientes'),
+
+  /** ¿Google Wallet está configurado en el servidor, y si no, qué falta? */
+  walletEstado: () => apiFetch<EstadoWallet>('/puntos/wallet/estado'),
+
+  /** Crea o actualiza la plantilla del programa en Google. */
+  walletClase: () => apiFetch<{ clase: string }>('/puntos/wallet/clase', { method: 'POST' }),
 
   resolverPendiente: (id: string, aprobar: boolean) =>
     apiFetch<{ aprobado?: boolean; rechazado?: boolean; code?: string; estado?: EstadoTarjeta }>(

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { Loader2, Gift, Stamp } from 'lucide-react';
+import { Loader2, Gift, Stamp, Wallet } from 'lucide-react';
 import { TarjetaSellos } from './TarjetaSellos';
 import type { EstadoTarjeta, DisenoTarjeta } from '@/services/puntos/puntosService';
 
@@ -111,6 +111,8 @@ export const TarjetaPublica: React.FC = () => {
         </div>
       )}
 
+      <GuardarEnWallet codigo={v.tarjeta.codigo} />
+
       <div className="mt-3 rounded-2xl bg-white border border-gray-200 p-3.5">
         <p className="text-sm font-black text-gray-900">Para no perderla</p>
         <p className="text-sm text-gray-600 leading-snug mt-1">
@@ -120,6 +122,36 @@ export const TarjetaPublica: React.FC = () => {
         </p>
       </div>
     </Marco>
+  );
+};
+
+/**
+ * «GUARDAR EN GOOGLE WALLET».
+ *
+ * Va en la página del cliente y no en una pantalla del negocio: el que guarda
+ * la tarjeta es él, mirándola en su teléfono.
+ *
+ * Si el servidor no tiene las credenciales, el botón no aparece. Para el
+ * cliente eso no es un error —es que esa función no existe todavía— y un botón
+ * que falla al tocarlo enseña a no tocar ninguno.
+ */
+const GuardarEnWallet: React.FC<{ codigo: string }> = ({ codigo }) => {
+  const [enlace, setEnlace] = useState<string | null>(null);
+
+  useEffect(() => {
+    let vivo = true;
+    pedir<{ disponible: boolean; enlace?: string }>(`/${encodeURIComponent(codigo)}/google`)
+      .then(r => { if (vivo && r.disponible && r.enlace) setEnlace(r.enlace); })
+      .catch(() => { /* sin billetera: no se muestra nada */ });
+    return () => { vivo = false; };
+  }, [codigo]);
+
+  if (!enlace) return null;
+  return (
+    <a href={enlace} target="_blank" rel="noopener noreferrer"
+      className="mt-3 w-full py-3 rounded-2xl bg-gray-900 hover:bg-black text-white font-black text-sm inline-flex items-center justify-center gap-2">
+      <Wallet size={16} /> Guardar en Google Wallet
+    </a>
   );
 };
 
