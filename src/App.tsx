@@ -80,6 +80,7 @@ const InfoDashboard            = lazy(() => import('./modules/info/InfoDashboard
 const FeInvoicesDashboard      = lazy(() => import('./modules/hacienda/FeInvoicesDashboard').then(m => ({ default: m.FeInvoicesDashboard })));
 const D150Report               = lazy(() => import('./modules/hacienda/D150Report').then(m => ({ default: m.D150Report })));
 const FeposMain                = lazy(() => import('./modules/hacienda/FeposMain').then(m => ({ default: m.FeposMain })));
+const FacturasProgramadas      = lazy(() => import('./modules/invoice/FacturasProgramadas').then(m => ({ default: m.FacturasProgramadas })));
 const ReceptionDashboard       = lazy(() => import('./modules/hacienda/ReceptionDashboard').then(m => ({ default: m.ReceptionDashboard })));
 
 function RouteFallback() {
@@ -152,6 +153,10 @@ function AppContent() {
               <Route path="/pos" element={
                 <PlanGuard feature="pos"><POSMain /></PlanGuard>
               } />
+              {/* Facturas programadas: sin PlanGuard a propósito —funciona con o
+                  sin facturación electrónica, porque puede dejar la factura
+                  creada para que alguien la revise—. */}
+              <Route path="/facturas-programadas" element={<FacturasProgramadas />} />
               <Route path="/proformas" element={
                 <PlanGuard feature="proformas"><ProformasDashboard /></PlanGuard>
               } />
