@@ -81,6 +81,7 @@ const MODULE_GROUPS: { group: string; items: { key: string; label: string }[] }[
   ]},
   { group: 'Otros módulos', items: [
     { key: 'promotions', label: 'Promociones' },
+    { key: 'loyalty', label: 'Puntos y sellos (tarjeta de cliente; se vende aparte)' },
     { key: 'labels', label: 'Etiquetas' },
     { key: 'hr', label: 'Recursos Humanos' },
     { key: 'multi_branch', label: 'Multi-sucursal' },

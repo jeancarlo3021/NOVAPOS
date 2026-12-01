@@ -170,6 +170,8 @@ export type UserModule =
   | 'pos' | 'inventory' | 'reports' | 'expenses'
   | 'purchases' | 'users' | 'promotions' | 'accounts_payable' | 'hr'
   | 'customers' | 'restaurant' | 'recipes' | 'distribution'
+  /** Puntos y sellos: sellar, canjear y dar tarjetas. */
+  | 'loyalty'
   /** Portal del cliente: crear el enlace de un cliente y la hora de corte. */
   | 'portal_cliente'
   /* La bandeja de pedidos del enlace, en tres permisos: entrar, ver el

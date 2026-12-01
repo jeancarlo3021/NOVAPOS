@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Stamp, Plus, Search, Loader2, AlertTriangle, QrCode, Gift, History,
-  Eye, ScanLine, Users, TrendingUp, Copy, Check,
+  Eye, ScanLine, Users, TrendingUp, Copy, Check, ImagePlus,
 } from 'lucide-react';
 import {
   puntosService, type Programa, type Tarjeta, type Resumen, type Movimiento,
+  type DisenoTarjeta,
 } from '@/services/puntos/puntosService';
 import { TarjetaSellos } from './TarjetaSellos';
+import { useTenantId } from '@/hooks/useTenant';
 
 /**
  * EL PROGRAMA DE PUNTOS, desde el lado del negocio.
@@ -445,7 +447,9 @@ const ElPrograma: React.FC<{
       color: programa?.design?.color ?? COLORES[0],
       color_texto: programa?.design?.color_texto ?? '#ffffff',
       icono_sello: programa?.design?.icono_sello ?? '★',
-    },
+      logo_url: programa?.design?.logo_url ?? null,
+      imagen_url: programa?.design?.imagen_url ?? null,
+    } as DisenoTarjeta,
   });
   const [guardando, setGuardando] = useState(false);
   const [copiado, setCopiado] = useState(false);
@@ -571,6 +575,39 @@ const ElPrograma: React.FC<{
           </div>
         </div>
 
+        {/* ── El logo y la foto del negocio ──────────────────────────────
+            Una tarjeta con el color de la casa y el logo del negocio se
+            reconoce de lejos en la cartera; una verde con una estrella es la
+            de cualquiera. */}
+        <div className="grid grid-cols-2 gap-2">
+          <SubirImagen
+            titulo="Logo" ayuda="PNG o JPG. Se ve arriba a la derecha."
+            url={f.design.logo_url ?? null}
+            onCambio={u => setF({ ...f, design: { ...f.design, logo_url: u } })}
+            onError={t => onMsg({ ok: false, text: t })} />
+          <SubirImagen
+            titulo="Foto de fondo" ayuda="Opcional. Va con un velo del color para que el texto se lea."
+            url={f.design.imagen_url ?? null}
+            onCambio={u => setF({ ...f, design: { ...f.design, imagen_url: u } })}
+            onError={t => onMsg({ ok: false, text: t })} />
+        </div>
+
+        <div>
+          <label className="block text-xs font-bold text-gray-600 mb-1">Color de la letra</label>
+          <div className="flex gap-2">
+            {([['#ffffff', 'Clara'], ['#111827', 'Oscura']] as const).map(([c, t]) => (
+              <button key={c} onClick={() => setF({ ...f, design: { ...f.design, color_texto: c } })}
+                className={`flex-1 py-2 rounded-lg border-2 text-xs font-black ${
+                  f.design.color_texto === c ? 'border-emerald-500 bg-emerald-50' : 'border-gray-200 text-gray-600'}`}>
+                {t}
+              </button>
+            ))}
+          </div>
+          <p className="text-[11px] text-gray-400 mt-1">
+            Con un color de fondo claro, la letra oscura se lee mejor. Mirá la vista previa.
+          </p>
+        </div>
+
         <div>
           <label className="block text-xs font-bold text-gray-600 mb-1">
             Vence sin usarse <span className="text-gray-400 font-normal">(días; vacío = nunca)</span>
@@ -645,6 +682,85 @@ const ElPrograma: React.FC<{
           </div>
         )}
       </div>
+    </div>
+  );
+};
+
+/**
+ * SUBIR UNA IMAGEN DE LA TARJETA.
+ *
+ * Va por el bucket `logos`, que sube a través del servidor. Subir directo
+ * desde el navegador depende de que el bucket exista y de que sus permisos
+ * dejen escribir en la carpeta del negocio; cuando algo de eso falta, el error
+ * es «row-level security policy», que no le dice nada a nadie. El servidor
+ * puede crear el bucket y escribir siempre.
+ *
+ * La imagen se comprime antes (lo hace `uploadImage`): una foto de 6 MB del
+ * teléfono en el fondo de una tarjeta hace que la página del cliente tarde
+ * más en cargar que lo que la gente espera.
+ */
+const SubirImagen: React.FC<{
+  titulo: string;
+  ayuda: string;
+  url: string | null;
+  onCambio: (url: string | null) => void;
+  onError: (texto: string) => void;
+}> = ({ titulo, ayuda, url, onCambio, onError }) => {
+  const { tenantId } = useTenantId();
+  const [subiendo, setSubiendo] = useState(false);
+  const entrada = React.useRef<HTMLInputElement>(null);
+
+  const elegir = async (file: File | undefined) => {
+    if (!file) return;
+    if (!tenantId) { onError('No se pudo identificar el negocio.'); return; }
+    /* 8 MB es lo que saca un teléfono moderno de una foto. Más que eso es un
+       archivo que alguien eligió por equivocación. */
+    if (file.size > 8 * 1024 * 1024) {
+      onError('Esa imagen pesa más de 8 MB. Sacale una más liviana o recortala.');
+      return;
+    }
+    setSubiendo(true);
+    try {
+      const { storageService } = await import('@/services/storage/storageService');
+      onCambio(await storageService.uploadImage('logos', tenantId, file, `puntos-${titulo.toLowerCase()}`));
+    } catch (e) {
+      onError(e instanceof Error ? e.message : 'No se pudo subir la imagen');
+    } finally {
+      setSubiendo(false);
+      if (entrada.current) entrada.current.value = '';
+    }
+  };
+
+  return (
+    <div>
+      <label className="block text-xs font-bold text-gray-600 mb-1">{titulo}</label>
+      <div className="rounded-xl border-2 border-dashed border-gray-200 p-2 text-center">
+        {url ? (
+          <>
+            <img src={url} alt="" className="h-14 w-full object-contain rounded-lg bg-gray-50" />
+            <div className="flex gap-1 mt-1.5">
+              <button type="button" onClick={() => entrada.current?.click()}
+                className="flex-1 py-1 rounded-lg bg-gray-100 text-[11px] font-bold text-gray-600">
+                Cambiar
+              </button>
+              <button type="button" onClick={() => onCambio(null)}
+                className="px-2 py-1 rounded-lg bg-gray-100 text-[11px] font-bold text-gray-500 hover:text-red-600">
+                Quitar
+              </button>
+            </div>
+          </>
+        ) : (
+          <button type="button" onClick={() => entrada.current?.click()} disabled={subiendo}
+            className="w-full py-4 text-[11px] font-bold text-gray-500 inline-flex flex-col items-center gap-1">
+            {subiendo
+              ? <><Loader2 size={16} className="animate-spin" /> Subiendo…</>
+              : <><ImagePlus size={18} className="text-gray-400" /> Subir</>}
+          </button>
+        )}
+        <input ref={entrada} type="file" accept="image/*,application/pdf" className="hidden"
+          onChange={e => void elegir(e.target.files?.[0])} />
+      </div>
+      <p className="text-[10px] text-gray-400 mt-1 leading-snug">{ayuda}</p>
     </div>
   );
 };

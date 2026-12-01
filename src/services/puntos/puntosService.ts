@@ -15,6 +15,8 @@ export interface DisenoTarjeta {
   color?: string;
   color_texto?: string;
   logo_url?: string | null;
+  /** Foto de fondo del negocio. Va con un velo del color para que el texto se lea. */
+  imagen_url?: string | null;
   icono_sello?: string;
 }
 

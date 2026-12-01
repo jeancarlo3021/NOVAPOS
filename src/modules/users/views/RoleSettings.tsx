@@ -6,7 +6,7 @@ import {
   ShoppingCart, Package, BarChart2, TrendingDown, ClipboardList,
   Wallet, Tag, Users, UserCog, Truck, Inbox, Send, CalendarDays, HandCoins,
   FileText, Undo2, ShieldCheck, QrCode, Store, Receipt, Building2, MapPin, Settings, TrendingUp, Monitor,
-  Link2, Printer,
+  Link2, Printer, Stamp,
 } from 'lucide-react';
 import { rolePermissionsService } from '@/services/users/rolePermissionsService';
 import { ROLE_META, USER_ROLES } from '@/types/Types_Users';
@@ -32,6 +32,7 @@ const MODULES: ModuleMeta[] = [
   { key: 'purchases',        label: 'Compras',           description: 'Órdenes a proveedores',          icon: ClipboardList, color: 'bg-cyan-500' },
   { key: 'accounts_payable', label: 'Cuentas por Pagar', description: 'Pagos a proveedores',            icon: Wallet,        color: 'bg-rose-500' },
   { key: 'promotions',       label: 'Promociones',       description: 'Descuentos y ofertas',           icon: Tag,           color: 'bg-violet-500' },
+  { key: 'loyalty',          label: 'Puntos y sellos',   description: 'Sellar, canjear y dar tarjetas', icon: Stamp,         color: 'bg-emerald-500' },
   { key: 'users',            label: 'Usuarios',          description: 'Gestión de usuarios y roles',    icon: Users,         color: 'bg-amber-500' },
   { key: 'hr',               label: 'Recursos Humanos',  description: 'Empleados y nómina',             icon: UserCog,       color: 'bg-fuchsia-500' },
   { key: 'customers',        label: 'Clientes',          description: 'Gestión de clientes',            icon: Users,         color: 'bg-teal-500' },
