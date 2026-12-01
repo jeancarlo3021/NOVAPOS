@@ -1,6 +1,6 @@
 import { posPrinterService } from '@/services/pos/posPrinterService';
 import { cacheGet, cacheKey } from '@/utils/offlineCache';
-import { billSubtotal, billItemTotal, serviceCfgDe, totalesDeCuenta, type Bill } from './types';
+import { billSubtotal, billItemTotal, serviceCfgDe, totalesDeCuenta, refDeCuenta, type Bill } from './types';
 import { estimarPromosDeCuenta, type Promotion } from '@/services/promotions/promotionsService';
 
 interface PrintOpts {
@@ -8,6 +8,8 @@ interface PrintOpts {
   taxRate: number;          // ej. 0.13
   cashierName?: string;
   partLabel?: string;       // "Parte 1 de 3" en cuentas divididas
+  /** Mesa de la cuenta, para armar la referencia que se imprime. */
+  etiquetaMesa?: string;
   /** Promociones vigentes: el papel tiene que decir lo mismo que la pantalla. */
   promociones?: Promotion[];
   /**
@@ -75,6 +77,7 @@ export async function printBillTicket(tenantId: string, bill: Bill, opts: PrintO
   const descuentoVisible = t.descuento;
 
   const now = new Date();
+  const ref = refDeCuenta(bill, opts.etiquetaMesa);
 
   // Construir items: cada plato + sus modifiers como detalle en el nombre.
   const items = bill.items.map(it => {
@@ -98,7 +101,9 @@ export async function printBillTicket(tenantId: string, bill: Bill, opts: PrintO
 
   await posPrinterService.printAuto(
     {
-      invoiceNumber: opts.partLabel ? `${bill.id.slice(-6)} · ${opts.partLabel}` : bill.id.slice(-6),
+      /* La referencia legible de la cuenta. Antes iban los últimos seis
+         caracteres del id interno, que no le sirven a nadie para buscarla. */
+      invoiceNumber: opts.partLabel ? `${ref} · ${opts.partLabel}` : ref,
       date: now.toLocaleDateString('es-CR'),
       time: now.toLocaleTimeString('es-CR', { hour: '2-digit', minute: '2-digit' }),
       items,

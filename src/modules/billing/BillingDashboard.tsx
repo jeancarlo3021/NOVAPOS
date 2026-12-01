@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Receipt, Grid as GridIcon, ArrowLeft, Printer } from 'lucide-react';
+import { Receipt, Grid as GridIcon, ArrowLeft, Printer, Ban, Lock, Unlock } from 'lucide-react';
 import { useTenantId } from '@/hooks/useTenant';
 import { useAuth } from '@/context/AuthContext';
 import { MapItemShape } from '@/modules/tables/MapShapes';
@@ -12,7 +12,7 @@ import { SplitBillModal } from './SplitBillModal';
 import { billingService, findOpenBillForSpot } from './billingService';
 import { printBillTicket } from './printBill';
 import type { Bill, BillItem, CobrableKind, SpotRef } from './types';
-import { billSubtotal, billService, billItemTotal, itemsSinMandar, proximaRonda, serviceCfgDe, totalesDeCuenta } from './types';
+import { billSubtotal, billService, billItemTotal, itemsSinMandar, proximaRonda, serviceCfgDe, totalesDeCuenta, refDeCuenta } from './types';
 import { cacheGet, cacheKey } from '@/utils/offlineCache';
 import { useLlamadasMesa, numeroDeEtiqueta } from './useLlamadasMesa';
 import { usePOSPromotions } from '@/hooks/POS/usePOSPromotions';
@@ -22,6 +22,9 @@ import { cobrarCuenta, type LineaCobro } from '@/services/pos/cobrarCuenta';
 import { AutorizacionPinModal } from '@/components/AutorizacionPinModal';
 import { POSCustomerSearch } from '@/modules/pos/POSCustomerSearch';
 import { ReprintInvoiceModal } from '@/modules/pos/ReprintInvoiceModal';
+import { CashOpenModal } from '@/modules/pos/cashManagement/CashOpenModal';
+import { CashCloseModal } from '@/modules/pos/cashManagement/CashCloseModal';
+import { VoidInvoiceModal } from '@/modules/pos/VoidInvoiceModal';
 import { estimarPromosDeCuenta } from '@/services/promotions/promotionsService';
 import { BarraLlamadas } from './BarraLlamadas';
 
@@ -198,11 +201,22 @@ export function BillingDashboard() {
   /** Reimprimir una factura ya cobrada. */
   const [reimprimirFactura, setReimprimirFactura] = useState(false);
   /**
+   * La caja y las anulaciones, desde el salón.
+   *
+   * El restaurante no tiene por qué entrar al punto de venta para abrir la
+   * caja de la mañana, cerrarla en la noche o anular una factura mal hecha:
+   * es la misma caja y las mismas facturas, y el módulo de Vender puede estar
+   * apagado o fuera del alcance del rol que atiende las mesas.
+   */
+  const [abrirCaja, setAbrirCaja] = useState(false);
+  const [cerrarCaja, setCerrarCaja] = useState(false);
+  const [anulando, setAnulando] = useState(false);
+  /**
    * La caja. En un negocio sin control de caja el hook la abre solo, así que el
    * mesero no tiene que saber que existe; donde sí lo hay, el cobro avisa que
    * falta abrirla en vez de fallar con un error del servidor.
    */
-  const { currentSession } = useCashSession();
+  const { currentSession, refetchSession } = useCashSession();
   /**
    * Los medios de pago que el negocio encendió.
    *
@@ -720,7 +734,9 @@ export function BillingDashboard() {
     } catch { /* sin menú de recetas se rutea por categoría, como antes */ }
 
     await posPrinterService.printComandas(
-      activeBill.id.slice(-4),
+      /* La referencia legible, no un pedazo del id: «M4-1432» se puede decir
+         en voz alta y encontrar. «#ed07» no significaba nada para nadie. */
+      refDeCuenta(activeBill, activeSpotLabel),
       lineas.map(it => ({
         name: it.name,
         quantity: it.quantity,
@@ -747,7 +763,7 @@ export function BillingDashboard() {
       activeBill.customer_name ?? undefined,
       {
         // En el salón lo que cocina busca es la MESA, no el consecutivo.
-        tableInfo: activeSpotLabel || activeBill.id.slice(-4),
+        tableInfo: activeSpotLabel || refDeCuenta(activeBill, activeSpotLabel),
         // Una cuenta marcada para llevar se empaca, aunque venga del salón.
         serviceMode: activeBill.is_delivery ? 'llevar' : 'mesa',
         // Quién la tomó y qué tanda es: cocina reclama por las dos cosas.
@@ -893,6 +909,7 @@ export function BillingDashboard() {
         taxRate: taxCfg.rate,
         cashierName: user?.email ?? undefined,
         partLabel: `Parte ${idx + 1} de ${parts.length}`,
+        etiquetaMesa: activeSpotLabel,
         promociones,
         /* El descuento también en las partes: dividir una cuenta con descuento
            y que las partes salgan al precio de lista es la clase de papel que
@@ -1121,6 +1138,7 @@ export function BillingDashboard() {
             taxEnabled={taxCfg.enabled}
             taxRate={taxCfg.rate}
             serviceCfg={svcCfg}
+            etiquetaMesa={activeSpotLabel}
             promociones={promociones}
             descuentoPct={activeBill ? (descuentos[activeBill.id] ?? 0) : 0}
             onDescuento={pedirDescuento}
@@ -1184,8 +1202,31 @@ export function BillingDashboard() {
         <button onClick={() => setReimprimirFactura(true)}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-gray-200 hover:bg-gray-50 text-gray-600 text-sm font-bold transition"
           title="Volver a imprimir una factura ya cobrada">
-          <Printer size={15} /> Reimprimir factura
+          <Printer size={15} /> Reimprimir
         </button>
+        {/* ANULAR. Va acá porque la factura mal hecha se descubre en la mesa,
+            y el mesero o el encargado no tienen por qué poder abrir Vender. */}
+        <button onClick={() => setAnulando(true)}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-red-200 hover:bg-red-50 text-red-600 text-sm font-bold transition"
+          title="Anular una factura (pide autorización)">
+          <Ban size={15} /> Anular
+        </button>
+        {/* LA CAJA. Un restaurante abre la caja a las once y la cierra a la
+            medianoche; hacerlo desde otro módulo era un viaje por nada. El
+            botón dice en qué estado está, que es la mitad de la información. */}
+        {currentSession && currentSession.status === 'open' ? (
+          <button onClick={() => setCerrarCaja(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-amber-200 hover:bg-amber-50 text-amber-700 text-sm font-bold transition"
+            title="Cerrar la caja y sacar el reporte del turno">
+            <Lock size={15} /> Cerrar caja
+          </button>
+        ) : (
+          <button onClick={() => setAbrirCaja(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-emerald-200 hover:bg-emerald-50 text-emerald-700 text-sm font-bold transition"
+            title="Abrir la caja para poder cobrar">
+            <Unlock size={15} /> Abrir caja
+          </button>
+        )}
         <div className="flex-1" />
         <div className="flex items-center gap-2 text-xs">
           <span className="px-2 py-1 rounded bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">
@@ -1315,6 +1356,7 @@ export function BillingDashboard() {
           taxEnabled={taxCfg.enabled}
           taxRate={taxCfg.rate}
           serviceCfg={svcCfg}
+          etiquetaMesa={activeSpotLabel}
           promociones={promociones}
           descuentoPct={activeBill ? (descuentos[activeBill.id] ?? 0) : 0}
           onDescuento={pedirDescuento}
@@ -1416,6 +1458,47 @@ export function BillingDashboard() {
             }
           }}
           onClose={() => setEligiendoCliente(false)}
+        />
+      )}
+
+      {/* LA CAJA, desde el salón. */}
+      {abrirCaja && tenantId && (
+        <CashOpenModal
+          tenantId={tenantId}
+          userId={user?.id ?? ''}
+          onSuccess={() => {
+            setAbrirCaja(false);
+            void refetchSession();
+            setAviso('Caja abierta. Ya se puede cobrar.');
+            setTimeout(() => setAviso(''), 4000);
+          }}
+          onCancel={() => setAbrirCaja(false)}
+        />
+      )}
+
+      {cerrarCaja && currentSession && (
+        <CashCloseModal
+          session={currentSession}
+          onSuccess={() => {
+            setCerrarCaja(false);
+            void refetchSession();
+            setAviso('Caja cerrada.');
+            setTimeout(() => setAviso(''), 4000);
+          }}
+          onCancel={() => setCerrarCaja(false)}
+        />
+      )}
+
+      {/* ANULAR una factura. El PIN lo pide el modal, igual que en el POS. */}
+      {anulando && (
+        <VoidInvoiceModal
+          sessionId={currentSession?.id ?? null}
+          onClose={() => setAnulando(false)}
+          onVoided={(num) => {
+            setAnulando(false);
+            setAviso(`Factura ${num} anulada.`);
+            setTimeout(() => setAviso(''), 6000);
+          }}
         />
       )}
 

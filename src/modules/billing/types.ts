@@ -120,6 +120,58 @@ export function billService(subtotal: number, isDelivery?: boolean, cfg?: Servic
 }
 
 /**
+ * LA REFERENCIA DE UNA CUENTA, para el papel.
+ *
+ * Todo lo que se imprimía del salón llevaba un pedazo del id interno: la
+ * comanda decía «#ed07» y el tiquete de la cuenta «ed0712». Son los últimos
+ * caracteres de un identificador aleatorio, así que no significan nada para
+ * nadie: el cajero no puede buscar la cuenta por ahí, la cocina no puede
+ * relacionar dos papeles de la misma mesa, y si un cliente reclama «el ed07»
+ * no hay a quién preguntarle.
+ *
+ * Esto arma una referencia que sí se puede decir en voz alta y encontrar:
+ * la mesa y la hora en que se abrió la cuenta. «M4-1432» es la mesa 4 abierta
+ * a las 14:32. Dos cuentas de la misma mesa en el mismo minuto no existen, y
+ * la mesa es justo el dato con el que la gente busca.
+ */
+export function refDeCuenta(bill: { opened_at?: string }, etiqueta?: string): string {
+  const limpia = String(etiqueta ?? '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9 ]/g, ' ')
+    .trim();
+
+  const digitos = (limpia.match(/\d+/g) ?? []).join('');
+  /* Una inicial por palabra: «Mesa Terraza 3» → «MT3». Es lo que deja distinguir
+     dos zonas sin escribir el nombre entero en un papel de 42 columnas. */
+  const iniciales = limpia.split(/\s+/)
+    .filter(w => /^[A-Z]/.test(w))
+    .map(w => w[0])
+    .join('')
+    .slice(0, 3);
+
+  const base = digitos
+    ? `${iniciales || 'M'}${digitos}`
+    /* Sin número («Barra», «Terraza») las iniciales solas serían una letra: se
+       usan las primeras letras del nombre, que todavía se lee. */
+    : (limpia.replace(/\s+/g, '').slice(0, 4) || 'CTA');
+
+  const hora = (() => {
+    const d = bill?.opened_at ? new Date(bill.opened_at) : new Date();
+    if (Number.isNaN(d.getTime())) return '';
+    /* Hora de Costa Rica, que es la del local: con UTC el papel diría una hora
+       que no es la que el mesero ve en el reloj de la pared. */
+    const hhmm = d.toLocaleTimeString('es-CR', {
+      hour: '2-digit', minute: '2-digit', hour12: false,
+      timeZone: 'America/Costa_Rica',
+    }).replace(/\D/g, '');
+    return hhmm.slice(0, 4);
+  })();
+
+  return hora ? `${base}-${hora}` : base;
+}
+
+/**
  * LOS TOTALES DE UNA CUENTA, en un solo lugar.
  *
  * Esta cuenta se hacía en TRES lados —el panel de la mesa, el papel de la

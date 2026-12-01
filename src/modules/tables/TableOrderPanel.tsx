@@ -1,6 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { fmtCRTime } from '@/utils/crDate';
-import { useNavigate } from 'react-router-dom';
 import {
   X, Plus, Trash2, Users, CreditCard, Loader2, ArrowRightLeft, Ban, Search, UserCog,
 } from 'lucide-react';
@@ -10,6 +9,12 @@ import { tableOrdersService, type TableOrder, type TableOrderItem } from '@/serv
 import { modifiersService, indexByProduct, type ModifierGroup, type SelectedModifier } from '@/services/modifiers/modifiersService';
 import { ModifierPickerModal } from '@/modules/pos/ModifierPickerModal';
 import { useAuth } from '@/context/AuthContext';
+import { useTenantId } from '@/hooks/useTenant';
+import { useCashSession } from '@/hooks/useCashSession';
+import { cacheGet, cacheKey } from '@/utils/offlineCache';
+import { PaymentConfirmationModal, type PaymentData } from '@/modules/pos/cashManagement/PaymentConfirmationModal';
+import { cobrarCuenta, type LineaCobro } from '@/services/pos/cobrarCuenta';
+import { totalesDeCuenta } from '@/modules/billing/types';
 
 /** Producto mínimo para armar la ronda. */
 interface PickProduct {
@@ -37,7 +42,6 @@ const money = (n: number) => `₡${Number(n || 0).toLocaleString('es-CR')}`;
  * POS ya resuelve. Al cobrarse, el POS cierra la cuenta.
  */
 export const TableOrderPanel: React.FC<Props> = ({ tableId, tableLabel, otherTables, onClose, onChanged }) => {
-  const navigate = useNavigate();
   const [order, setOrder] = useState<TableOrder | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -52,10 +56,43 @@ export const TableOrderPanel: React.FC<Props> = ({ tableId, tableLabel, otherTab
   const [assigning, setAssigning] = useState(false);
   const [staff, setStaff] = useState<Array<{ id: string; full_name?: string | null; email?: string }>>([]);
   // Extras del plato: es donde de verdad hacen falta (el mesero toma el pedido).
-  const { planFeatures } = useAuth();
+  const { planFeatures, user } = useAuth();
   const modifiersOn = (planFeatures as any)?.modifiers === true;
   const [modGroups, setModGroups] = useState<Map<string, ModifierGroup[]>>(new Map());
   const [modFor, setModFor] = useState<{ product: PickProduct; groups: ModifierGroup[] } | null>(null);
+  /**
+   * El cobro, acá mismo.
+   *
+   * Antes esta pantalla guardaba la cuenta en `sessionStorage` y se iba a
+   * `/pos`. El mesero terminaba en otro módulo —que el negocio puede no tener
+   * activado, o que su rol no puede abrir—, el viaje de vuelta lo hacía él, y
+   * si el navegador no dejaba escribir `sessionStorage` la cuenta llegaba
+   * vacía al otro lado.
+   */
+  const { tenantId } = useTenantId();
+  const { currentSession } = useCashSession();
+  const [cobro, setCobro] = useState<null | {
+    lineas: LineaCobro[]; subtotal: number; taxAmount: number; total: number;
+  }>(null);
+  const [cobrando, setCobrando] = useState(false);
+
+  /**
+   * El IVA, de Ajustes → General.
+   *
+   * Hasta hoy lo ponía el punto de venta al recibir la cuenta, así que el
+   * «Total consumido» de esta pantalla NO era lo que el cliente pagaba. Ahora
+   * que el cobro pasa acá, el total se calcula y se muestra acá: el mesero deja
+   * de cantar un número y que la caja cobre otro.
+   */
+  const taxCfg = useMemo(() => {
+    if (!tenantId) return { enabled: false, rate: 0 };
+    try {
+      const cached = cacheGet<any>(cacheKey(tenantId, 'settings_general'))
+                  ?? cacheGet<any>(cacheKey(tenantId, 'general_settings'));
+      const g = cached?.config ?? cached;
+      return { enabled: g?.taxEnabled !== false, rate: (g?.taxPercentage ?? 13) / 100 };
+    } catch { return { enabled: false, rate: 0 }; }
+  }, [tenantId]);
 
   const load = useCallback(async () => {
     setLoading(true); setErr('');
@@ -214,18 +251,72 @@ export const TableOrderPanel: React.FC<Props> = ({ tableId, tableLabel, otherTab
     } finally { setBusy(false); }
   };
 
-  /** Pasa la cuenta al POS para cobrarla con el flujo normal. */
+  /**
+   * Los totales de la cuenta, con la misma función que el salón.
+   *
+   * Sin servicio del 10 %: esta pantalla nunca lo cobró, y empezar a cobrarlo
+   * acá le subiría la cuenta a todos los que la usan sin haberlo pedido. Quien
+   * cobra servicio lo hace desde «Cobro por mesas», que sí lo muestra.
+   */
+  const totales = useMemo(() => totalesDeCuenta({
+    subtotal: (order?.items ?? []).reduce((s, it) => s + Number(it.subtotal ?? 0), 0),
+    svc: { enabled: false, rate: 0 },
+    taxEnabled: taxCfg.enabled,
+    taxRate: taxCfg.rate,
+  }), [order, taxCfg]);
+
+  /** Abre el cobro, acá mismo. */
   const charge = () => {
     if (!order || order.items.length === 0) return;
+    if (!currentSession) {
+      setErr('No hay una caja abierta. Abrila en Caja y volvé a cobrar.');
+      return;
+    }
+    setErr('');
+    setCobro({
+      lineas: order.items.map(it => ({
+        product_id: it.product_id ?? null,
+        product_name: it.product_name,
+        quantity: it.quantity,
+        unit_price: Number(it.unit_price ?? 0),
+        subtotal: Number(it.subtotal ?? 0),
+        notes: it.notes ?? null,
+      })),
+      subtotal: totales.subtotal,
+      taxAmount: totales.impuesto,
+      total: totales.total,
+    });
+  };
+
+  /** Cobrado: factura, tiquete y la mesa queda libre. */
+  const confirmarCobro = async (pago: PaymentData) => {
+    if (!cobro || !order || !tenantId) return;
+    setCobrando(true);
     try {
-      sessionStorage.setItem('novapos_pending_table_order', JSON.stringify({
-        order_id: order.id,
-        table_id: order.table_id,
-        table_label: order.table_label ?? tableLabel,
-        items: order.items,
-      }));
-    } catch { /* sessionStorage bloqueado: el POS abrirá vacío */ }
-    navigate('/pos');
+      const r = await cobrarCuenta({
+        tenantId,
+        sessionId: currentSession?.id ?? '',
+        lineas: cobro.lineas,
+        subtotal: cobro.subtotal,
+        taxAmount: cobro.taxAmount,
+        total: cobro.total,
+        pago,
+        cajeroId: user?.id ?? null,
+        cajeroNombre: user?.email ?? null,
+        tableOrderId: order.id,
+        mesa: order.table_label ?? tableLabel,
+      });
+      setCobro(null);
+      onChanged();
+      onClose();
+      if (r.aviso) window.alert(`Cobrado — factura ${r.invoiceNumber}\n\n${r.aviso}`);
+    } catch (e) {
+      /* El modal se queda abierto: cerrarlo deja la duda de si se cobró o no. */
+      const msg = e instanceof Error ? e.message : 'No se pudo cobrar';
+      if (msg !== 'cancelado') setErr(`No se cobró: ${msg}`);
+    } finally {
+      setCobrando(false);
+    }
   };
 
   // Líneas agrupadas por RONDA, para ver qué se pidió en cada tanda.
@@ -386,9 +477,23 @@ export const TableOrderPanel: React.FC<Props> = ({ tableId, tableLabel, otherTab
 
         {/* Footer */}
         <div className="border-t border-gray-100 px-5 py-4 shrink-0">
+          {/* El total que de verdad se cobra, con IVA. Antes decía solo el
+              consumo y la caja cobraba más: el mesero quedaba desmentido. */}
+          {taxCfg.enabled && totales.impuesto > 0 && (
+            <div className="flex items-center justify-between text-sm text-gray-500">
+              <span>Consumo</span>
+              <span className="tabular-nums">{money(totales.subtotal)}</span>
+            </div>
+          )}
+          {taxCfg.enabled && totales.impuesto > 0 && (
+            <div className="flex items-center justify-between text-sm text-gray-500 mb-1">
+              <span>IVA ({Math.round(taxCfg.rate * 100)}%)</span>
+              <span className="tabular-nums">{money(totales.impuesto)}</span>
+            </div>
+          )}
           <div className="flex items-center justify-between mb-3">
-            <span className="text-sm font-bold text-gray-500">Total consumido</span>
-            <span className="text-2xl font-black text-gray-900 tabular-nums">{money(order?.total ?? 0)}</span>
+            <span className="text-sm font-bold text-gray-500">Total a pagar</span>
+            <span className="text-2xl font-black text-gray-900 tabular-nums">{money(totales.total)}</span>
           </div>
           <div className="flex items-center gap-2">
             {order && (
@@ -413,11 +518,40 @@ export const TableOrderPanel: React.FC<Props> = ({ tableId, tableLabel, otherTab
             )}
             <button onClick={charge} disabled={busy || !order || (order?.items.length ?? 0) === 0}
               className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-sm disabled:bg-gray-200 disabled:text-gray-400">
-              <CreditCard size={16} /> Cobrar en el POS
+              <CreditCard size={16} /> Cobrar
             </button>
           </div>
         </div>
       </div>
+
+      {/* EL COBRO, encima de la cuenta. Es el mismo componente que usa Vender:
+          medios de pago, vuelto y dólares se comportan igual porque es el
+          mismo código, no una copia. */}
+      {cobro && (
+        <PaymentConfirmationModal
+          cartItems={cobro.lineas.map(l => ({
+            product_id: l.product_id ?? '',
+            product_name: l.product_name,
+            product: { id: l.product_id ?? '', name: l.product_name, unit_price: l.unit_price },
+            unit_price: l.unit_price,
+            quantity: l.quantity,
+            subtotal: l.subtotal,
+          })) as any}
+          subtotal={cobro.subtotal}
+          taxAmount={cobro.taxAmount}
+          total={cobro.total}
+          taxEnabled={taxCfg.enabled}
+          onConfirm={confirmarCobro}
+          onCancel={() => setCobro(null)}
+          loading={cobrando}
+          allowCard={(planFeatures as any)?.pos_card}
+          allowSinpe={(planFeatures as any)?.pos_sinpe}
+          /* Crédito no: necesita el cliente con su límite, y acá no se pide
+             cliente. Quien lo necesite cobra desde el punto de venta. */
+          allowCredit={false}
+          allowUsd={!!(planFeatures as any)?.pos_usd}
+        />
+      )}
 
       {modFor && (
         <ModifierPickerModal

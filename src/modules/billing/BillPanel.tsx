@@ -6,7 +6,7 @@ import {
   Check, Clock, Loader2, Save, UserCog, ArrowLeftRight, Percent, UserRound, MoreHorizontal,
 } from 'lucide-react';
 import type { Bill } from './types';
-import { billSubtotal, billItemTotal, billService, serviceCfgDe, totalesDeCuenta, type ServiceCfg } from './types';
+import { billSubtotal, billItemTotal, billService, serviceCfgDe, totalesDeCuenta, refDeCuenta, type ServiceCfg } from './types';
 import { estimarPromosDeCuenta, type Promotion } from '@/services/promotions/promotionsService';
 import type { MapItem } from '@/modules/tables/types';
 
@@ -33,6 +33,14 @@ interface Props {
    * mesa y la factura que se imprime podrían no coincidir.
    */
   serviceCfg?: ServiceCfg;
+  /**
+   * La mesa, para la referencia que se imprime.
+   *
+   * La pantalla y el papel tienen que decir LA MISMA referencia: si la cuenta
+   * se llama «M4-1432» en el tiquete y otra cosa en la pantalla, buscarla es
+   * imposible.
+   */
+  etiquetaMesa?: string;
   /** Descuento manual de la cuenta, en %. Lo administra el salón. */
   descuentoPct?: number;
   onDescuento?: () => void;
@@ -100,7 +108,7 @@ function spotLabel(item: MapItem | undefined): string {
 
 export function BillPanel({
   bill, spotsById, addingSpot, taxEnabled = false, taxRate = 0, promociones = [],
-  serviceCfg, descuentoPct = 0, onDescuento, clienteFe, onCliente,
+  serviceCfg, etiquetaMesa, descuentoPct = 0, onDescuento, clienteFe, onCliente,
   tipoDoc = 'ticket', onTipoDoc, feDisponible,
   onStartBill, onUpdate, onAddItem, onOpenCatalog, onSplit, onSendKitchen, onUpdateItemQty, onRemoveItem,
   onRemoveSpot, onStartAddSpot, onCancelAddSpot, onCharge, onCancelBill,
@@ -249,7 +257,7 @@ export function BillPanel({
           Cuenta abierta
         </p>
         <p className="flex-1 min-w-0 text-[11px] text-gray-400 font-mono truncate">
-          {fmtCRTime(bill.opened_at)} · {bill.id.slice(-6)}
+          {fmtCRTime(bill.opened_at)} · {refDeCuenta(bill, etiquetaMesa)}
         </p>
         <button onClick={onCancelBill} title="Cancelar cuenta"
           className="text-gray-400 hover:text-red-500 transition shrink-0">

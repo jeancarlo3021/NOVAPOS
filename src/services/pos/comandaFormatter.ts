@@ -172,14 +172,27 @@ export function formatComanda(data: ComandaData, charWidth = 42): Uint8Array {
 
   // ── Items ──
   for (const item of data.items) {
-    // Quantity badge + name in large text
+    /**
+     * EL PLATO: doble ALTO, no doble ancho.
+     *
+     * Estaba en doble tamaño —ancho y alto—, que deja 21 caracteres por
+     * renglón: «Casado de pollo con pur» y el resto cortado, o repartido en
+     * tres líneas enormes que llenaban el papel con dos platos. En doble alto
+     * se lee igual de lejos, entra el nombre completo, y el papel de una mesa
+     * de seis vuelve a caber en un pedazo de rollo.
+     *
+     * La cantidad sí va en doble tamaño: es un carácter o dos, y es lo que la
+     * cocina cuenta («¿cuántos casados?»).
+     */
     align('left');
     bold(true);
     doubleSize(true);
-    const qtyStr = `${item.quantity}x `;
-    const nameStr = item.name.substring(0, charWidth - qtyStr.length);
-    text(qtyStr + nameStr); nl();
+    text(`${item.quantity}x`);
     doubleSize(false);
+    doubleHeight(true);
+    const nameStr = item.name.substring(0, charWidth - 4);
+    text(` ${nameStr}`); nl();
+    doubleHeight(false);
     bold(false);
 
     /**
