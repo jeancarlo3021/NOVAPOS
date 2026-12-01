@@ -596,8 +596,20 @@ export const GeneralSettings: React.FC = () => {
         </div>
 
         <div className="border-t border-gray-100 pt-5">
-          <label className="block text-sm font-semibold text-gray-700 mb-1">PIN de anulación de facturas</label>
-          <p className="text-xs text-gray-400 mb-2">Requerido para anular facturas en el POS. Solo números, máx. 8 dígitos.</p>
+          <label className="block text-sm font-semibold text-gray-700 mb-1">
+            PIN de anulación <span className="text-gray-400 font-normal">(respaldo)</span>
+          </label>
+          <p className="text-xs text-gray-400 mb-2">
+            Un PIN único para todo el negocio. Solo números, máx. 8 dígitos.
+          </p>
+          {/* Por qué es un respaldo y no el camino recomendado: un PIN único lo
+              acaba sabiendo todo el mundo y no deja rastro de quién autorizó.
+              Se mantiene porque hay negocios que ya lo tienen repartido. */}
+          <p className="text-[11px] text-blue-700 bg-blue-50 rounded-lg px-2 py-1.5 mb-2 leading-snug">
+            ℹ Mejor usá el <b>PIN de cada usuario</b> en Usuarios: el del dueño, admin o
+            gerente autoriza anulaciones y descuentos, y queda registrado <b>con su
+            nombre</b>. Este PIN único sigue funcionando, pero no dice quién autorizó.
+          </p>
           <div className="relative">
             <input
               type={showPin ? 'text' : 'password'}

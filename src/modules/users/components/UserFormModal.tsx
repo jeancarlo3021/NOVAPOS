@@ -497,7 +497,7 @@ function PinField({ userId }: { userId: string }) {
   return (
     <div className="border-t border-gray-100 pt-3">
       <label className="block text-xs font-semibold text-gray-600 mb-1">
-        🔐 PIN del Punto de Venta <span className="text-gray-400 font-normal">(modo kiosk)</span>
+        🔐 PIN del Punto de Venta <span className="text-gray-400 font-normal">(y autorizaciones)</span>
       </label>
       <div className="flex gap-2">
         <input
@@ -522,6 +522,13 @@ function PinField({ userId }: { userId: string }) {
       {error && <p className="text-xs text-red-600 mt-1">{error}</p>}
       <p className="text-[11px] text-gray-400 mt-1">
         Dejá vacío y guardá para quitarlo. Único por sucursal.
+      </p>
+      {/* Lo que el PIN abre, además del kiosko. Sin decirlo, el dueño no sabe
+          que el PIN que le pone al cajero también le deja anular ventas. */}
+      <p className="text-[11px] text-amber-700 bg-amber-50 rounded-lg px-2 py-1.5 mt-1 leading-snug">
+        Si este usuario es <b>dueño, admin o gerente</b>, su PIN también sirve para
+        <b> autorizar anulaciones y descuentos</b> por encima del tope. Queda registrado
+        con su nombre.
       </p>
     </div>
   );

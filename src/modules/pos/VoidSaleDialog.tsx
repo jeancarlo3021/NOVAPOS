@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Ban, Lock, AlertCircle, Loader2, X } from 'lucide-react';
-import { apiFetch } from '@/lib/api';
+import { autorizarConPin, hayQuienAutorice } from '@/services/users/autorizacion';
 import { invoicesService } from '@/services/invoice/invoiceService';
 import { MOTIVOS_ANULACION } from './motivosAnulacion';
 
@@ -39,7 +39,8 @@ interface Props {
 const fmt = (n: number) => `₡${Number(n ?? 0).toLocaleString('es-CR')}`;
 
 export const VoidSaleDialog: React.FC<Props> = ({ sale, label, onClose, onVoided }) => {
-  const [storedPin, setStoredPin] = useState<string>('');
+  /** `null` mientras se averigua si alguien puede autorizar. */
+  const [pidePin, setPidePin] = useState<boolean | null>(null);
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
   /* Vacío a propósito: con un motivo escrito de antemano, todas las
@@ -47,32 +48,55 @@ export const VoidSaleDialog: React.FC<Props> = ({ sale, label, onClose, onVoided
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
 
-  // El PIN es el MISMO de Ajustes → General que usa el POS: si el negocio ya
-  // protegió las anulaciones ahí, no tiene por qué configurarlo otra vez acá.
+  /**
+   * El PIN es el del USUARIO que autoriza (Usuarios → PIN del Punto de Venta),
+   * y lo verifica el servidor.
+   *
+   * Antes se descargaba el PIN correcto a la pantalla y se comparaba acá:
+   * cualquiera con las herramientas de desarrollo lo leía, y era uno solo para
+   * todo el negocio, sin rastro de quién autorizó. El PIN viejo de Ajustes
+   * sigue sirviendo como respaldo para quien ya lo tenía repartido.
+   */
   useEffect(() => {
     let alive = true;
-    apiFetch<any>('/settings/general')
-      .then(s => { if (alive) setStoredPin(s?.void_pin ?? s?.voidPin ?? ''); })
-      .catch(() => { /* sin PIN configurado */ });
+    hayQuienAutorice()
+      .then(hay => { if (alive) setPidePin(hay); })
+      .catch(() => { if (alive) setPidePin(true); });
     return () => { alive = false; };
   }, []);
 
   const needsNote = !!sale.fe_clave && !sale.fe_nc_clave;
 
   const submit = async () => {
-    if (storedPin && pin !== storedPin) { setError('PIN incorrecto'); setPin(''); return; }
+    /* Primero el PIN: no tiene sentido anular en Hacienda y después descubrir
+       que quien lo pidió no estaba autorizado. */
+    let autorizo = '';
+    if (pidePin !== false) {
+      try {
+        const quien = await autorizarConPin(pin);
+        autorizo = quien.nombre;
+      } catch {
+        setError('Ese PIN no autoriza. Lo pone el dueño en Usuarios → PIN del Punto de Venta.');
+        setPin('');
+        return;
+      }
+    }
     if (!navigator.onLine) { setError('Necesitás conexión para anular.'); return; }
     const motivo = reason.trim();
     if (motivo.length < 4) { setError('Elegí o escribí por qué se anula esta venta.'); return; }
     setBusy(true);
+    /* Quién autorizó va DENTRO del motivo: es el único lugar que viaja con la
+       anulación, y una anulación sin responsable no se le puede preguntar a
+       nadie después. */
+    const motivoFirmado = autorizo ? `${motivo} (autorizó: ${autorizo})` : motivo;
     try {
-      await invoicesService.cancelInvoice(sale.id, motivo);
+      await invoicesService.cancelInvoice(sale.id, motivoFirmado);
       // La factura YA quedó anulada en el sistema. Si la Nota de Crédito falla,
       // no se deshace nada: se avisa, porque queda pendiente ante Hacienda.
       if (needsNote) {
         try {
           const { haciendaService } = await import('@/services/hacienda/haciendaService');
-          await haciendaService.creditNote(sale.id, motivo);
+          await haciendaService.creditNote(sale.id, motivoFirmado);
         } catch (e) {
           onVoided(sale, `Venta anulada, pero falló la Nota de Crédito en Hacienda: ${
             e instanceof Error ? e.message : 'error'}. Emitila desde FE Facturas.`);
@@ -147,7 +171,7 @@ export const VoidSaleDialog: React.FC<Props> = ({ sale, label, onClose, onVoided
             </p>
           </div>
 
-          {storedPin ? (
+          {pidePin !== false ? (
             <div>
               <label className="flex items-center gap-1.5 text-sm font-semibold text-gray-700 mb-1.5">
                 <Lock size={14} /> PIN de autorización
@@ -182,7 +206,7 @@ export const VoidSaleDialog: React.FC<Props> = ({ sale, label, onClose, onVoided
               className="flex-1 px-4 py-2.5 border border-gray-300 rounded-xl font-semibold text-gray-700 hover:bg-gray-50">
               Cancelar
             </button>
-            <button onClick={submit} disabled={busy || (!!storedPin && pin.length === 0)}
+            <button onClick={submit} disabled={busy || (pidePin !== false && pin.length === 0)}
               className="flex-1 px-4 py-2.5 bg-red-600 hover:bg-red-700 disabled:bg-gray-200 disabled:text-gray-400 text-white rounded-xl font-bold flex items-center justify-center gap-2">
               {busy ? <><Loader2 size={15} className="animate-spin" /> Anulando…</> : 'Anular venta'}
             </button>

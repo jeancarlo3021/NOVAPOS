@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { etiquetaMedioPago } from '@/utils/mediosDePago';
 import { X, Search, Ban, Lock, AlertCircle, WifiOff } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
+import { hayQuienAutorice } from '@/services/users/autorizacion';
 import { MOTIVOS_ANULACION, esMotivoDeError } from './motivosAnulacion';
 import { invoicesService } from '@/services/invoice/invoiceService';
 import { posOfflineService } from '@/services/pos/posOfflineService';
@@ -53,7 +54,18 @@ export const VoidInvoiceModal: React.FC<Props> = ({ sessionId, onClose, onVoided
   const [invoices, setInvoices] = useState<InvoiceRow[]>([]);
   const [loadingList, setLoadingList] = useState(true);
   const [search, setSearch] = useState('');
-  const [storedPin, setStoredPin] = useState<string>('');
+  /**
+   * `null` mientras se averigua si alguien puede autorizar; `false` = el
+   * negocio no puso PIN y no se traba nada.
+   *
+   * Antes se guardaba acá el PIN CORRECTO, descargado del servidor a la
+   * pantalla, y se comparaba en el navegador: cualquiera con las herramientas
+   * de desarrollo lo leía. Ahora el PIN se manda al servidor y él dice si
+   * autoriza y quién es.
+   */
+  const [pidePin, setPidePin] = useState<boolean | null>(null);
+  /** Quién autorizó, para que la anulación quede con nombre. */
+  const [autorizo, setAutorizo] = useState('');
   const [isOnline, setIsOnline] = useState(navigator.onLine);
 
   const [selected, setSelected] = useState<InvoiceRow | null>(null);
@@ -88,21 +100,32 @@ export const VoidInvoiceModal: React.FC<Props> = ({ sessionId, onClose, onVoided
     if (!rehacerTocado && onRehacer) setRehacer(esError);
   };
 
+  /**
+   * Verifica el PIN con el servidor. `true` = se puede seguir.
+   *
+   * Guarda el nombre de quien autorizó para firmar el motivo: una anulación sin
+   * responsable no se le puede preguntar a nadie después.
+   */
+  const pinOk = async (): Promise<boolean> => {
+    if (pidePin === false) return true;
+    try {
+      const { autorizarConPin } = await import('@/services/users/autorizacion');
+      const quien = await autorizarConPin(pin);
+      setAutorizo(quien.nombre);
+      return true;
+    } catch {
+      setPinError('Ese PIN no autoriza. Lo pone el dueño en Usuarios → PIN del Punto de Venta.');
+      setPin('');
+      return false;
+    }
+  };
+
   const load = useCallback(async () => {
     if (!tenantId) return;
     setLoadingList(true);
     try {
-      const settings = await apiFetch<any>('/settings/general');
-
-      // Try various possible PIN field names
-      const pin = settings?.void_pin
-        ?? settings?.voidPin
-        ?? settings?.void_code
-        ?? settings?.voidCode
-        ?? settings?.PIN
-        ?? '';
-
-      setStoredPin(pin);
+      /* ¿Hay alguien que pueda autorizar? El PIN en sí no baja nunca. */
+      setPidePin(await hayQuienAutorice().catch(() => true));
 
       let invoiceData: InvoiceRow[] = [];
 
@@ -168,13 +191,15 @@ export const VoidInvoiceModal: React.FC<Props> = ({ sessionId, onClose, onVoided
       setPinError('Esta factura ya estaba anulada');
       return;
     }
-    if (storedPin && pin !== storedPin) {
-      setPinError('PIN incorrecto');
-      setPin('');
-      return;
-    }
-    const motivo = reason.trim();
-    if (motivo.length < 4) {
+    if (!(await pinOk())) return;
+    /* Quién autorizó va DENTRO del motivo: es el único campo que viaja con la
+       anulación, y una anulación sin responsable no se le puede preguntar a
+       nadie después. */
+    const motivoBase = reason.trim();
+    const motivo = autorizo && motivoBase.length >= 4
+      ? `${motivoBase} (autorizó: ${autorizo})`
+      : motivoBase;
+    if (motivoBase.length < 4) {
       setPinError('Elegí o escribí por qué se anula esta venta.');
       return;
     }
@@ -263,7 +288,7 @@ export const VoidInvoiceModal: React.FC<Props> = ({ sessionId, onClose, onVoided
   const handleToCredit = async () => {
     if (!selected) return;
     if (selected.status === 'cancelled') { setPinError('Esta factura está anulada'); return; }
-    if (storedPin && pin !== storedPin) { setPinError('PIN incorrecto'); setPin(''); return; }
+    if (!(await pinOk())) return;
     if (!isOnline) { setPinError('Necesitás conexión para pasar a crédito'); return; }
     if (!confirm(`¿Anular el pago de la factura ${selected.invoice_number} y dejarla a crédito?`)) return;
     setVoiding(true);
@@ -390,7 +415,7 @@ export const VoidInvoiceModal: React.FC<Props> = ({ sessionId, onClose, onVoided
               </p>
             )}
 
-            {storedPin ? (
+            {pidePin !== false ? (
               <div>
                 <label className="flex items-center gap-1.5 text-sm font-semibold text-gray-700 mb-2">
                   <Lock size={14} />
@@ -434,7 +459,7 @@ export const VoidInvoiceModal: React.FC<Props> = ({ sessionId, onClose, onVoided
               </button>
               <button
                 onClick={handleVoid}
-                disabled={voiding || (!!storedPin && pin.length === 0)}
+                disabled={voiding || (pidePin !== false && pin.length === 0)}
                 className="flex-1 px-4 py-3 bg-red-600 hover:bg-red-700 disabled:bg-gray-200 disabled:text-gray-400 text-white rounded-xl font-bold transition"
               >
                 {voiding ? '…' : rehacer ? 'Anular y arreglar' : 'Anular factura'}
@@ -444,7 +469,7 @@ export const VoidInvoiceModal: React.FC<Props> = ({ sessionId, onClose, onVoided
             {selected.payment_method !== 'credit' && (
               <button
                 onClick={handleToCredit}
-                disabled={voiding || (!!storedPin && pin.length === 0)}
+                disabled={voiding || (pidePin !== false && pin.length === 0)}
                 className="w-full mt-2 px-4 py-2.5 border-2 border-amber-300 bg-amber-50 hover:bg-amber-100 disabled:opacity-40 text-amber-700 rounded-xl font-bold text-sm transition"
               >
                 {voiding ? '…' : 'Anular pago → pasar a crédito'}
