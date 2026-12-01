@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Server, HardDrive, Users2, RefreshCw, Loader2, AlertTriangle, CheckCircle2, Database } from 'lucide-react';
+import { Server, HardDrive, Users2, RefreshCw, Loader2, AlertTriangle, CheckCircle2, Database, Mail } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 
 /**
@@ -55,6 +55,17 @@ const PLANES = {
   vercel: {
     hobby: { nombre: 'Hobby', precio: 0, nota: 'No permite uso comercial.' },
     pro: { nombre: 'Pro', precio: 20, nota: 'Por miembro del equipo, por mes.' },
+  },
+  /**
+   * RESEND. Dos topes, y el que duele no es el que uno mira.
+   *
+   * El mensual se ve venir; el DIARIO corta el día en seco y los correos de
+   * ese día no salen. Un cliente que no recibe su comprobante no se queja con
+   * nosotros: se queja con el negocio, que tampoco sabe por qué.
+   */
+  resend: {
+    free: { nombre: 'Free', precio: 0, mes: 3_000, dia: 100 },
+    pro: { nombre: 'Pro', precio: 20, mes: 50_000, dia: null, extra_mil: 0.90 },
   },
 };
 
@@ -266,6 +277,12 @@ export const InfraCostView: React.FC = () => {
         </div>
       </div>
 
+      {/* ── CORREOS (Resend) ────────────────────────────────────────────────
+          La pregunta de esta sección es una sola: ¿hay que pagar el plan? Se
+          contesta con los dos topes, porque pasarse de UNO ya obliga a pagar,
+          y el diario es el que corta sin avisar. */}
+      <SeccionResend datos={datos.resend} />
+
       {/* Lo que cuesta contra lo que entra. Va acá, debajo del consumo, porque
           es la misma pregunta vista desde el otro lado: de qué sirve saber que
           la infraestructura cuesta X si no se ve contra cuánto entra. */}
@@ -281,6 +298,182 @@ export const InfraCostView: React.FC = () => {
       <p className="text-[11px] text-gray-400">
         Límites y precios consultados en {PLANES.consultado}. Las plataformas los cambian sin avisar:
         si algo acá no cuadra con la factura, mandá el número real y lo corregimos.
+      </p>
+    </div>
+  );
+};
+
+/**
+ * El consumo de correo, con los dos topes a la vista.
+ *
+ * Igual que el resto de esta pantalla: cada cifra dice de dónde sale, y lo que
+ * no se puede medir lo dice en vez de rellenarse con una estimación.
+ */
+const SeccionResend: React.FC<{ datos: any }> = ({ datos }) => {
+  const free = PLANES.resend.free;
+
+  if (!datos || datos.disponible === false) {
+    return (
+      <div className="rounded-2xl border-2 border-gray-200 p-4">
+        <p className="font-black text-gray-900 flex items-center gap-2">
+          <Mail size={16} className="text-gray-400" /> Correos enviados (Resend)
+        </p>
+        <p className="text-sm text-gray-600 mt-1">
+          Todavía no se puede contar: falta correr la <b>migración 156</b>, que crea el
+          registro de envíos. Hasta entonces, el único lugar donde se ve el consumo es
+          el tablero de Resend.
+        </p>
+        {datos?.error && <p className="text-xs text-red-600 font-semibold mt-1">{datos.error}</p>}
+      </div>
+    );
+  }
+
+  const mes = datos.mes?.enviados ?? 0;
+  const hoy = datos.hoy?.enviados ?? 0;
+  const pico = datos.pico;
+  const proy = datos.proyeccion_mes ?? 0;
+  /* Basta con pasarse de UNO de los dos para tener que pagar. */
+  const pasaMes = mes >= free.mes;
+  const pasaDia = hoy >= free.dia || (pico?.enviados ?? 0) >= free.dia;
+  const proyPasa = proy >= free.mes;
+  const apretado = Math.max((mes / free.mes) * 100, (hoy / free.dia) * 100);
+
+  return (
+    <div className="space-y-3 pt-2 border-t border-gray-200">
+      <p className="font-black text-gray-900 flex items-center gap-2">
+        <Mail size={16} className="text-gray-400" /> Correos enviados (Resend)
+      </p>
+
+      <div className={`rounded-2xl p-4 border-2 ${
+        pasaMes || pasaDia ? 'bg-red-50 border-red-200'
+        : proyPasa ? 'bg-amber-50 border-amber-200'
+        : 'bg-emerald-50 border-emerald-200'}`}>
+        <div className="flex items-start gap-3">
+          {pasaMes || pasaDia
+            ? <AlertTriangle size={20} className="text-red-600 shrink-0 mt-0.5" />
+            : proyPasa
+              ? <AlertTriangle size={20} className="text-amber-600 shrink-0 mt-0.5" />
+              : <CheckCircle2 size={20} className="text-emerald-600 shrink-0 mt-0.5" />}
+          <div className="min-w-0">
+            <p className="font-black text-gray-900">
+              {pasaDia && !pasaMes
+                ? `Se pasó del tope DIARIO (${free.dia} correos): los de ese día no salieron`
+                : pasaMes
+                  ? 'Se pasó del plan gratuito de Resend'
+                  : proyPasa
+                    ? 'Al ritmo de este mes, se va a pasar del plan gratuito'
+                    : 'El correo cabe en el plan gratuito'}
+            </p>
+            <p className="text-sm text-gray-700 mt-1">
+              {pasaMes || pasaDia || proyPasa
+                ? `El plan ${PLANES.resend.pro.nombre} cuesta $${PLANES.resend.pro.precio}/mes e incluye `
+                  + `${PLANES.resend.pro.mes.toLocaleString('es-CR')} correos sin tope diario `
+                  + `(después, $${PLANES.resend.pro.extra_mil} por cada mil).`
+                : `Lo más ajustado va al ${apretado.toFixed(1)}% de su límite. El correo hoy cuesta $0/mes.`}
+            </p>
+            {/* El tope diario, dicho aparte: es el que corta sin avisar. */}
+            {!pasaDia && (pico?.enviados ?? 0) > free.dia * 0.7 && (
+              <p className="text-xs text-gray-700 mt-2 bg-white/70 rounded-lg px-3 py-2">
+                <b>Ojo con el tope diario.</b> El día de más consumo del mes fue el{' '}
+                {pico.dia} con {pico.enviados} correos, y el gratuito corta en {free.dia} por día.
+                Un día de más ventas te deja clientes sin su comprobante.
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="rounded-2xl border border-gray-200 p-3">
+          <p className="text-[11px] font-black text-gray-400 uppercase">Este mes</p>
+          <p className="text-2xl font-black text-gray-900 tabular-nums">
+            {mes.toLocaleString('es-CR')}
+            <span className="text-sm font-bold text-gray-400"> / {free.mes.toLocaleString('es-CR')}</span>
+          </p>
+          <Barra usado={mes} tope={free.mes} />
+          <p className="text-[11px] text-gray-500 mt-1">
+            Al ritmo de lo que va: <b>{proy.toLocaleString('es-CR')}</b> al cerrar el mes.
+          </p>
+        </div>
+        <div className="rounded-2xl border border-gray-200 p-3">
+          <p className="text-[11px] font-black text-gray-400 uppercase">Hoy</p>
+          <p className="text-2xl font-black text-gray-900 tabular-nums">
+            {hoy.toLocaleString('es-CR')}
+            <span className="text-sm font-bold text-gray-400"> / {free.dia}</span>
+          </p>
+          <Barra usado={hoy} tope={free.dia} />
+          <p className="text-[11px] text-gray-500 mt-1">
+            {pico ? `Pico del mes: ${pico.enviados} el ${pico.dia}.` : 'Sin envíos todavía este mes.'}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-gray-200 p-3">
+          <p className="text-[11px] font-black text-gray-400 uppercase">No salieron</p>
+          <p className={`text-2xl font-black tabular-nums ${
+            (datos.mes?.fallidos ?? 0) > 0 ? 'text-red-700' : 'text-gray-900'}`}>
+            {(datos.mes?.fallidos ?? 0).toLocaleString('es-CR')}
+          </p>
+          <p className="text-[11px] text-gray-500 mt-1">
+            {(datos.mes?.fallidos ?? 0) > 0
+              ? 'Correos que el sistema intentó y Resend rechazó.'
+              : 'Todos los correos del mes salieron.'}
+          </p>
+        </div>
+      </div>
+
+      {/* A quién se le va la cuota: es lo que dice qué cortar si hay que cortar. */}
+      {(datos.por_negocio ?? []).length > 0 && (
+        <div className="rounded-2xl border border-gray-200 overflow-hidden">
+          <p className="px-4 py-2 bg-gray-50 border-b border-gray-100 text-[11px] font-black text-gray-500 uppercase">
+            De quién son los correos de este mes
+          </p>
+          <table className="w-full text-sm">
+            <tbody className="divide-y divide-gray-50">
+              {datos.por_negocio.map((n: any) => (
+                <tr key={n.tenant_id ?? 'sistema'}>
+                  <td className="px-4 py-1.5 text-gray-700">{n.nombre}</td>
+                  <td className="px-4 py-1.5 text-right tabular-nums font-bold text-gray-800">
+                    {n.enviados.toLocaleString('es-CR')}
+                  </td>
+                  <td className="px-4 py-1.5 text-right text-[11px] text-gray-400 w-16">
+                    {mes > 0 ? `${((n.enviados / mes) * 100).toFixed(0)}%` : '—'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {(datos.por_tipo ?? []).length > 0 && (
+            <div className="px-4 py-2 bg-gray-50 border-t border-gray-100">
+              <p className="text-[11px] text-gray-500">
+                Para qué eran:{' '}
+                {datos.por_tipo.map((t: any) => `${t.kind} ${t.enviados}`).join(' · ')}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Los que no salieron, con el motivo textual: «cuota agotada» y «dominio
+          no verificado» se arreglan distinto, y un «falló» no distingue. */}
+      {(datos.ultimos_fallos ?? []).length > 0 && (
+        <div className="rounded-2xl border-2 border-red-200 bg-red-50 p-3">
+          <p className="text-xs font-black text-red-900 uppercase mb-1">Últimos correos que no salieron</p>
+          <ul className="space-y-0.5">
+            {datos.ultimos_fallos.map((f: any, i: number) => (
+              <li key={i} className="text-[12px] text-red-900">
+                <b>{f.dia}</b> · {f.subject ?? 'sin asunto'} — {f.error ?? 'sin detalle'}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* El hueco honesto, igual que con el egreso de Supabase. */}
+      <p className="text-[11px] text-gray-500 bg-gray-50 rounded-lg px-3 py-2">
+        <b>Qué NO cuenta esto:</b> los correos enviados antes de que existiera el registro
+        {datos.desde ? ` (empezó el ${String(datos.desde).slice(0, 10)})` : ''} y cualquiera que
+        se mande desde el tablero de Resend a mano. Se cuenta lo que manda el sistema, que es
+        de donde sale casi todo. Resend sí tiene API para listarlos, pero de 100 en 100 y sin
+        filtro de fecha: contar un mes son treinta llamadas, y no sabe repartir por negocio.
       </p>
     </div>
   );
