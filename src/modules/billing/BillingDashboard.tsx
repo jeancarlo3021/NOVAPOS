@@ -12,7 +12,7 @@ import { SplitBillModal } from './SplitBillModal';
 import { billingService, findOpenBillForSpot } from './billingService';
 import { printBillTicket } from './printBill';
 import type { Bill, BillItem, CobrableKind, SpotRef } from './types';
-import { billSubtotal, billService, billItemTotal, itemsSinMandar, proximaRonda, SERVICE_RATE } from './types';
+import { billSubtotal, billService, billItemTotal, itemsSinMandar, proximaRonda, serviceCfgDe } from './types';
 import { cacheGet, cacheKey } from '@/utils/offlineCache';
 import { useLlamadasMesa, numeroDeEtiqueta } from './useLlamadasMesa';
 import { usePOSPromotions } from '@/hooks/POS/usePOSPromotions';
@@ -140,6 +140,22 @@ export function BillingDashboard() {
         rate: (g?.taxPercentage ?? 13) / 100,
       };
     } catch { return { enabled: false, rate: 0 }; }
+  }, [tenantId]);
+
+  /**
+   * El servicio del salón, del mismo lugar que el IVA.
+   *
+   * Se lee acá y se BAJA a `BillPanel` como argumento en vez de dejar que cada
+   * pantalla lo lea por su lado: si el panel usara el 10 % clavado y el cobro
+   * el configurado, la cuenta de la mesa y la factura saldrían distintas.
+   */
+  const svcCfg = useMemo(() => {
+    if (!tenantId) return serviceCfgDe(null);
+    try {
+      const cached = cacheGet<any>(cacheKey(tenantId, 'settings_general'))
+                  ?? cacheGet<any>(cacheKey(tenantId, 'general_settings'));
+      return serviceCfgDe(cached?.config ?? cached);
+    } catch { return serviceCfgDe(null); }
   }, [tenantId]);
 
   useEffect(() => {
@@ -347,7 +363,7 @@ export function BillingDashboard() {
       })),
       promociones,
     );
-    const servicio = billService(Math.max(0, sub - promosCuenta.descuento), activeBill.is_delivery);
+    const servicio = billService(Math.max(0, sub - promosCuenta.descuento), activeBill.is_delivery, svcCfg);
 
     // Primero se GUARDA: el POS cierra la cuenta por su id, así que tiene que
     // existir en la base con sus líneas antes de salir de esta pantalla.
@@ -386,7 +402,7 @@ export function BillingDashboard() {
     if (servicio > 0) {
       lineas.push({
         product_id: null, is_adhoc: true, iva_rate: 0,
-        product_name: `Servicio ${Math.round(SERVICE_RATE * 100)}%`,
+        product_name: `Servicio ${Math.round(svcCfg.rate * 100)}%`,
         quantity: 1, unit_price: servicio, subtotal: servicio, notes: null,
       });
     }
@@ -605,6 +621,8 @@ export function BillingDashboard() {
           // Quién la tomó y qué tanda es: cocina reclama por las dos cosas.
           waiter: mesero,
           round: ronda,
+          // El mesero lo pidió: si no se puede imprimir, tiene que saberlo.
+          exigirImpresora: true,
         },
       );
     } catch (e) {
@@ -815,7 +833,7 @@ export function BillingDashboard() {
      */
     const totalOpen = open.reduce((s, b) => {
       const sub = billSubtotal(b);
-      return s + sub + billService(sub, b.is_delivery);
+      return s + sub + billService(sub, b.is_delivery, svcCfg);
     }, 0);
     const occupiedSpots = new Set(open.flatMap(b => b.spots.map(s => s.id))).size;
     const cobrableSpots = mapItems.filter(isCobrable).length;
@@ -894,6 +912,7 @@ export function BillingDashboard() {
             addingSpot={addingSpot}
             taxEnabled={taxCfg.enabled}
             taxRate={taxCfg.rate}
+            serviceCfg={svcCfg}
             promociones={promociones}
             onUpdate={updateBill}
             onAddItem={addItem}
@@ -1071,6 +1090,7 @@ export function BillingDashboard() {
           addingSpot={addingSpot}
           taxEnabled={taxCfg.enabled}
           taxRate={taxCfg.rate}
+          serviceCfg={svcCfg}
           promociones={promociones}
           onStartBill={selectedSpotId && !activeBill && spotsById.get(selectedSpotId) && isCobrable(spotsById.get(selectedSpotId)!) ? handleStartBill : undefined}
           onUpdate={updateBill}

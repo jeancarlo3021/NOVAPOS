@@ -6,7 +6,7 @@ import {
   Check, Clock, Loader2, Save, UserCog, ArrowLeftRight,
 } from 'lucide-react';
 import type { Bill } from './types';
-import { billSubtotal, billItemTotal, billService, SERVICE_RATE } from './types';
+import { billSubtotal, billItemTotal, billService, serviceCfgDe, type ServiceCfg } from './types';
 import { estimarPromosDeCuenta, type Promotion } from '@/services/promotions/promotionsService';
 import type { MapItem } from '@/modules/tables/types';
 
@@ -25,6 +25,14 @@ interface Props {
   promociones?: Promotion[];
   taxEnabled?: boolean;
   taxRate?: number;          // ej. 0.13
+  /**
+   * El servicio del salón, tal como lo configuró el negocio.
+   *
+   * Llega como prop y no se lee acá para que el panel y el cobro usen EL MISMO
+   * valor: si cada uno lo leyera por su lado, la cuenta que ve el cliente en la
+   * mesa y la factura que se imprime podrían no coincidir.
+   */
+  serviceCfg?: ServiceCfg;
   onStartBill?: () => void;             // crear cuenta para el spot seleccionado
   onUpdate: (patch: Partial<Bill>) => void;
   onAddItem: (name: string, price: number) => void;
@@ -81,6 +89,7 @@ function spotLabel(item: MapItem | undefined): string {
 
 export function BillPanel({
   bill, spotsById, addingSpot, taxEnabled = false, taxRate = 0, promociones = [],
+  serviceCfg,
   onStartBill, onUpdate, onAddItem, onOpenCatalog, onSplit, onSendKitchen, onUpdateItemQty, onRemoveItem,
   onRemoveSpot, onStartAddSpot, onCancelAddSpot, onCharge, onCancelBill,
   emptyMessage = 'Selecciona una mesa o silla en el mapa',
@@ -137,7 +146,7 @@ export function BillPanel({
                       {b.spots.map(sp => spotLabel(spotsById.get(sp.id))).join(' + ')}
                     </p>
                     <span className="text-sm font-black text-gray-900 tabular-nums">
-                      {fmt(sub + billService(sub, b.is_delivery))}
+                      {fmt(sub + billService(sub, b.is_delivery, serviceCfg))}
                     </span>
                   </div>
                   <p className="text-[11px] text-gray-500 flex items-center gap-1.5 flex-wrap">
@@ -185,7 +194,8 @@ export function BillPanel({
     promociones,
   );
   const neto = Math.max(0, subtotal - promos.descuento);
-  const service = billService(neto, bill.is_delivery);   // 10% en mesa, 0 en delivery
+  const svc = serviceCfg ?? serviceCfgDe(null);
+  const service = billService(neto, bill.is_delivery, svc);   // en mesa; 0 en delivery
   const tax = taxEnabled ? Math.round(neto * taxRate) : 0;
   const total = neto + service + tax;
 
@@ -445,7 +455,9 @@ export function BillPanel({
           className={`w-full flex items-center justify-between gap-2 px-3 h-9 rounded-xl text-sm font-bold border transition ${
             bill.is_delivery ? 'bg-blue-50 border-blue-200 text-blue-700' : 'bg-emerald-50 border-emerald-200 text-emerald-700'
           }`}>
-          <span className="truncate">{bill.is_delivery ? '🛵 Para llevar' : '🍽️ Mesa · servicio 10%'}</span>
+          <span className="truncate">{bill.is_delivery
+            ? '🛵 Para llevar'
+            : svc.enabled ? `🍽️ Mesa · servicio ${Math.round(svc.rate * 100)}%` : '🍽️ Mesa'}</span>
           <span className="text-[10px] font-black uppercase shrink-0">{bill.is_delivery ? 'sin 10%' : 'cambiar'}</span>
         </button>
         {(taxEnabled && tax > 0) || service > 0 || promos.descuento > 0 ? (
@@ -469,7 +481,7 @@ export function BillPanel({
         )}
         {service > 0 && (
           <div className="flex items-center justify-between text-sm text-gray-500">
-            <span>Servicio ({Math.round(SERVICE_RATE * 100)}%)</span>
+            <span>Servicio ({Math.round(svc.rate * 100)}%)</span>
             <span className="font-mono">{fmt(service)}</span>
           </div>
         )}

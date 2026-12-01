@@ -1726,6 +1726,10 @@ export const POSMain = () => {
         {
           bipper: windowMode ? (bipper.trim() || undefined) : undefined,
           serviceMode: windowMode ? (isDeliveryMode ? 'llevar' : 'aca') : undefined,
+          /* Acá el cajero TOCÓ «enviar a cocina»: si no sale el papel, se dice.
+             En el cobro automático de más arriba no, porque una tienda sin
+             impresora de cocina no quiere un error en cada venta. */
+          exigirImpresora: true,
         },
       );
       setSuccess('Pedido enviado a cocina');

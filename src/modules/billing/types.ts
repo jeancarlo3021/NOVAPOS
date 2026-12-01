@@ -83,11 +83,40 @@ export interface Bill {
   color: string;
 }
 
-// Servicio de restaurante (propina legal del 10% en Costa Rica). Aplica en MESA;
-// no aplica en delivery/para llevar.
+/**
+ * Servicio de restaurante (la propina del 10 % en Costa Rica). Aplica en MESA;
+ * no aplica en delivery/para llevar.
+ *
+ * El 10 % queda como valor por omisión, no como ley: hay restaurantes que no lo
+ * cobran y otros que cobran 8 %. Lo que manda es `Configuración → General`, y
+ * la tasa se pasa como argumento para que BillPanel y el cobro usen la MISMA
+ * —si cada uno la leyera por su lado, la cuenta de la mesa y la factura
+ * podrían salir distintas—.
+ */
 export const SERVICE_RATE = 0.10;
-export function billService(subtotal: number, isDelivery?: boolean): number {
-  return isDelivery ? 0 : Math.round(subtotal * SERVICE_RATE);
+
+/** El servicio configurado del negocio, leído de Ajustes → General. */
+export interface ServiceCfg {
+  enabled: boolean;
+  /** Fracción, no porcentaje: 0.10, no 10. */
+  rate: number;
+}
+
+/** Lee la configuración del servicio de un `settings.general` cualquiera. */
+export function serviceCfgDe(general: any): ServiceCfg {
+  const pct = Number(general?.serviceChargePct);
+  return {
+    // `!== false` y no `=== true`: un negocio que nunca abrió esta pantalla no
+    // tiene el campo, y hasta hoy cobraba el 10 %.
+    enabled: general?.serviceChargeEnabled !== false,
+    rate: Number.isFinite(pct) && pct >= 0 ? pct / 100 : SERVICE_RATE,
+  };
+}
+
+export function billService(subtotal: number, isDelivery?: boolean, cfg?: ServiceCfg): number {
+  if (isDelivery) return 0;
+  if (cfg && !cfg.enabled) return 0;
+  return Math.round(subtotal * (cfg?.rate ?? SERVICE_RATE));
 }
 
 // Paleta para distinguir cuentas activas en el mapa.

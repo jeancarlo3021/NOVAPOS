@@ -1,6 +1,6 @@
 import { posPrinterService } from '@/services/pos/posPrinterService';
 import { cacheGet, cacheKey } from '@/utils/offlineCache';
-import { billSubtotal, billItemTotal, billService, type Bill } from './types';
+import { billSubtotal, billItemTotal, billService, serviceCfgDe, type Bill } from './types';
 import { estimarPromosDeCuenta, type Promotion } from '@/services/promotions/promotionsService';
 
 interface PrintOpts {
@@ -43,7 +43,11 @@ export async function printBillTicket(tenantId: string, bill: Bill, opts: PrintO
     opts.promociones ?? [],
   );
   const neto = Math.max(0, subtotal - promos.descuento);
-  const service = billService(neto, bill.is_delivery);   // 10% en mesa, 0 en delivery
+  /* El servicio configurado. Acá se lee del mismo `general` que el IVA, que ya
+     estaba cargado: el papel tiene que decir el mismo porcentaje que la mesa. */
+  const svc = serviceCfgDe(general);
+  const service = billService(neto, bill.is_delivery, svc);
+  const svcLabel = `Servicio ${Math.round(svc.rate * 100)}%`;
   const tax = opts.taxEnabled ? Math.round(neto * opts.taxRate) : 0;
   const total = neto + service + tax;
 
@@ -66,7 +70,7 @@ export async function printBillTicket(tenantId: string, bill: Bill, opts: PrintO
   /* Con promociones en el papel, el 10 % baja a ser una línea del detalle: el
      único renglón de descuento ya está ocupado por ellas. */
   if (promos.descuento > 0 && service > 0) {
-    items.push({ name: 'Servicio 10%', quantity: 1, unitPrice: service, subtotal: service });
+    items.push({ name: svcLabel, quantity: 1, unitPrice: service, subtotal: service });
   }
 
   await posPrinterService.printAuto(
@@ -82,7 +86,7 @@ export async function printBillTicket(tenantId: string, bill: Bill, opts: PrintO
          ser una línea más, igual que viaja a la factura desde el POS: así el
          papel de la mesa y la factura final se leen iguales. */
       discount: promos.descuento > 0 ? promos.descuento : (service > 0 ? -service : 0),
-      discountLabel: promos.descuento > 0 ? 'Promociones' : 'Servicio 10%',
+      discountLabel: promos.descuento > 0 ? 'Promociones' : svcLabel,
       total,
       paymentMethod: bill.is_delivery ? 'Delivery' : 'Mesa',
       storeName: general?.businessName,

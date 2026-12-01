@@ -20,6 +20,17 @@ const DEFAULTS = {
   city: '',
   taxEnabled: true,
   taxPercentage: 13,
+  /**
+   * SERVICIO DEL SALÓN (el «10 %»).
+   *
+   * Estaba clavado en el código como una constante: un restaurante que no lo
+   * cobra —o que cobra 8 %— no tenía manera de quitarlo, y la cuenta del salón
+   * le sumaba un cargo que él no pone. Viene encendido en 10 % porque es lo que
+   * hacía hasta hoy: apagarlo por omisión le cambiaría la cuenta a todos los
+   * que ya lo usan.
+   */
+  serviceChargeEnabled: true,
+  serviceChargePct: 10,
   // Mostrar en el POS el precio CON IVA. Solo presentación: los precios se
   // siguen guardando sin impuesto y el cobro no cambia. Va activo por defecto
   // porque es lo que el cliente espera ver (y en CR el precio exhibido debe
@@ -65,6 +76,10 @@ export const GeneralSettings: React.FC = () => {
   const { user, planFeatures } = useAuth();
   const isManager = MANAGER_ROLES.includes((user?.role ?? '') as any);
   const planHasFe = !!planFeatures?.electronic_invoice;
+  /* El salón: con el módulo de restaurante o con el de cuentas por mesa, que
+     es el que de verdad arma las cuentas donde se cobra el servicio. */
+  const restauranteOn = !!(planFeatures as any)?.restaurant
+                     || !!(planFeatures as any)?.table_orders;
   const [formData, setFormData] = useState(DEFAULTS);
   const [success, setSuccess] = useState(false);
   const [showPin, setShowPin] = useState(false);
@@ -283,6 +298,58 @@ export const GeneralSettings: React.FC = () => {
             placeholder="San José"
             className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:border-blue-500 transition disabled:bg-gray-100 disabled:text-gray-500 disabled:cursor-not-allowed" />
         </div>
+
+        {/* SERVICIO DEL SALÓN. Solo donde hay salón: una ferretería no cobra
+            servicio, y la tarjeta sería una más donde perderse. */}
+        {(restauranteOn) && (
+          <div className="border border-gray-200 rounded-xl p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="pr-3">
+                <p className="text-sm font-semibold text-gray-800">Servicio del salón</p>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  {formData.serviceChargeEnabled !== false
+                    ? `Se suma ${formData.serviceChargePct ?? 10}% a las cuentas de mesa`
+                    : 'Apagado — las cuentas de mesa no llevan cargo por servicio'}
+                </p>
+                <p className="text-[11px] text-blue-600 mt-1">
+                  ℹ Va como una línea más en la factura, con IVA 0. No se cobra en los
+                  pedidos para llevar.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFormData(prev => ({
+                  ...prev, serviceChargeEnabled: prev.serviceChargeEnabled === false,
+                }))}
+                className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none ${
+                  formData.serviceChargeEnabled !== false ? 'bg-emerald-500' : 'bg-gray-300'
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-6 w-6 rounded-full bg-white shadow-md transform transition-transform duration-200 ${
+                    formData.serviceChargeEnabled !== false ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+            {formData.serviceChargeEnabled !== false && (
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">Porcentaje del servicio</label>
+                <div className="relative w-40">
+                  <input
+                    type="number"
+                    name="serviceChargePct"
+                    value={formData.serviceChargePct ?? 10}
+                    onChange={handleChange}
+                    step="0.5" min="0" max="25"
+                    className="w-full px-4 py-2 pr-8 border border-gray-300 rounded-lg focus:outline-none focus:border-blue-500 transition text-sm"
+                  />
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm font-semibold">%</span>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Impuesto de Ventas */}
         <div className="border border-gray-200 rounded-xl p-4 space-y-3">

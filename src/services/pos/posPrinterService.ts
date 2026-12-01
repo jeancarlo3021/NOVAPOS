@@ -2780,13 +2780,32 @@ export class POSPrinterService {
       waiter?: string;
       /** Tanda del pedido (2 = segunda ronda de la misma mesa). */
       round?: number;
+      /**
+       * `true` = alguien PIDIÓ mandar a cocina y hay que fallar si no se puede.
+       *
+       * La diferencia importa. En una venta de mostrador esto corre solo, y una
+       * tienda que no tiene impresora de cocina no quiere un error en cada
+       * venta: ahí el silencio es correcto. Pero cuando el mesero toca «mandar a
+       * cocina», el silencio es lo que hacía que la mesa esperara comida que
+       * nadie estaba preparando.
+       */
+      exigirImpresora?: boolean;
     },
   ): Promise<void> {
     const cfg = await this.loadReceiptConfig(tenantId);
     const comandaPrinters = (cfg.printers ?? []).filter(
       p => p.type === 'comanda' && p.is_active,
     );
-    if (comandaPrinters.length === 0) return;
+    if (comandaPrinters.length === 0) {
+      if (context?.exigirImpresora) {
+        const hayInactivas = (cfg.printers ?? []).some(p => p.type === 'comanda');
+        throw new Error(hayInactivas
+          ? 'La impresora de cocina está INACTIVA. Activala en Configuración → Factura.'
+          : 'Este negocio no tiene ninguna impresora de cocina configurada. '
+            + 'Agregala en Configuración → Factura (tipo «comanda»).');
+      }
+      return;
+    }
 
     // Ruteo: cada impresora imprime SOLO lo suyo.
     //
@@ -2870,6 +2889,33 @@ export class POSPrinterService {
     const jobs = comandaPrinters
       .map(p => ({ printer: p, its: itemsFor(p) }))
       .filter(j => j.its.length > 0);
+
+    /**
+     * PLATOS QUE NINGUNA IMPRESORA RECLAMÓ.
+     *
+     * Era el agujero más silencioso del salón: si un plato caía en una
+     * categoría que ninguna impresora tiene asignada y NINGUNA impresora es
+     * atrapa-todo, no se imprimía en ninguna parte y esta función devolvía sin
+     * error. El salón marcaba la ronda como mandada, el mesero veía «mandada a
+     * cocina» y la mesa esperaba comida que nadie estaba preparando. «A veces
+     * no manda la comanda, solo se guarda» era esto: pasaba con unos platos y
+     * no con otros, según la categoría.
+     *
+     * Se revisa ANTES de imprimir y se lanza sin imprimir nada. Imprimir la
+     * mitad y avisar del resto sería peor: la ronda quedaría sin marcar y al
+     * reintentarla la cocina recibiría dos veces lo que ya preparó.
+     */
+    const reclamados = new Set(jobs.flatMap(j => j.its));
+    const huerfanos = items.filter(it => !reclamados.has(it));
+    if (huerfanos.length > 0) {
+      const nombres = [...new Set(huerfanos.map(h => h.name))].slice(0, 5).join(', ');
+      throw new Error(
+        `Ninguna impresora de cocina tiene asignado: ${nombres}`
+        + (huerfanos.length > 5 ? ` y ${huerfanos.length - 5} más` : '')
+        + '. Asignale su categoría a una impresora en Configuración → Comandas, '
+        + 'o dejá una impresora sin nada asignado para que reciba lo que sobre.');
+    }
+
     if (jobs.length === 0) return;
 
     /**

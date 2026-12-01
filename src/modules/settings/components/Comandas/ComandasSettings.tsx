@@ -160,6 +160,8 @@ export const ComandasSettings: React.FC = () => {
           : [{ name: 'Plato de prueba', quantity: 1, category_id: primeraCategoriaAsignada() }],
         tenantId,
         'Prueba de comandas',
+        // Es una PRUEBA: si no se puede imprimir, eso es justo el resultado.
+        { exigirImpresora: true },
       );
       setMsg({ ok: true, text: 'Comanda de prueba enviada. Revisá el papel en la cocina.' });
     } catch (e) {
