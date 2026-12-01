@@ -6,6 +6,7 @@ import { useTenantId } from '@/hooks/useTenant';
 import { getAllProducts } from '@/services/Inventory/InventoryProductsService';
 import { storageService } from '@/services/storage/storageService';
 import { ModifierGroupsModal } from '@/modules/modifiers/ModifierGroupsModal';
+import { NuevoInsumoModal } from './NuevoInsumoModal';
 import type { Product } from '@/types/Types_POS';
 
 /** Unidad del catálogo (g, kg, ml, l, und…) con su factor a la unidad base. */
@@ -218,6 +219,9 @@ export const Recipes: React.FC = () => {
           units={units}
           unitByCode={unitByCode}
           unitsOn={unitsOn}
+          /* Un insumo creado dentro de la receta entra al catálogo de una vez:
+             de ahí sale `productCost`, que es con lo que se costea la línea. */
+          onInsumoCreado={(p) => setProducts(prev => [...prev, p])}
           productionOn={productionOn}
           inventoryOn={inventoryOn}
           onClose={() => setEditing(null)}
@@ -355,6 +359,7 @@ function ProduceModal({ recipe, onClose, onDone }: {
 function RecipeEditor({
   recipe, products, subrecipes, productCost, recipeById,
   units, unitByCode, unitsOn, productionOn, inventoryOn, onClose, onSaved,
+  onInsumoCreado,
 }: {
   recipe: Recipe | null;
   products: Product[];
@@ -368,7 +373,22 @@ function RecipeEditor({
   inventoryOn: boolean;
   onClose: () => void;
   onSaved: () => void;
+  /** Un insumo creado desde la receta: el padre lo suma a su catálogo. */
+  onInsumoCreado?: (p: Product) => void;
 }) {
+  /**
+   * Los productos, con los insumos creados acá adentro ya sumados.
+   *
+   * El padre los carga una vez al abrir la pantalla. Si solo se le avisara que
+   * recargue, el `<select>` de la línea quedaría un instante sin la opción que
+   * el usuario acaba de crear —y lo que ve es que no se creó—. Se agrega acá y
+   * además se le avisa al padre.
+   */
+  const [productosLocales, setProductosLocales] = useState<Product[]>(products);
+  useEffect(() => { setProductosLocales(products); }, [products]);
+  /** Índice de la línea que está esperando un insumo nuevo. */
+  const [creandoInsumo, setCreandoInsumo] = useState<number | null>(null);
+
   const [name, setName] = useState(recipe?.name ?? '');
   const [isSub, setIsSub] = useState(recipe?.is_subrecipe ?? false);
   const [productId, setProductId] = useState(recipe?.product_id ?? '');
@@ -696,10 +716,21 @@ function RecipeEditor({
                         {subrecipes.filter(s => s.id !== recipe?.id).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                       </select>
                     ) : (
-                      <select value={i.product_id ?? ''} onChange={e => setIng(idx, { product_id: e.target.value })}
+                      /* CREAR EL INSUMO DESDE ACÁ.
+                         Armar una receta es acordarse de ingredientes, y a
+                         mitad de camino siempre aparece uno que no está en el
+                         inventario. Antes había que dejar la receta a medio
+                         llenar —sin guardar, porque falta ese ingrediente—,
+                         irse a Inventario y volver a empezar. */
+                      <select value={i.product_id ?? ''}
+                        onChange={e => {
+                          if (e.target.value === '__nuevo__') { setCreandoInsumo(idx); return; }
+                          setIng(idx, { product_id: e.target.value });
+                        }}
                         className="flex-1 min-w-32 border border-gray-200 rounded-lg px-2 py-1.5 text-sm">
                         <option value="">— Producto —</option>
-                        {products.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                        {productosLocales.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                        <option value="__nuevo__">+ Crear un insumo nuevo…</option>
                       </select>
                     )}
                     <input type="number" value={i.quantity} onChange={e => setIng(idx, { quantity: Number(e.target.value) })}
@@ -740,6 +771,29 @@ function RecipeEditor({
               </div>
             )}
           </div>
+
+          {creandoInsumo !== null && (
+            <NuevoInsumoModal
+              units={units}
+              onClose={() => setCreandoInsumo(null)}
+              onCreated={(p) => {
+                /* Se agrega a la lista local Y se selecciona en la línea que lo
+                   pidió: crear un insumo y tener que buscarlo otra vez en el
+                   desplegable es la mitad del trabajo. */
+                setProductosLocales(prev => [...prev, p]);
+                setIng(creandoInsumo, {
+                  product_id: p.id,
+                  /* Y la unidad del costo, ya puesta: es el dato que acaba de
+                     dar y el que hace que el costeo pueda convertir. */
+                  unit_code: (p as any).recipe_unit_code ?? null,
+                });
+                setCreandoInsumo(null);
+                /* Al padre también, para que el costo de la línea salga bien:
+                   `productCost` lo arma él. */
+                onInsumoCreado?.(p);
+              }}
+            />
+          )}
 
           {/* Escalar porciones (preview de lista de ingredientes) */}
           {ings.length > 0 && (
