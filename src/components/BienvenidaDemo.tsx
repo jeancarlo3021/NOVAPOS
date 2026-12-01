@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import { Sparkles, X, HelpCircle, ShieldCheck, ArrowRight } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { DEMO_GROUPS } from '@/modules/demos/demoModules';
+import { ayudaParaPath } from '@/modules/help/moduleGuides';
+import { EVENTO_ABRIR_AYUDA } from '@/components/ModuleGuideButton';
 
 /**
  * LA BIENVENIDA DE UNA DEMO.
@@ -40,7 +42,19 @@ function loQueTrae(planFeatures: Record<string, unknown>): Array<{ grupo: string
 export const BienvenidaDemo: React.FC = () => {
   const { tenant, planFeatures } = useAuth();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const esDemo = tenant?.is_demo === true;
+  /**
+   * EN QUÉ PANTALLA SE ESTÁ, que es lo que decide el botón del final.
+   *
+   * La bienvenida queda a mano en todas las pantallas, y su botón decía
+   * siempre «Empezar por el punto de venta». Eso está bien reciÉn entrando,
+   * en el escritorio; pero al que abrió Promociones para ver promociones y
+   * toca lo único que hay a mano, mandarlo a la caja es sacarlo de donde
+   * quería estar —y desde afuera parece que el asistente solo sabe hablar del
+   * punto de venta—. Estando en un módulo, el botón explica ESE módulo.
+   */
+  const modulo = ayudaParaPath(pathname);
 
   const [abierta, setAbierta] = useState(() => {
     if (typeof window === 'undefined') return false;
@@ -119,18 +133,27 @@ export const BienvenidaDemo: React.FC = () => {
           <div className="border-2 border-violet-200 bg-violet-50/60 rounded-xl p-3 flex items-start gap-2">
             <HelpCircle size={16} className="shrink-0 mt-0.5 text-violet-700" />
             <p className="text-[13px] leading-snug text-violet-900 font-semibold">
-              En cada pantalla hay un botón de ayuda azul abajo a la derecha. Explica esa pantalla
-              paso a paso, dice <b>cómo está esta demo</b> —cuántos productos, cuántas ventas, qué
-              falta— y te deja preguntar lo que quieras.
+              En cada módulo hay un botón de ayuda azul abajo a la derecha. Explica{' '}
+              {modulo ? <b>esa pantalla</b> : 'esa pantalla'} paso a paso, dice{' '}
+              <b>cómo está esta demo</b> —cuántos productos, cuántas ventas, qué falta— y te deja
+              preguntar lo que quieras. Siempre habla del módulo donde estás, no del punto de venta.
             </p>
           </div>
         </div>
 
         <div className="px-4 py-3 border-t border-gray-100 flex items-center gap-2">
-          <button onClick={() => { cerrar(); navigate('/pos'); }}
-            className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-black text-sm">
-            Empezar por el punto de venta <ArrowRight size={15} />
-          </button>
+          {modulo ? (
+            <button
+              onClick={() => { cerrar(); window.dispatchEvent(new Event(EVENTO_ABRIR_AYUDA)); }}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-black text-sm">
+              <HelpCircle size={15} /> Explicame {modulo.title}
+            </button>
+          ) : (
+            <button onClick={() => { cerrar(); navigate('/pos'); }}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-black text-sm">
+              Empezar por el punto de venta <ArrowRight size={15} />
+            </button>
+          )}
           <button onClick={cerrar}
             className="shrink-0 px-3 py-2.5 text-sm font-bold text-gray-500 hover:text-gray-700">
             Ver yo

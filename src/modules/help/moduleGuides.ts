@@ -336,9 +336,57 @@ const BY_KEY = new Map(MODULE_GUIDES.map(g => [g.key, g]));
 
 /** Guía que corresponde a una ruta. */
 export function guideForPath(pathname: string): ModuleGuide | null {
+  const key = claveDePath(pathname);
+  return key ? (BY_KEY.get(key) ?? null) : null;
+}
+
+/**
+ * PANTALLAS QUE EL ASISTENTE SABE CONTAR, aunque no tengan guía escrita.
+ *
+ * El botón de ayuda solo existía donde había una guía de pasos escrita a mano,
+ * que son diecisiete pantallas. En Promociones, Gastos, Proformas, Planilla,
+ * Apartados o Facturas electrónicas no aparecía NADA —y como la bienvenida de
+ * la demo sí está en todas, lo único a mano era su botón, que llevaba al punto
+ * de venta—. Así que quien abría Promociones para ver promociones terminaba en
+ * la caja, y parecía que el asistente no sabía hablar de otra cosa.
+ *
+ * El servidor ya sabe describir estos módulos con los datos del negocio
+ * (`moduloEstado.ts`): lo único que faltaba era un título y una entrada para
+ * poder abrir el panel. Los pasos quedan vacíos y el panel lo dice en vez de
+ * fingir una guía que nadie escribió.
+ */
+const SIN_GUIA_ESCRITA: Record<string, { title: string; intro: string }> = {
+  proformas: {
+    title: 'Proformas',
+    intro: 'Cotizar sin comprometer existencias, y pasarlo a venta cuando el cliente dice que sí.',
+  },
+  expenses: {
+    title: 'Gastos',
+    intro: 'Lo que sale, para que la ganancia del reporte sea la de verdad y no solo lo vendido.',
+  },
+  promotions: {
+    title: 'Promociones',
+    intro: 'Descuentos que se aplican solos en la caja, sin que el cajero tenga que acordarse.',
+  },
+  hr: {
+    title: 'Planilla',
+    intro: 'Empleados, salarios y el desglose de ley: CCSS, renta y deducciones.',
+  },
+  reservations: {
+    title: 'Apartados',
+    intro: 'Separar mercadería con un abono, y cobrar el resto cuando el cliente vuelve.',
+  },
+  electronic_invoice: {
+    title: 'Facturación electrónica',
+    intro: 'Los comprobantes que van a Hacienda, y en qué estado quedó cada uno.',
+  },
+};
+
+/** A qué módulo pertenece una ruta. */
+function claveDePath(pathname: string): string | null {
   const p = pathname.toLowerCase();
   const match = (route: string, key: string) => (p === route || p.startsWith(route + '/')) ? key : null;
-  const key =
+  return (
     match('/pos', 'pos') ?? match('/ventanita', 'pos') ??
     match('/inventory', 'inventory') ??
     match('/purchases', 'purchases') ?? match('/fe-recepcion', 'purchases') ??
@@ -353,10 +401,36 @@ export function guideForPath(pathname: string): ModuleGuide | null {
     match('/garantias', 'warranties') ??
     match('/recipes', 'recipes') ?? match('/recetas', 'recipes') ??
     match('/labels', 'labels') ?? match('/etiquetas', 'labels') ??
-    match('/reports', 'reports') ??
+    match('/reports', 'reports') ?? match('/branch-reports', 'reports') ??
     match('/settings', 'settings') ??
-    null;
-  return key ? (BY_KEY.get(key) ?? null) : null;
+    /* Las que no tienen guía escrita pero el asistente sí sabe contar. */
+    match('/proformas', 'proformas') ??
+    match('/expenses', 'expenses') ??
+    match('/promotions', 'promotions') ??
+    match('/hr', 'hr') ??
+    match('/apartados', 'reservations') ??
+    match('/fe-facturas', 'electronic_invoice') ?? match('/fe-pos', 'electronic_invoice') ??
+    null
+  );
+}
+
+/**
+ * LA AYUDA DE LA PANTALLA DONDE ESTOY.
+ *
+ * Devuelve la guía escrita si existe, y si no, el módulo igual —con título y
+ * entrada— para que el asistente pueda contar cómo está ese módulo en este
+ * negocio. `null` significa que esta pantalla no es un módulo (el escritorio,
+ * por ejemplo): ahí no hay nada de qué hablar, y la bienvenida de la demo es
+ * la que ofrece empezar por el punto de venta.
+ */
+export function ayudaParaPath(pathname: string):
+  { key: string; title: string; intro: string; guide: ModuleGuide | null } | null {
+  const key = claveDePath(pathname);
+  if (!key) return null;
+  const guide = BY_KEY.get(key) ?? null;
+  if (guide) return { key, title: guide.title, intro: guide.intro, guide };
+  const suelto = SIN_GUIA_ESCRITA[key];
+  return suelto ? { key, title: suelto.title, intro: suelto.intro, guide: null } : null;
 }
 
 export const guideByKey = (key: string) => BY_KEY.get(key) ?? null;
