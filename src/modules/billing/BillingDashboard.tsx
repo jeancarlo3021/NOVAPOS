@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Receipt, Grid as GridIcon, ArrowLeft, Printer, Ban, Lock, Unlock } from 'lucide-react';
+import { Receipt, Grid as GridIcon, ArrowLeft, Printer, Ban, Lock, Unlock, CalendarClock } from 'lucide-react';
 import { useTenantId } from '@/hooks/useTenant';
 import { useAuth } from '@/context/AuthContext';
 import { MapItemShape } from '@/modules/tables/MapShapes';
@@ -25,6 +25,7 @@ import { ReprintInvoiceModal } from '@/modules/pos/ReprintInvoiceModal';
 import { CashOpenModal } from '@/modules/pos/cashManagement/CashOpenModal';
 import { CashCloseModal } from '@/modules/pos/cashManagement/CashCloseModal';
 import { VoidInvoiceModal } from '@/modules/pos/VoidInvoiceModal';
+import { ReservacionesModal } from './ReservacionesModal';
 import { estimarPromosDeCuenta } from '@/services/promotions/promotionsService';
 import { BarraLlamadas } from './BarraLlamadas';
 
@@ -211,6 +212,23 @@ export function BillingDashboard() {
   const [abrirCaja, setAbrirCaja] = useState(false);
   const [cerrarCaja, setCerrarCaja] = useState(false);
   const [anulando, setAnulando] = useState(false);
+  /** Reservaciones de mesa. */
+  const [reservas, setReservas] = useState(false);
+  /**
+   * Cuántas reservas pendientes hay, para el botón.
+   *
+   * Es el número que hace que alguien abra la pantalla: sin él, las
+   * reservaciones son una pantalla más que nadie mira hasta que el cliente
+   * llega y reclama.
+   */
+  const [reservasPend, setReservasPend] = useState(0);
+  const contarReservas = useCallback(() => {
+    void import('@/lib/api')
+      .then(({ apiFetch }) => apiFetch<Array<{ status: string }>>('/table-reservations'))
+      .then(rs => setReservasPend((rs ?? []).filter(r => r.status === 'pendiente').length))
+      .catch(() => { /* sin reservas cargadas el botón va sin número */ });
+  }, []);
+  useEffect(() => { contarReservas(); }, [contarReservas]);
   /**
    * La caja. En un negocio sin control de caja el hook la abre solo, así que el
    * mesero no tiene que saber que existe; donde sí lo hay, el cobro avisa que
@@ -1204,6 +1222,18 @@ export function BillingDashboard() {
           title="Volver a imprimir una factura ya cobrada">
           <Printer size={15} /> Reimprimir
         </button>
+        {/* RESERVACIONES, con el número de pendientes: es lo que hace que
+            alguien la abra antes de que el cliente llegue y reclame. */}
+        <button onClick={() => setReservas(true)}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-indigo-200 hover:bg-indigo-50 text-indigo-700 text-sm font-bold transition"
+          title="Reservaciones de mesa">
+          <CalendarClock size={15} /> Reservas
+          {reservasPend > 0 && (
+            <span className="ml-0.5 px-1.5 rounded-full bg-indigo-600 text-white text-[10px] font-black tabular-nums">
+              {reservasPend}
+            </span>
+          )}
+        </button>
         {/* ANULAR. Va acá porque la factura mal hecha se descubre en la mesa,
             y el mesero o el encargado no tienen por qué poder abrir Vender. */}
         <button onClick={() => setAnulando(true)}
@@ -1458,6 +1488,21 @@ export function BillingDashboard() {
             }
           }}
           onClose={() => setEligiendoCliente(false)}
+        />
+      )}
+
+      {reservas && (
+        <ReservacionesModal
+          /* Las mesas del mapa: una reserva con mesa asignada necesita que la
+             mesa exista, y el mapa es donde viven. */
+          mesas={mapItems.filter(isCobrable).map(it => ({
+            /* La etiqueta que el negocio le puso en el mapa. Sin ella, «Mesa»
+               a secas: una reserva con un nombre de mesa inventado por el
+               sistema no la encuentra nadie en el salón. */
+            id: it.id, label: (it as any).label || 'Mesa',
+          }))}
+          onClose={() => setReservas(false)}
+          onChanged={contarReservas}
         />
       )}
 
