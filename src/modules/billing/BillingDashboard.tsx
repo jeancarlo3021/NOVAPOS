@@ -170,6 +170,8 @@ export function BillingDashboard() {
   const [cobro, setCobro] = useState<null | {
     lineas: LineaCobro[];
     subtotal: number;
+    /** El subtotal YA descontado, solo para que la pantalla del cobro cuadre. */
+    subtotalMostrado: number;
     descuento: number;
     taxAmount: number;
     total: number;
@@ -577,6 +579,17 @@ export function BillingDashboard() {
       /* Subtotal del comprobante = suma de las líneas, servicio incluido. Los
          descuentos viajan aparte, como descuento de la factura. */
       subtotal: t.subtotal + t.servicio,
+      /**
+       * Lo que el MODAL muestra como subtotal: ya descontado.
+       *
+       * Son dos números distintos a propósito. La factura necesita el bruto
+       * con el descuento aparte —así declara el precio real y la rebaja—, pero
+       * la pantalla del cobro no tiene renglón de descuento: mostrarle el
+       * bruto dejaba un papel donde subtotal + IVA no da el total, y el
+       * cliente lo nota. Desde que el desglose del carrito está plegado, esta
+       * pantalla es la que tiene que cuadrar.
+       */
+      subtotalMostrado: t.neto + t.servicio,
       descuento: t.descuento,
       taxAmount: t.impuesto,
       total: t.total,
@@ -1280,7 +1293,7 @@ export function BillingDashboard() {
             quantity: l.quantity,
             subtotal: l.subtotal,
           })) as any}
-          subtotal={cobro.subtotal}
+          subtotal={cobro.subtotalMostrado}
           taxAmount={cobro.taxAmount}
           total={cobro.total}
           taxEnabled={taxCfg.enabled}

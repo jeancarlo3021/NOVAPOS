@@ -1,8 +1,9 @@
+import { useState } from 'react';
 import { fmtCRTime } from '@/utils/crDate';
 import {
   Receipt, User, Plus, Trash2, X, CreditCard,
   Minus, AlertCircle, UtensilsCrossed, SplitSquareHorizontal, ChefHat,
-  Check, Clock, Loader2, Save, UserCog, ArrowLeftRight, Percent, UserRound, MoreHorizontal,
+  Check, Clock, Loader2, Save, UserCog, ArrowLeftRight, Percent, UserRound, MoreHorizontal, ChevronDown,
 } from 'lucide-react';
 import type { Bill } from './types';
 import { billSubtotal, billItemTotal, billService, serviceCfgDe, totalesDeCuenta, refDeCuenta, type ServiceCfg } from './types';
@@ -241,6 +242,14 @@ export function BillPanel({
   const tax = t.impuesto;
   const total = t.total;
 
+  /**
+   * ¿Hay algo que desglosar? Si el total es la suma pelada de los platos, no
+   * hay nada que abrir y el chevron sería un botón que no hace nada.
+   */
+  const hayDesglose = (taxEnabled && tax > 0) || service > 0
+    || promos.descuento > 0 || descManual > 0;
+  const [verDesglose, setVerDesglose] = useState(false);
+
   return (
     <aside className={`${caja} bg-white border-gray-200 flex flex-col overflow-y-auto`}>
 
@@ -289,16 +298,16 @@ export function BillPanel({
           `flex-1` en una pantalla baja este bloque se achicaba a casi nada y
           el pedido —que es lo único que el mesero necesita ver— desaparecía
           entre el encabezado y los totales. */}
-      <div className="px-5 py-3 grow">
+      <div className="px-5 py-2 grow">
         {bill.items.length === 0 ? (
           <div className="text-center py-8">
             <Receipt size={26} className="text-gray-300 mx-auto mb-2" />
             <p className="text-xs text-gray-400">Sin productos aún</p>
           </div>
         ) : (
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             {bill.items.map(it => (
-              <div key={it.id} className="bg-gray-50 rounded-lg px-2.5 py-2">
+              <div key={it.id} className="bg-gray-50 rounded-lg px-2.5 py-1.5">
                 <div className="flex items-center gap-2">
                   <div className="flex-1 min-w-0">
                     {/* El nombre va completo en dos renglones: «Lomito en salsa
@@ -431,13 +440,13 @@ export function BillPanel({
       </div>
 
       {/* Total + Cobrar — pegado al fondo del panel. */}
-      <div className="sticky bottom-0 bg-white px-5 py-3 border-t border-gray-100 shrink-0 space-y-2 shadow-[0_-6px_12px_-8px_rgba(0,0,0,0.15)]">
+      <div className="sticky bottom-0 bg-white px-5 py-2.5 border-t border-gray-100 shrink-0 space-y-1.5 shadow-[0_-6px_12px_-8px_rgba(0,0,0,0.15)]">
         {/* Delivery / Mesa: en delivery NO se cobra el 10% de servicio */}
         {/* En una sola línea: a 320 px de ancho el texto largo se partía en
             dos y el interruptor ocupaba el doble. */}
         <button onClick={() => onUpdate({ is_delivery: !bill.is_delivery })}
           title={bill.is_delivery ? 'Tocá para volver a cobrar el 10%' : 'Tocá si es para llevar: se quita el 10%'}
-          className={`w-full flex items-center justify-between gap-2 px-3 h-9 rounded-xl text-sm font-bold border transition ${
+          className={`w-full flex items-center justify-between gap-2 px-3 h-8 rounded-xl text-sm font-bold border transition ${
             bill.is_delivery ? 'bg-blue-50 border-blue-200 text-blue-700' : 'bg-emerald-50 border-emerald-200 text-emerald-700'
           }`}>
           <span className="truncate">{bill.is_delivery
@@ -445,49 +454,74 @@ export function BillPanel({
             : svc.enabled ? `🍽️ Mesa · servicio ${Math.round(svc.rate * 100)}%` : '🍽️ Mesa'}</span>
           <span className="text-[10px] font-black uppercase shrink-0">{bill.is_delivery ? 'sin 10%' : 'cambiar'}</span>
         </button>
-        {(taxEnabled && tax > 0) || service > 0 || promos.descuento > 0 ? (
-          <div className="flex items-center justify-between text-sm text-gray-500">
-            <span>Subtotal</span>
-            <span className="font-mono">{fmt(subtotal)}</span>
+        {/**
+          * EL DESGLOSE, PLEGADO.
+          *
+          * Subtotal, promociones, descuento, servicio e IVA eran cinco
+          * renglones fijos: en una tablet se comían el alto que necesitan los
+          * PLATOS, que es lo único que el mesero mira todo el turno. Y el
+          * cobro ya los muestra, así que estaban dos veces.
+          *
+          * No se borran: cuando el cliente pregunta «¿y estos ₡2.000?», la
+          * respuesta tiene que estar a un toque y no de memoria. Por eso el
+          * total abre y cierra el detalle en vez de esconderlo del todo.
+          */}
+        {hayDesglose && verDesglose && (
+          <div className="space-y-1 pb-1 border-b border-gray-100">
+            <div className="flex items-center justify-between text-sm text-gray-500">
+              <span>Subtotal</span>
+              <span className="font-mono">{fmt(subtotal)}</span>
+            </div>
+            {/* Las promociones, una por una: «−₡2.000» sin decir por qué
+                obliga a discutirlo con el cliente sin tener el dato a mano. */}
+            {promos.detalle.map((d, i) => (
+              <div key={i} className="flex items-center justify-between text-sm text-violet-600">
+                <span className="truncate pr-2">{d.label}</span>
+                <span className="font-mono shrink-0">−{fmt(d.monto)}</span>
+              </div>
+            ))}
+            {descManual > 0 && (
+              <div className="flex items-center justify-between text-sm font-bold text-amber-700">
+                <span className="truncate pr-2">Descuento ({descuentoPct}%)</span>
+                <span className="font-mono shrink-0">−{fmt(descManual)}</span>
+              </div>
+            )}
+            {service > 0 && (
+              <div className="flex items-center justify-between text-sm text-gray-500">
+                <span>Servicio ({Math.round(svc.rate * 100)}%)</span>
+                <span className="font-mono">{fmt(service)}</span>
+              </div>
+            )}
+            {taxEnabled && tax > 0 && (
+              <div className="flex items-center justify-between text-sm text-gray-500">
+                <span>IVA ({Math.round(taxRate * 100)}%)</span>
+                <span className="font-mono">{fmt(tax)}</span>
+              </div>
+            )}
           </div>
-        ) : null}
-        {/* Las promociones, una por una: «−₡2.000» sin decir por qué obliga a
-            discutirlo con el cliente sin tener el dato a mano. */}
-        {promos.detalle.map((d, i) => (
-          <div key={i} className="flex items-center justify-between text-sm text-violet-600">
-            <span className="truncate pr-2">{d.label}</span>
-            <span className="font-mono shrink-0">−{fmt(d.monto)}</span>
-          </div>
-        ))}
+        )}
+
+        {/* El regalo que falta NO es parte del desglose: es algo que hay que
+            hacer antes de cobrar, así que se ve siempre. */}
         {promos.faltanRegalos.length > 0 && (
           <p className="text-[11px] font-bold text-violet-700 bg-violet-50 border border-violet-200 rounded-lg px-2 py-1.5">
             🎁 Falta agregar el regalo: {promos.faltanRegalos.join(' · ')}
           </p>
         )}
-        {/* El descuento manual, con su porcentaje: «−₡2.000» sin decir de qué
-            obliga a explicárselo al cliente de memoria. */}
-        {descManual > 0 && (
-          <div className="flex items-center justify-between text-sm font-bold text-amber-700">
-            <span className="truncate pr-2">Descuento ({descuentoPct}%)</span>
-            <span className="font-mono shrink-0">−{fmt(descManual)}</span>
-          </div>
-        )}
-        {service > 0 && (
-          <div className="flex items-center justify-between text-sm text-gray-500">
-            <span>Servicio ({Math.round(svc.rate * 100)}%)</span>
-            <span className="font-mono">{fmt(service)}</span>
-          </div>
-        )}
-        {taxEnabled && tax > 0 && (
-          <div className="flex items-center justify-between text-sm text-gray-500">
-            <span>IVA ({Math.round(taxRate * 100)}%)</span>
-            <span className="font-mono">{fmt(tax)}</span>
-          </div>
-        )}
-        <div className="flex items-center justify-between pt-1">
-          <span className="text-sm font-bold text-gray-500 uppercase tracking-wider">Total</span>
+
+        {/* EL TOTAL, que además abre el detalle. */}
+        <button type="button"
+          onClick={() => hayDesglose && setVerDesglose(v => !v)}
+          className={`w-full flex items-center justify-between ${hayDesglose ? '' : 'cursor-default'}`}>
+          <span className="text-sm font-bold text-gray-500 uppercase tracking-wider flex items-center gap-1">
+            Total
+            {hayDesglose && (
+              <ChevronDown size={14}
+                className={`text-gray-400 transition-transform ${verDesglose ? 'rotate-180' : ''}`} />
+            )}
+          </span>
           <span className="text-2xl font-black text-gray-900 font-mono">{fmt(total)}</span>
-        </div>
+        </button>
 
         {/* DESCUENTO y CLIENTE. Los dos son del final de la cuenta: el
             descuento se negocia al cobrar, y el cliente lo pide quien necesita
@@ -496,7 +530,7 @@ export function BillPanel({
           <div className="flex gap-2">
             {onDescuento && (
               <button onClick={onDescuento} disabled={bill.items.length === 0 || ocupado}
-                className={`flex-1 flex items-center justify-center gap-1.5 px-2 py-2 rounded-xl border-2 text-xs font-black disabled:opacity-40 ${
+                className={`flex-1 flex items-center justify-center gap-1.5 px-2 h-9 rounded-xl border-2 text-xs font-black disabled:opacity-40 ${
                   descuentoPct > 0
                     ? 'border-amber-300 bg-amber-50 text-amber-800'
                     : 'border-gray-200 text-gray-600 hover:bg-gray-50'
@@ -507,7 +541,7 @@ export function BillPanel({
             )}
             {onCliente && (
               <button onClick={onCliente} disabled={ocupado}
-                className={`flex-1 min-w-0 flex items-center justify-center gap-1.5 px-2 py-2 rounded-xl border-2 text-xs font-black disabled:opacity-40 ${
+                className={`flex-1 min-w-0 flex items-center justify-center gap-1.5 px-2 h-9 rounded-xl border-2 text-xs font-black disabled:opacity-40 ${
                   clienteFe
                     ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
                     : 'border-gray-200 text-gray-600 hover:bg-gray-50'
@@ -530,7 +564,7 @@ export function BillPanel({
                 ['factura_electronica', 'Factura'],
               ] as const).map(([id, label]) => (
                 <button key={id} onClick={() => onTipoDoc(id)}
-                  className={`flex-1 px-1 py-1.5 text-[11px] font-black transition ${
+                  className={`flex-1 px-1 py-1 text-[11px] font-black transition ${
                     tipoDoc === id ? 'bg-gray-900 text-white' : 'bg-white text-gray-500 hover:bg-gray-50'
                   }`}>
                   {label}
@@ -579,29 +613,31 @@ export function BillPanel({
             {aviso}
           </p>
         )}
-        {/* Dividir */}
-        {onSplit && (
-          <button onClick={onSplit}
+        {/* COBRAR, y DIVIDIR a su lado.
+            Dividir tenía una fila entera para una acción que se usa en una de
+            cada veinte cuentas, justo arriba del botón más importante. Al lado
+            ocupa la mitad del alto y se lee igual: las dos son «terminar la
+            cuenta», y quien divide ya viene a cobrar. */}
+        <div className="flex gap-2">
+          {onSplit && (
+            <button onClick={onSplit}
+              disabled={bill.items.length === 0 || ocupado}
+              title="Dividir la cuenta en varias partes"
+              className="shrink-0 flex items-center justify-center gap-1.5 px-3 py-3 rounded-xl border-2 border-violet-200 bg-violet-50 text-violet-700 hover:bg-violet-100 disabled:opacity-40 text-xs font-black transition">
+              {guardando === 'dividiendo'
+                ? <Loader2 size={15} className="animate-spin" />
+                : <><SplitSquareHorizontal size={15} /> Dividir</>}
+            </button>
+          )}
+          <button onClick={onCharge}
             disabled={bill.items.length === 0 || ocupado}
-            className="w-full flex items-center justify-center gap-1.5 px-2 h-9 rounded-xl border-2 border-violet-200 bg-violet-50 text-violet-700 hover:bg-violet-100 disabled:opacity-40 text-xs font-black transition">
-            {guardando === 'dividiendo'
-              ? <><Loader2 size={14} className="animate-spin" /> Guardando…</>
-              : <><SplitSquareHorizontal size={14} /> Dividir cuenta</>}
+            title="Cobrar esta cuenta"
+            className="flex-1 min-w-0 flex items-center justify-center gap-2 px-3 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 disabled:bg-gray-200 disabled:text-gray-400 text-white text-base font-black transition">
+            {guardando === 'cobrando'
+              ? <><Loader2 size={16} className="animate-spin" /> Guardando…</>
+              : <><CreditCard size={16} /> Cobrar {fmt(total)}</>}
           </button>
-        )}
-        {/* Cobrar grande */}
-        <button onClick={onCharge}
-          disabled={bill.items.length === 0 || ocupado}
-          title="Guarda la cuenta y la pasa al POS para facturarla"
-          className="w-full flex items-center justify-center gap-2 px-3 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 disabled:bg-gray-200 disabled:text-gray-400 text-white text-base font-black transition">
-          {guardando === 'cobrando'
-            ? <><Loader2 size={16} className="animate-spin" /> Guardando…</>
-            : <><CreditCard size={16} /> Cobrar {fmt(total)}</>}
-        </button>
-        <p className="hidden [@media(min-height:900px)]:block text-[10px] text-center text-gray-400 leading-tight">
-          «Cobrar» pasa la cuenta al punto de venta, donde se elige el medio de pago
-          y sale la factura.
-        </p>
+        </div>
       </div>
     </aside>
   );
