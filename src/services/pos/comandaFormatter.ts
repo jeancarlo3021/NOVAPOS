@@ -43,7 +43,18 @@ export interface ComandaData {
    * acá se monta en plato. Va grande porque es lo que más se equivoca cuando
    * hay prisa.
    */
-  serviceMode?: 'aca' | 'llevar' | 'mesa';
+  /**
+   * CÓMO SE ENTREGA. En cocina es trabajo distinto, no un dato de archivo:
+   *
+   *  · `mesa` / `aca` — se monta en plato y sale a la mesa.
+   *  · `llevar`       — se empaca para que el cliente se lo lleve.
+   *  · `delivery`     — se empaca para que AGUANTE el viaje: tapa sellada,
+   *                     la salsa aparte, lo frío separado de lo caliente. Es
+   *                     otra cosa que «para llevar» y por eso va aparte.
+   */
+  serviceMode?: 'aca' | 'llevar' | 'mesa' | 'delivery';
+  /** Plataforma del delivery (Uber, Didi, propio). Va en el papel si se sabe. */
+  deliveryPlatform?: string;
   /** Mesero que tomó el pedido: cocina reclama por nombre, no por número. */
   waiter?: string;
   /** Tanda del pedido. La ronda 2 no es un pedido nuevo: es la misma mesa. */
@@ -181,11 +192,31 @@ export function formatComanda(data: ComandaData, charWidth = 42): Uint8Array {
 
   // Modo de entrega, en grande: para llevar se empaca y para acá se monta en
   // plato. Es lo que más se equivoca cuando hay prisa.
-  if (data.serviceMode === 'llevar' || data.serviceMode === 'aca') {
+  /**
+   * CÓMO SE ENTREGA, SIEMPRE Y EN GRANDE.
+   *
+   * Antes solo salía en «para llevar» y en la ventanita: una comanda de mesa
+   * no decía nada, y la cocina lo deducía de que viniera una mesa escrita
+   * arriba. Deducir funciona hasta que llega una comanda sin mesa.
+   *
+   * Y el delivery iba junto con «para llevar», que es otro trabajo: lo que
+   * sale en moto se empaca para que aguante el viaje —tapa sellada, la salsa
+   * aparte, lo frío separado de lo caliente— y lo que se lleva el cliente del
+   * mostrador, no.
+   */
+  if (data.serviceMode) {
+    const etiqueta = data.serviceMode === 'delivery' ? '** DELIVERY **'
+      : data.serviceMode === 'llevar' ? '** PARA LLEVAR **'
+      : 'COMER ACA';
     bold(true);
     doubleSize(true);
-    text(data.serviceMode === 'llevar' ? '** PARA LLEVAR **' : 'COMER ACA'); nl();
+    text(etiqueta); nl();
     doubleSize(false);
+    /* La plataforma, debajo y chica: no cambia cómo se cocina, pero sí a quién
+       se le entrega la bolsa cuando llegan dos motos al mismo tiempo. */
+    if (data.serviceMode === 'delivery' && data.deliveryPlatform) {
+      text(data.deliveryPlatform.toUpperCase()); nl();
+    }
     bold(false);
   }
 

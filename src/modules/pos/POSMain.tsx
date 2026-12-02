@@ -1668,9 +1668,8 @@ export const POSMain = () => {
           // Salón: la mesa. El consecutivo de la factura no le sirve a nadie ahí.
           bipper: windowMode ? (bipper.trim() || undefined) : undefined,
           tableInfo: tableOrderToClose.current?.label,
-          serviceMode: windowMode
-            ? (isDeliveryMode ? 'llevar' : 'aca')
-            : (tableOrderToClose.current ? 'mesa' : undefined),
+          serviceMode: modoDeEntrega(),
+          deliveryPlatform: plataformaDelivery || undefined,
           ref: invoiceNumber,
           source: windowMode ? 'ventanita' : 'pos',
         },
@@ -1727,7 +1726,8 @@ export const POSMain = () => {
         undefined,
         {
           bipper: windowMode ? (bipper.trim() || undefined) : undefined,
-          serviceMode: windowMode ? (isDeliveryMode ? 'llevar' : 'aca') : undefined,
+          serviceMode: modoDeEntrega(),
+          deliveryPlatform: plataformaDelivery || undefined,
           /* Acá el cajero TOCÓ «enviar a cocina»: si no sale el papel, se dice.
              En el cobro automático de más arriba no, porque una tienda sin
              impresora de cocina no quiere un error en cada venta. */
@@ -1822,6 +1822,24 @@ export const POSMain = () => {
     // `cartItemsNetos` se recalcula en cada render: sin él en las dependencias
     // la proforma se guardaría con el carrito de un render anterior.
   }, [tenantId, cartItems, cartItemsNetos, selectedCustomer]);
+
+  /**
+   * CÓMO SE ENTREGA, para la comanda.
+   *
+   * En un solo lugar porque lo piden dos caminos —el cobro y «enviar a
+   * cocina»— y dos copias de esta decisión se separan en el primer cambio.
+   *
+   * `delivery` y `llevar` son cosas distintas en la cocina: lo que sale en
+   * moto se empaca para que aguante el viaje, lo que se lleva el cliente del
+   * mostrador no. Se distinguen por la PLATAFORMA o el repartidor: sin
+   * ninguno de los dos, «para llevar» es lo que de verdad es.
+   */
+  const modoDeEntrega = (): 'aca' | 'llevar' | 'mesa' | 'delivery' | undefined => {
+    if (tableOrderToClose.current) return 'mesa';
+    if (isDeliveryMode) return (plataformaDelivery || reparto?.repartidor) ? 'delivery' : 'llevar';
+    if (windowMode) return 'aca';
+    return undefined;
+  };
 
   const handlePaymentConfirm = async (data: PaymentData) => {
     if (!tenantId || !currentSession) {

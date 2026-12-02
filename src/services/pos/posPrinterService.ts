@@ -2797,7 +2797,9 @@ export class POSPrinterService {
     items: ComandaItem[],
     context?: {
       tableInfo?: string; orderNumber?: number | string; bipper?: string;
-      serviceMode?: 'aca' | 'llevar' | 'mesa'; waiter?: string; round?: number;
+      serviceMode?: 'aca' | 'llevar' | 'mesa' | 'delivery';
+      /** Plataforma del delivery, para que el papel diga de quién es la bolsa. */
+      deliveryPlatform?: string; waiter?: string; round?: number;
       ref?: string; station?: string; source?: string;
     },
   ): Promise<boolean> {
@@ -2844,7 +2846,9 @@ export class POSPrinterService {
       tableInfo?: string;
       orderNumber?: number | string;
       bipper?: string;
-      serviceMode?: 'aca' | 'llevar' | 'mesa';
+      serviceMode?: 'aca' | 'llevar' | 'mesa' | 'delivery';
+      /** Plataforma del delivery, para que el papel diga de quién es la bolsa. */
+      deliveryPlatform?: string;
       /** Mesero que tomó el pedido. */
       waiter?: string;
       /** Tanda del pedido (2 = segunda ronda de la misma mesa). */

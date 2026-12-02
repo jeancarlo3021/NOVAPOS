@@ -34,7 +34,7 @@ interface Comanda {
   bipper?: string | null;
   waiter?: string | null;
   round?: number | null;
-  service_mode?: 'aca' | 'llevar' | 'mesa' | null;
+  service_mode?: 'aca' | 'llevar' | 'mesa' | 'delivery' | null;
   items: Plato[];
   status: 'pendiente' | 'preparando' | 'listo' | 'entregado';
   source?: string | null;
@@ -263,8 +263,15 @@ export const KitchenDisplay: React.FC = () => {
                     </span>
                   </div>
 
-                  {/* PARA LLEVAR va en grande: cambia el trabajo (se empaca en
-                      vez de montarse en plato) y es lo que más se equivoca. */}
+                  {/* CÓMO SE ENTREGA, en grande: cambia el trabajo —se empaca
+                      en vez de montarse en plato— y es lo que más se equivoca.
+                      El delivery va aparte y más fuerte: ese se empaca para
+                      que aguante el viaje, no solo para llevarlo. */}
+                  {c.service_mode === 'delivery' && (
+                    <p className="px-3 py-1 bg-red-500 text-white text-center text-sm font-black">
+                      ** DELIVERY — EMPACAR PARA VIAJE **
+                    </p>
+                  )}
                   {c.service_mode === 'llevar' && (
                     <p className="px-3 py-1 bg-amber-500 text-black text-center text-sm font-black">
                       ** PARA LLEVAR **

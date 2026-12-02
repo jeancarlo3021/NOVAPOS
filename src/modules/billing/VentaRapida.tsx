@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import {
-  Zap, Bike, X, Trash2, Plus, Minus, CreditCard, ChefHat, Store,
+  Zap, Bike, X, Trash2, Plus, Minus, CreditCard, ChefHat, Store, ShoppingBag,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { OrderCatalogModal } from './OrderCatalogModal';
@@ -51,9 +51,15 @@ export const VentaRapida: React.FC<Props> = ({
 }) => {
   const { planFeatures } = useAuth();
   const [lineas, setLineas] = useState<Linea[]>([]);
-  /** `true` = se lo lleva. Solo cambia lo que ve la COCINA: el 10 % no va en
-   *  ningún caso, porque esto nunca es consumo en el salón. */
-  const [paraLlevar, setParaLlevar] = useState(true);
+  /**
+   * Cómo se entrega. Solo cambia lo que ve la COCINA: el 10 % no va en ningún
+   * caso, porque esto nunca es consumo en el salón.
+   *
+   * Tres y no dos: lo que sale en moto se empaca para que aguante el viaje
+   * —tapa sellada, la salsa aparte— y lo que se lleva el cliente del
+   * mostrador, no. Para la cocina son dos trabajos distintos.
+   */
+  const [entrega, setEntrega] = useState<'delivery' | 'llevar' | 'aca'>('llevar');
   const [cliente, setCliente] = useState('');
   const [cobrando, setCobrando] = useState(false);
   const [pago, setPago] = useState(false);
@@ -116,8 +122,8 @@ export const VentaRapida: React.FC<Props> = ({
       tenantId,
       cliente.trim() || undefined,
       {
-        serviceMode: paraLlevar ? 'llevar' : 'aca',
-        ref: paraLlevar ? 'DELIVERY' : 'MOSTRADOR',
+        serviceMode: entrega,
+        ref: entrega === 'delivery' ? 'DELIVERY' : entrega === 'llevar' ? 'PARA LLEVAR' : 'MOSTRADOR',
         source: 'salon',
         exigirImpresora: true,
       },
@@ -179,12 +185,13 @@ export const VentaRapida: React.FC<Props> = ({
                 monta en plato— y nada más: el 10 % no va en ningún caso. */}
             <div className="px-4 py-2 border-b border-gray-100 flex gap-2 shrink-0">
               {([
-                [true, 'Para llevar', Bike],
-                [false, 'En el local', Store],
+                ['delivery', 'Delivery', Bike],
+                ['llevar', 'Llevar', ShoppingBag],
+                ['aca', 'Acá', Store],
               ] as const).map(([v, label, Icono]) => (
-                <button key={String(v)} onClick={() => setParaLlevar(v)}
+                <button key={v} onClick={() => setEntrega(v)}
                   className={`flex-1 flex items-center justify-center gap-1.5 h-9 rounded-xl border-2 text-xs font-black transition ${
-                    paraLlevar === v
+                    entrega === v
                       ? 'border-amber-400 bg-amber-50 text-amber-800'
                       : 'border-gray-200 text-gray-500 hover:bg-gray-50'
                   }`}>
