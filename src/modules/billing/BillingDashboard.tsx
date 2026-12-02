@@ -1584,8 +1584,10 @@ export function BillingDashboard() {
         <BarraLlamadas compacta llamadas={llamadas} onAtender={atender} onIr={irAMesa} />
 
         {/* Body: catálogo embebido + panel cuenta */}
-        <div className="flex-1 flex overflow-hidden">
-          <div className="flex-1 overflow-hidden border-r border-gray-200">
+        <div className="flex-1 flex flex-col lg:flex-row overflow-hidden">
+          {/* `pb-14` por debajo de `lg`: la gaveta del carrito está fija al
+              fondo y le tapaba la última fila del catálogo. */}
+          <div className="flex-1 overflow-hidden lg:border-r border-gray-200 pb-14 lg:pb-0">
             <OrderCatalogModal
               tenantId={tenantId}
               embedded

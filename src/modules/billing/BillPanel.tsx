@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { fmtCRTime } from '@/utils/crDate';
 import {
   Receipt, User, Plus, Trash2, X, CreditCard,
@@ -143,17 +143,57 @@ export function BillPanel({
    * 320 px «Casado de pollo con puré» se partía en dos renglones y los
    * botones de cantidad quedaban de 24 px, que en una tablet es menos que un
    * dedo. El espacio sale del catálogo, que es una rejilla y se adapta.
-   *
-   * Y apilado (tablet en vertical) sube de 55 % a 68 % de la pantalla: ahí el
-   * carrito va abajo y era lo primero que se quedaba sin aire.
    */
+
+  /**
+   * EN TABLET Y TELÉFONO, EL CARRITO SE DESPLIEGA.
+   *
+   * Apilado, el carrito va DEBAJO del catálogo: para ver el pedido había que
+   * rodar la pantalla hasta abajo, y para seguir agregando rodar de vuelta.
+   * Con un menú de veinte platos eso es el gesto de todo el turno.
+   *
+   * Ahora es una gaveta: pegada abajo, con una barra que dice cuántos platos y
+   * cuánto va —lo que uno necesita saber sin abrirla— y que al tocarla se abre
+   * a casi toda la pantalla. Cerrada ocupa 56 px y el catálogo queda entero.
+   *
+   * Se abre SOLA al agregar el primer plato: ahí es cuando el mesero quiere
+   * verlo. Y en pantalla grande (`lg`) no hay gaveta: el carrito va al lado,
+   * donde siempre cupo.
+   */
+  const [desplegado, setDesplegado] = useState(false);
+  const cantidadPlatos = bill?.items.reduce((n, it) => n + it.quantity, 0) ?? 0;
+  const primerPlato = useRef(0);
+  useEffect(() => {
+    if (cantidadPlatos > 0 && primerPlato.current === 0) setDesplegado(true);
+    primerPlato.current = cantidadPlatos;
+  }, [cantidadPlatos]);
+
   const caja = apilado
-    ? 'w-full lg:w-[26rem] border-t lg:border-t-0 lg:border-l max-h-[68vh] lg:max-h-none lg:shrink-0'
+    ? [
+      'w-full lg:w-[26rem] border-t lg:border-t-0 lg:border-l lg:shrink-0',
+      /* Gaveta solo por debajo de `lg`: fija al fondo, por encima del
+         catálogo, y con el alto que decide `desplegado`. */
+      'fixed lg:static inset-x-0 bottom-0 z-30 lg:z-auto',
+      'shadow-[0_-10px_30px_-12px_rgba(0,0,0,0.35)] lg:shadow-none',
+      'rounded-t-2xl lg:rounded-none overflow-hidden lg:overflow-visible',
+      desplegado ? 'max-h-[85vh]' : 'max-h-[3.5rem]',
+      'lg:max-h-none transition-[max-height] duration-200',
+    ].join(' ')
     : 'w-[26rem] xl:w-[32rem] border-l shrink-0';
 
   if (!bill) {
+    /**
+     * SIN CUENTA NO HAY GAVETA.
+     *
+     * La gaveta vive de su barra —«3 platos · ₡12.300»— y acá no hay nada que
+     * contar. Dejarla puesta daría una caja de 56 px recortada, sin barra y
+     * sin forma de abrirla. Acá el panel es el de siempre.
+     */
+    const cajaVacia = apilado
+      ? 'w-full lg:w-[26rem] border-t lg:border-t-0 lg:border-l max-h-[55vh] lg:max-h-none lg:shrink-0'
+      : caja;
     return (
-      <aside className={`${caja} bg-white border-gray-200 flex flex-col overflow-y-auto`}>
+      <aside className={`${cajaVacia} bg-white border-gray-200 flex flex-col overflow-y-auto`}>
         <div className="p-6 flex flex-col items-center text-center border-b border-gray-100">
           <Receipt size={28} className="text-gray-300 mb-2" />
           <p className="text-sm font-semibold text-gray-600">{emptyMessage}</p>
@@ -263,6 +303,40 @@ export function BillPanel({
 
   return (
     <aside className={`${caja} bg-white border-gray-200 flex flex-col overflow-y-auto`}>
+
+      {/**
+        * LA BARRA DE LA GAVETA. Solo en tablet y teléfono.
+        *
+        * Cerrada es lo único que se ve del carrito, así que tiene que decir lo
+        * que uno necesita sin abrirlo: cuántos platos van y cuánto suma. Y es
+        * la que se toca para abrirlo, con toda la barra como botón —no una
+        * flechita de 20 px que hay que buscar con el dedo—.
+        *
+        * `shrink-0` y `sticky top-0`: cuando el carrito está abierto y rueda,
+        * la barra se queda arriba para poder cerrarlo sin volver al principio.
+        */}
+      {apilado && (
+        <button type="button" onClick={() => setDesplegado(v => !v)}
+          className="lg:hidden sticky top-0 z-10 shrink-0 w-full h-14 px-4 bg-white border-b border-gray-100 flex items-center gap-3">
+          <span className="w-10 h-1.5 rounded-full bg-gray-300 shrink-0" />
+          <span className="flex-1 min-w-0 text-left">
+            <span className="block text-sm font-black text-gray-900 truncate">
+              {cantidadPlatos > 0
+                ? `${cantidadPlatos} ${cantidadPlatos === 1 ? 'plato' : 'platos'}`
+                : 'Sin platos'}
+              {pendientes > 0 && (
+                <span className="ml-1.5 text-orange-600">· {pendientes} sin mandar</span>
+              )}
+            </span>
+            <span className="block text-[11px] text-gray-400 truncate">
+              {desplegado ? 'Tocá para cerrar el carrito' : 'Tocá para ver el carrito'}
+            </span>
+          </span>
+          <span className="text-lg font-black text-gray-900 font-mono shrink-0">{fmt(total)}</span>
+          <ChevronDown size={18}
+            className={`text-gray-400 shrink-0 transition-transform ${desplegado ? '' : 'rotate-180'}`} />
+        </button>
+      )}
 
       {/* Header del bill */}
       {/* El encabezado, en una línea: el título, la hora y el identificador

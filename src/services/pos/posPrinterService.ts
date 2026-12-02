@@ -3037,6 +3037,27 @@ export class POSPrinterService {
           'Las comandas están configuradas por Bluetooth, pero ninguna impresora de cocina '
           + 'está puesta como Bluetooth. Revisá Configuración → Factura.');
       }
+      /**
+       * LAS QUE NO SON BLUETOOTH NO SE PUEDEN SALTAR EN SILENCIO.
+       *
+       * Con el envío en Bluetooth, las estaciones puestas como USB o red
+       * quedaban fuera del filtro y sus platos se descartaban sin una palabra:
+       * un café con la barra en Bluetooth y la cocina en USB mandaba las
+       * bebidas y perdía la comida, y el mesero veía «mandado a cocina».
+       *
+       * Se revisa ANTES de imprimir, igual que los platos sin impresora: así
+       * no sale la mitad del pedido y la ronda no queda marcada a medias —si
+       * saliera, reintentar le daría a la barra dos veces lo mismo—.
+       */
+      const sinBt = jobs.filter(j => (j.printer as any).connection !== 'bluetooth');
+      if (sinBt.length > 0) {
+        const quienes = sinBt.map(j => `${j.printer.label || 'cocina'} (${(j.printer as any).connection})`);
+        const platos = [...new Set(sinBt.flatMap(j => j.its.map(i => i.name)))].slice(0, 4).join(', ');
+        throw new Error(
+          `El envío de comandas está en Bluetooth y estas estaciones no lo son: ${quienes.join(', ')}. `
+          + `Se quedaría sin imprimir: ${platos}. `
+          + 'Ponelas en Bluetooth, o cambiá el envío a QZ Tray en Configuración → Comandas.');
+      }
       const { btPrintTo } = await import('./bluetoothPrinterService');
       const fallos: string[] = [];
       for (const { printer, its } of btJobs) {
@@ -3056,6 +3077,21 @@ export class POSPrinterService {
         + 'Abrilo (o instalalo) y volvé a intentar. Si la cocina imprime por Bluetooth, '
         + 'cambiá el envío en Configuración → Comandas.');
     }
+    /**
+     * El espejo del caso de arriba: con el envío en QZ, una estación puesta en
+     * Bluetooth no la alcanza nadie. QZ imprime por nombre de impresora o por
+     * IP, y una impresora Bluetooth no tiene ninguno de los dos.
+     */
+    const sinQz = jobs.filter(j => (j.printer as any).connection === 'bluetooth');
+    if (sinQz.length > 0) {
+      const quienes = sinQz.map(j => j.printer.label || 'cocina');
+      const platos = [...new Set(sinQz.flatMap(j => j.its.map(i => i.name)))].slice(0, 4).join(', ');
+      throw new Error(
+        `El envío de comandas está en QZ Tray y estas estaciones están en Bluetooth: ${quienes.join(', ')}. `
+        + `Se quedaría sin imprimir: ${platos}. `
+        + 'Cambiá su conexión, o poné el envío en Bluetooth en Configuración → Comandas.');
+    }
+
     await qzConnect(cfg.qz_certificate);
     const resultados = await Promise.allSettled(
       jobs.map(({ printer, its }) => qzPrintToPrinter(printer, buildData(printer, its))));

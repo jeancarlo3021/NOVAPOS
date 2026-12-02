@@ -414,7 +414,9 @@ export const PaymentConfirmationModal: React.FC<PaymentConfirmationModalProps> =
         </div>
 
         {/* ── Body — 2 columnas en pantallas ≥ md ── */}
-        <div className="flex-1 overflow-y-auto px-6 py-5 grid grid-cols-1 md:grid-cols-5 gap-5">
+        {/* `px-3` en teléfono: 24 px de margen a cada lado se comen 48 de los
+            390 que hay, y es justo el ancho que les falta a los botones. */}
+        <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-3 sm:py-5 grid grid-cols-1 md:grid-cols-5 gap-4 sm:gap-5">
 
           {/* ─── Columna izquierda: resumen del cobro ─── */}
           <div className="md:col-span-2 space-y-4">
@@ -712,7 +714,9 @@ export const PaymentConfirmationModal: React.FC<PaymentConfirmationModalProps> =
 
                 <div>
                   <p className="text-gray-500 text-xs font-black uppercase tracking-wider mb-2 px-1">Billetes rápidos</p>
-                  <div className="grid grid-cols-5 gap-2">
+                  {/* Tres por fila en teléfono: cinco de ₡10.000 en 390 px
+                      dejan 65 px por botón y el monto no entra. */}
+                  <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
                     {(isUsd ? [5, 10, 20, 50, 100] : QUICK_AMOUNTS).map(amt => (
                       <button
                         key={amt}
@@ -837,13 +841,25 @@ export const PaymentConfirmationModal: React.FC<PaymentConfirmationModalProps> =
         </div>
 
         {/* ── Footer ── */}
-        <div className="bg-white border-t border-gray-200 px-6 py-4 shrink-0">
-          <div className={`grid gap-3 ${allowPdf ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
+        {/**
+          * EL PIE, APILADO EN TELÉFONO.
+          *
+          * Tres botones de 16 px de letra en una fila de 390 px dejaban
+          * «Cobrar e imprimir» en 120 px: el texto se partía y el icono se
+          * comía la mitad. Son los botones más importantes de la pantalla y
+          * eran los peor puestos.
+          *
+          * Apilados van a lo ancho completo. Y «Cancelar» queda de último y
+          * más bajo: en un teléfono el pulgar llega primero al borde de abajo,
+          * y ahí no puede estar el botón que descarta el cobro.
+          */}
+        <div className="bg-white border-t border-gray-200 px-3 sm:px-6 py-3 sm:py-4 shrink-0">
+          <div className={`grid gap-2 sm:gap-3 grid-cols-1 ${allowPdf ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}>
             <button
               type="button"
               onClick={onCancel}
               disabled={loading}
-              className="h-16 rounded-2xl border-2 border-gray-200 bg-white text-gray-600 font-black text-base hover:bg-gray-50 active:bg-gray-100 transition"
+              className="order-last sm:order-none h-12 sm:h-16 rounded-2xl border-2 border-gray-200 bg-white text-gray-600 font-black text-base hover:bg-gray-50 active:bg-gray-100 transition"
             >
               Cancelar
             </button>
@@ -857,7 +873,7 @@ export const PaymentConfirmationModal: React.FC<PaymentConfirmationModalProps> =
                 <>
                   <>
                   <Printer size={20} /> Cobrar e imprimir
-                  <span className="px-1.5 py-0.5 rounded bg-white/25 font-mono text-[11px] leading-none">F1</span>
+                  <span className="hidden sm:inline px-1.5 py-0.5 rounded bg-white/25 font-mono text-[11px] leading-none">F1</span>
                 </>
                 </>
               )}
@@ -872,7 +888,7 @@ export const PaymentConfirmationModal: React.FC<PaymentConfirmationModalProps> =
                 <>
                   <>
                   <Ban size={20} /> Cobrar sin imprimir
-                  <span className="px-1.5 py-0.5 rounded bg-white/25 font-mono text-[11px] leading-none">F2</span>
+                  <span className="hidden sm:inline px-1.5 py-0.5 rounded bg-white/25 font-mono text-[11px] leading-none">F2</span>
                 </>
                 </>
               )}
