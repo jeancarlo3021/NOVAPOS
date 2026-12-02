@@ -210,10 +210,13 @@ export function refDeCuenta(bill: { opened_at?: string }, etiqueta?: string): st
  *    Encadenarlos al revés le descuenta dos veces al mismo plato.
  *  · El servicio se calcula sobre el consumo ya descontado: cobrarlo sobre el
  *    precio de lista sería cobrar servicio por plata que nadie pagó.
- *  · El servicio NO lleva IVA. En una mesa va SIEMPRE: «para llevar» dejó de
- *    quitarlo, porque se usaba para esquivarlo sin que nadie lo autorizara.
- *    Se quita apagándolo en Configuración, o en la cuenta con autorización.
- *  · El IVA va sobre el consumo descontado, no sobre el servicio.
+ *  · En una mesa el servicio va SIEMPRE: «para llevar» dejó de quitarlo,
+ *    porque se usaba para esquivarlo sin que nadie lo autorizara. Se quita
+ *    apagándolo en Configuración, o en la cuenta con autorización.
+ *  · EL IVA GRAVA EL SERVICIO. La base es consumo descontado + 10 %, que es
+ *    como se factura en Costa Rica: el servicio es parte del precio del
+ *    servicio prestado, no un cargo aparte. Antes se calculaba solo sobre el
+ *    consumo y el comprobante declaraba de menos.
  */
 export interface TotalesCuenta {
   /** Suma de las líneas, con adicionales, sin ningún descuento. */
@@ -222,9 +225,11 @@ export interface TotalesCuenta {
   descManual: number;
   /** Los dos descuentos juntos: es lo que viaja como descuento de la factura. */
   descuento: number;
-  /** Consumo ya descontado. Base del servicio y del IVA. */
+  /** Consumo ya descontado. Base del servicio. */
   neto: number;
   servicio: number;
+  /** Lo que el IVA grava: consumo descontado + servicio. */
+  baseGravada: number;
   impuesto: number;
   total: number;
 }
@@ -250,11 +255,20 @@ export function totalesDeCuenta(p: {
   const descManual = Math.round(trasPromos * pct / 100);
   const neto = Math.max(0, trasPromos - descManual);
   const servicio = billService(neto, p.isDelivery, p.svc, p.sinServicio);
-  const impuesto = p.taxEnabled ? Math.round(neto * (Number(p.taxRate) || 0)) : 0;
+  /**
+   * LA BASE DEL IVA INCLUYE EL SERVICIO.
+   *
+   * El 10 % es parte del precio del servicio prestado, no un cargo aparte, así
+   * que entra en la base gravada: con ₡10.000 de consumo y ₡1.000 de servicio,
+   * el IVA es ₡1.430 y no ₡1.300. Calculado solo sobre el consumo, el
+   * comprobante declaraba de menos el impuesto del cargo.
+   */
+  const baseGravada = neto + servicio;
+  const impuesto = p.taxEnabled ? Math.round(baseGravada * (Number(p.taxRate) || 0)) : 0;
   return {
     subtotal, descPromos, descManual,
     descuento: descPromos + descManual,
-    neto, servicio, impuesto,
+    neto, servicio, baseGravada, impuesto,
     total: neto + servicio + impuesto,
   };
 }

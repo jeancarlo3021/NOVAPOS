@@ -333,14 +333,11 @@ export function BillingDashboard() {
    * total pelado: el papel y la pantalla tienen que poder decir «IVA 13%» y no
    * «IVA incluido», que con dos tasas no significa nada.
    */
-  const desgloseIva = (impuesto: number, servicio: number): Record<number, number> => {
+  const desgloseIva = (impuesto: number): Record<number, number> => {
     const pct = Math.round(taxCfg.rate * 100);
-    const bd: Record<number, number> = {};
-    if (taxCfg.enabled && impuesto > 0) bd[pct] = impuesto;
-    /* El servicio del salón va con IVA 0 y se declara así: es una línea más de
-       la factura y Hacienda pide ver su tasa. */
-    if (servicio > 0) bd[0] = 0;
-    return bd;
+    /* Un solo renglón: desde que el IVA grava el servicio, en el salón TODO
+       está a la misma tasa y no hay nada exento que declarar aparte. */
+    return (taxCfg.enabled && impuesto > 0) ? { [pct]: impuesto } : {};
   };
 
   const svcCfg = useMemo(() => {
@@ -665,17 +662,19 @@ export function BillingDashboard() {
     }));
 
     /**
-     * El 10% viaja como UNA LÍNEA MÁS, con IVA 0.
+     * El 10% viaja como UNA LÍNEA MÁS, y GRAVADA.
      *
      * Tiene que ir en la factura —el cliente lo paga y la ley pide que se vea
-     * desglosado— y el POS no tiene un concepto de «servicio». Va con IVA 0
-     * para que el total que se cobra sea EXACTAMENTE el que esta pantalla
-     * mostró; si el contador define que el servicio lleva IVA, se cambia acá
-     * (`iva_rate: 13`) y en `BillPanel`, en los dos lados a la vez.
+     * desglosado— y el punto de venta no tiene un concepto de «servicio».
+     *
+     * Y va con la tasa del negocio, no con IVA 0: el 10 % es parte del precio
+     * del servicio prestado y entra en la base gravada. Iba exento, así que el
+     * comprobante declaraba de menos el impuesto del cargo.
      */
     if (servicio > 0) {
       lineas.push({
-        product_id: null, is_adhoc: true, iva_rate: 0,
+        product_id: null, is_adhoc: true,
+        iva_rate: taxCfg.enabled ? Math.round(taxCfg.rate * 100) : 0,
         product_name: `Servicio ${Math.round(svcCfg.rate * 100)}%`,
         quantity: 1, unit_price: servicio, subtotal: servicio, notes: null,
       });
@@ -725,7 +724,7 @@ export function BillingDashboard() {
       subtotalMostrado: t.neto + t.servicio,
       descuento: t.descuento,
       taxAmount: t.impuesto,
-      taxBreakdown: desgloseIva(t.impuesto, t.servicio),
+      taxBreakdown: desgloseIva(t.impuesto),
       total: t.total,
       guardada: subio,
     });

@@ -109,6 +109,10 @@ export async function printBillTicket(tenantId: string, bill: Bill, opts: PrintO
       items,
       subtotal,
       tax,
+      /* El IVA por tasa. Desde que grava el servicio, en el salón todo está a
+         la misma tasa: un renglón, con su porcentaje dicho. */
+      taxBreakdown: opts.taxEnabled && tax > 0
+        ? { [Math.round(opts.taxRate * 100)]: tax } : undefined,
       /* El renglón de descuento es UNO solo. Con promociones se usa para
          ellas —que es la plata que el cliente quiere ver— y el servicio pasa a
          ser una línea más, igual que viaja a la factura desde el POS: así el
