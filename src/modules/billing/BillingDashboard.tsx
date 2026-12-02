@@ -455,19 +455,6 @@ export function BillingDashboard() {
       : b));
   };
 
-  const removeSpot = (spotId: string) => {
-    if (!activeBill) return;
-    if (activeBill.spots.length <= 1) return;
-    setBills(prev => prev.map(b => b.id === activeBill.id
-      ? { ...b, spots: b.spots.filter(s => s.id !== spotId) }
-      : b));
-    if (selectedSpotId === spotId) {
-      // Saltar al primer spot restante.
-      const rest = activeBill.spots.filter(s => s.id !== spotId);
-      setSelectedSpotId(rest[0]?.id ?? null);
-    }
-  };
-
   /**
    * COBRAR: la cuenta pasa al POS y ahí se factura.
    *
@@ -958,7 +945,37 @@ export function BillingDashboard() {
     // Si estamos en modo "unir spot" y hay un bill activo, lo agregamos.
     if (addingSpot && activeBill) {
       const alreadyInThis = activeBill.spots.some(s => s.id === id);
-      if (alreadyInThis) { setAddingSpot(false); return; }
+      /**
+       * UNIR ES UN INTERRUPTOR: tocar una mesa YA unida la saca.
+       *
+       * Antes la lista de «Sitios» del carrito tenía una equis por mesa para
+       * desunirla. Esa lista se quitó —ocupaba un pedazo del carrito para
+       * repetir lo que el mapa ya muestra en color— y con ella se iba la única
+       * forma de deshacer una unión hecha por error. Acá no hace falta UI
+       * nueva: el mesero ya está en modo unir y ya está tocando la mesa.
+       */
+      if (alreadyInThis) {
+        if (activeBill.spots.length <= 1) {
+          /* La última no se puede quitar: una cuenta sin mesa no existe en
+             ninguna parte del salón. Para eso está anular la cuenta. */
+          setAddingSpot(false);
+          return;
+        }
+        setBills(prev => prev.map(b => b.id === activeBill.id
+          ? { ...b, spots: b.spots.filter(sp => sp.id !== id) }
+          : b));
+        /* Si la que se quitó era la seleccionada, se salta a otra de la cuenta:
+           dejar seleccionada una mesa que ya no es de esta cuenta deja la
+           pantalla mostrando algo que no existe. */
+        if (selectedSpotId === id) {
+          const resto = activeBill.spots.filter(sp => sp.id !== id);
+          setSelectedSpotId(resto[0]?.id ?? null);
+        }
+        setAddingSpot(false);
+        setAviso('Mesa separada de la cuenta');
+        setTimeout(() => setAviso(''), 3000);
+        return;
+      }
       // No permitir unir un spot que ya tenga otra cuenta abierta.
       const otherBill = findOpenBillForSpot(id, bills);
       if (otherBill && otherBill.id !== activeBill.id) {
@@ -1346,7 +1363,6 @@ export function BillingDashboard() {
             aviso={aviso}
             onUpdateItemQty={updateItemQty}
             onRemoveItem={removeItem}
-            onRemoveSpot={removeSpot}
             onStartAddSpot={() => { /* unir spots se hace desde el mapa */ }}
             onCancelAddSpot={() => setAddingSpot(false)}
             onCharge={charge}
@@ -1582,7 +1598,6 @@ export function BillingDashboard() {
           aviso={aviso}
           onUpdateItemQty={updateItemQty}
           onRemoveItem={removeItem}
-          onRemoveSpot={removeSpot}
           onStartAddSpot={() => setAddingSpot(true)}
           onCancelAddSpot={() => setAddingSpot(false)}
           onCharge={charge}

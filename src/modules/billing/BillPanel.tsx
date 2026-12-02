@@ -1,6 +1,6 @@
 import { fmtCRTime } from '@/utils/crDate';
 import {
-  Receipt, User, Plus, Trash2, X, CreditCard, MapPin,
+  Receipt, User, Plus, Trash2, X, CreditCard,
   Minus, AlertCircle, UtensilsCrossed, SplitSquareHorizontal, ChefHat,
   Check, Clock, Loader2, Save, UserCog, ArrowLeftRight, Percent, UserRound, MoreHorizontal,
 } from 'lucide-react';
@@ -58,7 +58,6 @@ interface Props {
   onSendKitchen?: () => void;
   onUpdateItemQty: (itemId: string, qty: number) => void;
   onRemoveItem: (itemId: string) => void;
-  onRemoveSpot: (spotId: string) => void;
   onStartAddSpot: () => void;
   onCancelAddSpot: () => void;
   onCharge: () => void;
@@ -109,7 +108,7 @@ export function BillPanel({
   serviceCfg, etiquetaMesa, descuentoPct = 0, onDescuento, clienteFe, onCliente,
   tipoDoc = 'ticket', onTipoDoc, feDisponible,
   onStartBill, onUpdate, onOpenCatalog, onSplit, onSendKitchen, onUpdateItemQty, onRemoveItem,
-  onRemoveSpot, onStartAddSpot, onCancelAddSpot, onCharge, onCancelBill,
+  onStartAddSpot, onCancelAddSpot, onCharge, onCancelBill,
   emptyMessage = 'Selecciona una mesa o silla en el mapa',
   guardando = null, pendientes = 0, aviso = '',
   abiertas = [], onPickBill,
@@ -125,9 +124,21 @@ export function BillPanel({
    * desplazable y el pie fijo, el total y los tres botones están siempre a la
    * vista, se pida lo que se pida.
    */
+  /**
+   * EL CARRITO, más ancho que antes (320 → 416 px, y 512 en pantalla grande).
+   *
+   * Era el bloque más angosto de la pantalla y el que más información
+   * aguanta: el nombre del plato, la cantidad, el monto y los botones. Con
+   * 320 px «Casado de pollo con puré» se partía en dos renglones y los
+   * botones de cantidad quedaban de 24 px, que en una tablet es menos que un
+   * dedo. El espacio sale del catálogo, que es una rejilla y se adapta.
+   *
+   * Y apilado (tablet en vertical) sube de 55 % a 68 % de la pantalla: ahí el
+   * carrito va abajo y era lo primero que se quedaba sin aire.
+   */
   const caja = apilado
-    ? 'w-full lg:w-96 border-t lg:border-t-0 lg:border-l max-h-[55vh] lg:max-h-none lg:shrink-0'
-    : 'w-80 xl:w-96 border-l shrink-0';
+    ? 'w-full lg:w-[26rem] border-t lg:border-t-0 lg:border-l max-h-[68vh] lg:max-h-none lg:shrink-0'
+    : 'w-[26rem] xl:w-[32rem] border-l shrink-0';
 
   if (!bill) {
     return (
@@ -251,69 +262,6 @@ export function BillPanel({
         </button>
       </div>
 
-      {/* Spots */}
-      <div className="px-5 py-2 border-b border-gray-100 shrink-0">
-        {/* Solo la lista. Unir y mover bajaron a la par de «Agregar del menú»:
-            es donde el mesero ya tiene la mano cuando atiende la mesa. */}
-        <div className="flex items-center justify-between mb-1.5">
-          <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider flex items-center gap-1">
-            <MapPin size={11} /> Sitios ({bill.spots.length})
-          </p>
-          {addingSpot && (
-            <button onClick={onCancelAddSpot}
-              className="text-[10px] font-bold text-amber-600 hover:text-amber-700">
-              Cancelar
-            </button>
-          )}
-        </div>
-        {addingSpot && (
-          <div className="bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 text-[11px] text-amber-800 mb-2 flex items-start gap-1.5">
-            <AlertCircle size={12} className="shrink-0 mt-0.5" />
-            <span>Click sobre otra mesa o silla en el mapa para unirla.</span>
-          </div>
-        )}
-        {/* A qué mesa se pasa. Solo las LIBRES: ofrecer una ocupada es
-            ofrecer un error, y el que muda tiene una bandeja en la mano. */}
-        {mudando && (
-          <div className="bg-blue-50 border-2 border-blue-200 rounded-xl p-2 mb-2">
-            <p className="text-[11px] font-black text-blue-900 px-1 mb-1.5">
-              ¿A qué mesa se pasa? Se lleva el consumo, las rondas y el mesero.
-            </p>
-            {destinos.length === 0 ? (
-              <p className="text-[11px] text-blue-800 px-1 pb-1">
-                No hay ninguna mesa libre en este momento.
-              </p>
-            ) : (
-              <div className="max-h-44 overflow-y-auto grid grid-cols-2 gap-1.5">
-                {destinos.map(d => (
-                  <button key={d.id} onClick={() => onMudarA?.(d.id)}
-                    className="h-9 px-2 rounded-lg bg-white border border-blue-200 text-xs font-black text-blue-800 hover:bg-blue-100 truncate">
-                    {d.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-        <div className="flex flex-wrap gap-1.5">
-          {bill.spots.map(s => {
-            const it = spotsById.get(s.id);
-            return (
-              <span key={s.id}
-                className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-1 rounded-md"
-                style={{ backgroundColor: `${bill.color}22`, color: bill.color }}>
-                {spotLabel(it)}
-                {bill.spots.length > 1 && (
-                  <button onClick={() => onRemoveSpot(s.id)} className="hover:opacity-70" title="Quitar de la cuenta">
-                    <X size={10} />
-                  </button>
-                )}
-              </span>
-            );
-          })}
-        </div>
-      </div>
-
       {/* Quién la atiende y a qué mesa pertenece: las dos cosas cambian a
           mitad del servicio —el turno y la mesa— y antes había que ir a la
           otra pantalla a resolverlo. */}
@@ -355,23 +303,24 @@ export function BillPanel({
                   <div className="flex-1 min-w-0">
                     {/* El nombre va completo en dos renglones: «Lomito en salsa
                         de …» no le dice nada a nadie cuando hay tres lomitos. */}
-                    <p className="text-sm font-semibold text-gray-800 leading-tight line-clamp-2">{it.name}</p>
-                    <p className="text-[11px] text-gray-500 font-mono">{fmt(it.unit_price)} c/u</p>
+                    <p className="text-base font-semibold text-gray-800 leading-tight line-clamp-2">{it.name}</p>
+                    <p className="text-xs text-gray-500 font-mono">{fmt(it.unit_price)} c/u</p>
                   </div>
-                  <div className="flex items-center gap-1">
+                  {/* Botones de 32 px: con 24 un dedo tocaba los dos a la vez. */}
+                  <div className="flex items-center gap-1.5">
                     <button onClick={() => onUpdateItemQty(it.id, Math.max(0, it.quantity - 1))}
-                      className="w-6 h-6 rounded bg-white border border-gray-200 hover:bg-gray-50 flex items-center justify-center text-gray-600">
-                      <Minus size={11} />
+                      className="w-8 h-8 rounded-lg bg-white border border-gray-200 hover:bg-gray-50 flex items-center justify-center text-gray-600">
+                      <Minus size={14} />
                     </button>
-                    <span className="text-xs font-bold w-6 text-center">{it.quantity}</span>
+                    <span className="text-base font-black w-7 text-center">{it.quantity}</span>
                     <button onClick={() => onUpdateItemQty(it.id, it.quantity + 1)}
-                      className="w-6 h-6 rounded bg-white border border-gray-200 hover:bg-gray-50 flex items-center justify-center text-gray-600">
-                      <Plus size={11} />
+                      className="w-8 h-8 rounded-lg bg-white border border-gray-200 hover:bg-gray-50 flex items-center justify-center text-gray-600">
+                      <Plus size={14} />
                     </button>
                   </div>
-                  <span className="text-xs font-black text-gray-900 w-16 text-right">{fmt(billItemTotal(it))}</span>
-                  <button onClick={() => onRemoveItem(it.id)} className="text-gray-300 hover:text-red-500 transition">
-                    <Trash2 size={12} />
+                  <span className="text-sm font-black text-gray-900 w-20 text-right">{fmt(billItemTotal(it))}</span>
+                  <button onClick={() => onRemoveItem(it.id)} className="text-gray-300 hover:text-red-500 transition p-1">
+                    <Trash2 size={15} />
                   </button>
                 </div>
                 {/* Adicionales + nota */}
@@ -448,6 +397,37 @@ export function BillPanel({
             )
           )}
         </div>
+          {/* Después de tocar «Unir»: hay que decir qué hacer. El botón solo
+              arma el modo; el click va sobre el mapa. */}
+          {addingSpot && (
+            <div className="bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 text-xs text-amber-800 flex items-start gap-1.5">
+              <AlertCircle size={13} className="shrink-0 mt-0.5" />
+              <span>Click sobre otra mesa o silla en el mapa para unirla.</span>
+            </div>
+          )}
+          {/* A qué mesa se pasa. Solo las LIBRES: ofrecer una ocupada es
+              ofrecer un error, y el que muda tiene una bandeja en la mano. */}
+          {mudando && (
+            <div className="bg-blue-50 border-2 border-blue-200 rounded-xl p-2">
+              <p className="text-xs font-black text-blue-900 px-1 mb-1.5">
+                ¿A qué mesa se pasa? Se lleva el consumo, las rondas y el mesero.
+              </p>
+              {destinos.length === 0 ? (
+                <p className="text-xs text-blue-800 px-1 pb-1">
+                  No hay ninguna mesa libre en este momento.
+                </p>
+              ) : (
+                <div className="max-h-44 overflow-y-auto grid grid-cols-2 gap-1.5">
+                  {destinos.map(d => (
+                    <button key={d.id} onClick={() => onMudarA?.(d.id)}
+                      className="h-10 px-2 rounded-lg bg-white border border-blue-200 text-sm font-black text-blue-800 hover:bg-blue-100 truncate">
+                      {d.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
       </div>
 
       {/* Total + Cobrar — pegado al fondo del panel. */}
