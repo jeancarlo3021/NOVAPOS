@@ -161,6 +161,17 @@ export function BillPanel({
    * donde siempre cupo.
    */
   const [desplegado, setDesplegado] = useState(false);
+  /**
+   * El desglose abierto o cerrado.
+   *
+   * ACÁ ARRIBA, con los demás hooks y antes del `return` de «sin cuenta».
+   * Estaba declarado abajo, junto a los totales, que es donde se usa — y eso
+   * rompió la pantalla: cuando no hay cuenta el componente sale antes, así que
+   * ese `useState` no se llamaba, y al aparecer una cuenta React contaba un
+   * hook más que en el render anterior (error #310). Un hook no puede quedar
+   * detrás de ningún `return`, por más que se lea mejor cerca de su uso.
+   */
+  const [verDesglose, setVerDesglose] = useState(false);
   const cantidadPlatos = bill?.items.reduce((n, it) => n + it.quantity, 0) ?? 0;
   const primerPlato = useRef(0);
   useEffect(() => {
@@ -299,7 +310,6 @@ export function BillPanel({
    */
   const hayDesglose = (taxEnabled && tax > 0) || service > 0
     || promos.descuento > 0 || descManual > 0;
-  const [verDesglose, setVerDesglose] = useState(false);
 
   return (
     <aside className={`${caja} bg-white border-gray-200 flex flex-col overflow-y-auto`}>
