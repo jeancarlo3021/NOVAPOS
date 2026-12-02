@@ -1597,6 +1597,13 @@ export class POSPrinterService {
           }
         }
       }
+      /* Lo mismo que en el tiquete: la ausencia se dice, no se omite. */
+      if (!(summary.ar_payments && summary.ar_payments.total > 0)) {
+        lines.push({ t: 'row', a: 'Abonos de crédito', b: 'ninguno' });
+      }
+      if (!(summary.expenses && summary.expenses.total > 0)) {
+        lines.push({ t: 'row', a: 'Gastos del día', b: 'ninguno' });
+      }
       if (summary.expenses && summary.expenses.total > 0) {
         lines.push({ t: 'sep' }, { t: 'title', a: 'GASTOS DEL DÍA' });
         for (const g of summary.expenses.list) lines.push({ t: 'row', a: g.description, b: money(g.amount) });
@@ -1864,14 +1871,28 @@ export class POSPrinterService {
         }
       }
       sep();
+    } else {
+      /* Igual que los gastos: que no hubo abonos se DICE. */
+      row('Abonos de credito:', 'ninguno');
+      sep();
     }
 
-    // Gastos del día del repartidor.
+    /**
+     * Gastos del día del repartidor.
+     *
+     * Y si NO hubo, el papel lo dice. Omitir la sección deja a quien liquida
+     * sin saber si el chofer no gastó o si el cierre no los trajo —que es lo
+     * que pasó con la ruta de Quepos—. «Sin gastos» es una afirmación;
+     * un hueco no es nada.
+     */
     const ex = summary.expenses;
     if (ex && ex.total > 0) {
       center('GASTOS DEL DIA');
       for (const g of (ex.list ?? [])) row(String(g.description).substring(0, charWidth - 10), money(g.amount));
       row('Total gastos:', money(ex.total));
+      sep();
+    } else {
+      row('Gastos del dia:', 'ninguno');
       sep();
     }
 
