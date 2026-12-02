@@ -55,6 +55,8 @@ export interface CuentaMesa {
   desde?: string | null;
   lineas?: LineaCuenta[];
   subtotal?: number; servicio?: number; iva?: number; iva_pct?: number; total?: number;
+  /** El porcentaje de servicio que cobra ESTE negocio (0 si lo apagó). */
+  servicio_pct?: number;
   actualizado?: string;
 }
 

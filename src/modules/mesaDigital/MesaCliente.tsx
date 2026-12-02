@@ -444,7 +444,12 @@ const CuentaEnVivo: React.FC<{
         </div>
         <div className="mt-3 space-y-0.5 text-[13px]">
           <Renglon label="Consumo" valor={plata(cuenta.subtotal ?? 0)} />
-          {(cuenta.servicio ?? 0) > 0 && <Renglon label="Servicio 10%" valor={plata(cuenta.servicio ?? 0)} />}
+          {/* El porcentaje lo manda el servidor: hay negocios al 10 %, al 8 % y
+              otros que lo apagaron. Un «10%» fijo acá le discute al cliente un
+              número que no es el de la caja. */}
+          {(cuenta.servicio ?? 0) > 0 && (
+            <Renglon label={`Servicio ${cuenta.servicio_pct ?? 10}%`} valor={plata(cuenta.servicio ?? 0)} />
+          )}
           {(cuenta.iva ?? 0) > 0 && <Renglon label={`IVA ${cuenta.iva_pct ?? 13}%`} valor={plata(cuenta.iva ?? 0)} />}
         </div>
       </div>
