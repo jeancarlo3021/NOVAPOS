@@ -11,6 +11,7 @@ import { ModifierPickerModal } from '@/modules/pos/ModifierPickerModal';
 import { useAuth } from '@/context/AuthContext';
 import { useTenantId } from '@/hooks/useTenant';
 import { useCashSession } from '@/hooks/useCashSession';
+import { useExchangeRate } from '@/hooks/useExchangeRate';
 import { cacheGet, cacheKey } from '@/utils/offlineCache';
 import { PaymentConfirmationModal, type PaymentData } from '@/modules/pos/cashManagement/PaymentConfirmationModal';
 import { cobrarCuenta, type LineaCobro } from '@/services/pos/cobrarCuenta';
@@ -71,6 +72,8 @@ export const TableOrderPanel: React.FC<Props> = ({ tableId, tableLabel, otherTab
    */
   const { tenantId } = useTenantId();
   const { currentSession } = useCashSession();
+  /* El tipo de cambio del BCCR: sin él el modal no puede cobrar en dólares. */
+  const { rate: tipoCambio } = useExchangeRate();
   const [cobro, setCobro] = useState<null | {
     lineas: LineaCobro[]; subtotal: number; taxAmount: number; total: number;
   }>(null);
@@ -299,6 +302,9 @@ export const TableOrderPanel: React.FC<Props> = ({ tableId, tableLabel, otherTab
         lineas: cobro.lineas,
         subtotal: cobro.subtotal,
         taxAmount: cobro.taxAmount,
+        /* El IVA por tasa: acá es una sola, la de Ajustes. */
+        taxBreakdown: taxCfg.enabled && cobro.taxAmount > 0
+          ? { [Math.round(taxCfg.rate * 100)]: cobro.taxAmount } : {},
         total: cobro.total,
         pago,
         cajeroId: user?.id ?? null,
@@ -541,6 +547,8 @@ export const TableOrderPanel: React.FC<Props> = ({ tableId, tableLabel, otherTab
           taxAmount={cobro.taxAmount}
           total={cobro.total}
           taxEnabled={taxCfg.enabled}
+          taxBreakdown={taxCfg.enabled && cobro.taxAmount > 0
+            ? { [Math.round(taxCfg.rate * 100)]: cobro.taxAmount } : {}}
           onConfirm={confirmarCobro}
           onCancel={() => setCobro(null)}
           loading={cobrando}
@@ -550,6 +558,9 @@ export const TableOrderPanel: React.FC<Props> = ({ tableId, tableLabel, otherTab
              cliente. Quien lo necesite cobra desde el punto de venta. */
           allowCredit={false}
           allowUsd={!!(planFeatures as any)?.pos_usd}
+          exchangeRate={tipoCambio?.venta}
+          rateStale={!!(tipoCambio as any)?.stale}
+          rateDate={tipoCambio?.date}
         />
       )}
 

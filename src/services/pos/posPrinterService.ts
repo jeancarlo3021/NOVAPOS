@@ -115,6 +115,19 @@ export interface ReceiptData {
   }>;
   subtotal: number;
   tax: number;
+  /**
+   * EL IVA, POR TASA: `{ 13: 1300, 4: 80, 0: 0 }`.
+   *
+   * El tiquete informaba un solo renglón —«IVA incluido»— y con eso no se
+   * puede comprobar nada: un comprobante con platos al 13 % y una canasta
+   * básica al 1 % mostraba la suma y el cliente no tenía cómo saber qué
+   * llevaba cada tasa. Hacienda pide el desglose en el XML y el cliente lo
+   * busca en el papel.
+   *
+   * Vacío o ausente = se imprime el renglón único de siempre, que es lo
+   * correcto cuando no se sabe el reparto.
+   */
+  taxBreakdown?: Record<number, number>;
   total: number;
   /** Descuento por combos/promos a nivel comprobante (se resta del total). */
   discount?: number;
@@ -4090,8 +4103,31 @@ ${isA4 ? '' : `<script>
 
     sep();
     const fmt = (n: number) => `${n.toLocaleString('es-CR')}`;
-    // Precios ya vienen CON IMPUESTOS; solo se informa el IVA incluido.
-    if (receiptData.tax > 0) { rightAlign('IVA incluido:', fmt(receiptData.tax)); }
+    /**
+     * EL IVA, POR TASA.
+     *
+     * Precios ya vienen CON IMPUESTOS, así que esto es informativo — pero
+     * informar «IVA incluido: 1.380» cuando hay dos tasas no informa nada.
+     * Con el desglose, un renglón por tasa y en orden descendente, que es
+     * como lo lee quien revisa.
+     *
+     * Sin desglose se imprime el renglón único: decir «IVA (13%)» cuando no
+     * se sabe si todo era al 13 % sería inventar un dato fiscal.
+     */
+    const porTasa = Object.entries(receiptData.taxBreakdown ?? {})
+      .map(([tasa, monto]) => [Number(tasa), Number(monto)] as const)
+      .filter(([, monto]) => Number.isFinite(monto))
+      .sort((a, b) => b[0] - a[0]);
+    if (porTasa.length > 0) {
+      for (const [tasa, monto] of porTasa) {
+        rightAlign(tasa === 0 ? 'Exento:' : `IVA ${tasa}%:`, fmt(monto));
+      }
+      /* El total del impuesto solo si hay más de una tasa: con una sola, el
+         renglón de arriba ya es el total y repetirlo es ruido. */
+      if (porTasa.length > 1) rightAlign('IVA total:', fmt(receiptData.tax));
+    } else if (receiptData.tax > 0) {
+      rightAlign('IVA incluido:', fmt(receiptData.tax));
+    }
     if (Number(receiptData.discount)) { rightAlign(`${receiptData.discountLabel || 'Combos/Desc.'}:`, `${Number(receiptData.discount) >= 0 ? '-' : '+'}${fmt(Math.abs(Number(receiptData.discount)))}`); }
     if (Number(receiptData.rounding)) { rightAlign('Redondeo:', `${Number(receiptData.rounding) >= 0 ? '+' : '-'}${fmt(Math.abs(Number(receiptData.rounding)))}`); }
     sep();

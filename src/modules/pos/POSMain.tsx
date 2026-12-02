@@ -1573,6 +1573,9 @@ export const POSMain = () => {
         })),
         subtotal: sub,
         tax,
+        /* El IVA por tasa, el mismo que ve el cajero en el modal de cobro: el
+           papel y la pantalla tienen que decir lo mismo. */
+        taxBreakdown,
         total: tot,
         /**
          * TODO lo rebajado, junto: descuentos de línea y combos.

@@ -17,6 +17,7 @@ import { cacheGet, cacheKey } from '@/utils/offlineCache';
 import { useLlamadasMesa, numeroDeEtiqueta } from './useLlamadasMesa';
 import { usePOSPromotions } from '@/hooks/POS/usePOSPromotions';
 import { useCashSession } from '@/hooks/useCashSession';
+import { useExchangeRate } from '@/hooks/useExchangeRate';
 import { PaymentConfirmationModal, type PaymentData } from '@/modules/pos/cashManagement/PaymentConfirmationModal';
 import { cobrarCuenta, type LineaCobro } from '@/services/pos/cobrarCuenta';
 import { AutorizacionPinModal } from '@/components/AutorizacionPinModal';
@@ -176,6 +177,8 @@ export function BillingDashboard() {
     subtotalMostrado: number;
     descuento: number;
     taxAmount: number;
+    /** El IVA por tasa, para la pantalla del cobro y para el papel. */
+    taxBreakdown: Record<number, number>;
     total: number;
     /** `false` = la cuenta no llegó al servidor; se cobra igual y se avisa. */
     guardada: boolean;
@@ -257,6 +260,14 @@ export function BillingDashboard() {
    */
   const { currentSession, refetchSession } = useCashSession();
   /**
+   * EL TIPO DE CAMBIO DEL BCCR, para poder cobrar en dólares.
+   *
+   * El modal de cobro ya sabe cobrar en dólares —es el mismo de Vender— pero
+   * sin la tasa no puede: no tiene con qué convertir. El salón no se la pasaba,
+   * así que el botón de dólares no aparecía por más que el plan lo tuviera.
+   */
+  const { rate: tipoCambio } = useExchangeRate();
+  /**
    * Los medios de pago que el negocio encendió.
    *
    * Sin esto el modal ofrece los predeterminados, y un restaurante que no
@@ -313,6 +324,24 @@ export function BillingDashboard() {
       return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 100;
     } catch { return 100; }
   }, [tenantId]);
+
+  /**
+   * EL IVA POR TASA de la cuenta activa.
+   *
+   * En el salón la tasa es una sola —la de Ajustes— y el servicio va exento,
+   * así que el desglose son dos renglones. Se arma igual en vez de mandar el
+   * total pelado: el papel y la pantalla tienen que poder decir «IVA 13%» y no
+   * «IVA incluido», que con dos tasas no significa nada.
+   */
+  const desgloseIva = (impuesto: number, servicio: number): Record<number, number> => {
+    const pct = Math.round(taxCfg.rate * 100);
+    const bd: Record<number, number> = {};
+    if (taxCfg.enabled && impuesto > 0) bd[pct] = impuesto;
+    /* El servicio del salón va con IVA 0 y se declara así: es una línea más de
+       la factura y Hacienda pide ver su tasa. */
+    if (servicio > 0) bd[0] = 0;
+    return bd;
+  };
 
   const svcCfg = useMemo(() => {
     if (!tenantId) return serviceCfgDe(null);
@@ -696,6 +725,7 @@ export function BillingDashboard() {
       subtotalMostrado: t.neto + t.servicio,
       descuento: t.descuento,
       taxAmount: t.impuesto,
+      taxBreakdown: desgloseIva(t.impuesto, t.servicio),
       total: t.total,
       guardada: subio,
     });
@@ -731,6 +761,7 @@ export function BillingDashboard() {
         subtotal: cobro.subtotal,
         descuento: cobro.descuento,
         taxAmount: cobro.taxAmount,
+        taxBreakdown: cobro.taxBreakdown,
         total: cobro.total,
         pago,
         documentType: tipoDoc,
@@ -1542,6 +1573,7 @@ export function BillingDashboard() {
           })) as any}
           subtotal={cobro.subtotalMostrado}
           taxAmount={cobro.taxAmount}
+          taxBreakdown={cobro.taxBreakdown}
           total={cobro.total}
           taxEnabled={taxCfg.enabled}
           onConfirm={confirmarCobro}
@@ -1555,6 +1587,11 @@ export function BillingDashboard() {
              cobra desde el punto de venta, como hasta ahora. */
           allowCredit={false}
           allowUsd={!!(planFeatures as any).pos_usd}
+          /* Sin la tasa el modal no puede convertir, así que el botón de
+             dólares no aparece aunque el plan lo tenga. */
+          exchangeRate={tipoCambio?.venta}
+          rateStale={!!(tipoCambio as any)?.stale}
+          rateDate={tipoCambio?.date}
           allowPdf={!!(planFeatures as any).invoice_pdf_a4}
         />
       )}

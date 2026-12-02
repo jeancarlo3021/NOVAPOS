@@ -5,6 +5,7 @@ import {
   Zap, Bike, X, Trash2, Plus, Minus, CreditCard, ChefHat, Store, ShoppingBag,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { useExchangeRate } from '@/hooks/useExchangeRate';
 import { OrderCatalogModal } from './OrderCatalogModal';
 import { totalesDeCuenta } from './types';
 import type { BillItem } from './types';
@@ -50,6 +51,8 @@ export const VentaRapida: React.FC<Props> = ({
   tenantId, sessionId, taxEnabled, taxRate, cajeroId, cajeroNombre, onClose, onCobrado,
 }) => {
   const { planFeatures } = useAuth();
+  /* El tipo de cambio del BCCR: sin él el modal no puede cobrar en dólares. */
+  const { rate: tipoCambio } = useExchangeRate();
   const [lineas, setLineas] = useState<Linea[]>([]);
   /**
    * Cómo se entrega. Solo cambia lo que ve la COCINA: el 10 % no va en ningún
@@ -89,6 +92,11 @@ export const VentaRapida: React.FC<Props> = ({
     const extras = (l.modifiers ?? []).reduce((s, m) => s + Number(m.price_delta || 0), 0);
     return (Number(l.unit_price) + extras) * l.quantity;
   };
+
+  /* El IVA por tasa. Acá es una sola —no hay servicio de salón— pero se arma
+     igual para que el papel diga «IVA 13%» y no «IVA incluido». */
+  const desglose = (impuesto: number): Record<number, number> =>
+    (taxEnabled && impuesto > 0) ? { [Math.round(taxRate * 100)]: impuesto } : {};
 
   const t = useMemo(() => totalesDeCuenta({
     subtotal: lineas.reduce((s, l) => s + precioDeLinea(l), 0),
@@ -139,6 +147,7 @@ export const VentaRapida: React.FC<Props> = ({
         lineas: paraCobrar(),
         subtotal: t.neto,
         taxAmount: t.impuesto,
+        taxBreakdown: desglose(t.impuesto),
         total: t.total,
         pago: datos,
         clienteNombre: cliente.trim() || undefined,
@@ -290,6 +299,7 @@ export const VentaRapida: React.FC<Props> = ({
           })) as any}
           subtotal={t.neto}
           taxAmount={t.impuesto}
+          taxBreakdown={desglose(t.impuesto)}
           total={t.total}
           taxEnabled={taxEnabled}
           onConfirm={confirmar}
@@ -301,6 +311,9 @@ export const VentaRapida: React.FC<Props> = ({
              un nombre escrito a mano. Quien venda a crédito usa el POS. */
           allowCredit={false}
           allowUsd={!!(planFeatures as any)?.pos_usd}
+          exchangeRate={tipoCambio?.venta}
+          rateStale={!!(tipoCambio as any)?.stale}
+          rateDate={tipoCambio?.date}
         />
       )}
     </div>

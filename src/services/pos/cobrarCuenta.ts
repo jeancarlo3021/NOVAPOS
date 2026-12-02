@@ -51,6 +51,14 @@ export interface ParamsCobro {
   lineas: LineaCobro[];
   subtotal: number;
   taxAmount: number;
+  /**
+   * El IVA por tasa, para que el tiquete lo desglose.
+   *
+   * `{ 13: 1300, 0: 0 }`. Sin esto el papel informa un solo renglón de «IVA
+   * incluido», que con dos tasas no informa nada: el cliente ve la suma y no
+   * tiene cómo saber qué llevaba cada tasa.
+   */
+  taxBreakdown?: Record<number, number>;
   total: number;
   /**
    * Descuento por promociones, a nivel de comprobante.
@@ -132,7 +140,7 @@ function esDeRed(e: unknown): boolean {
 export async function cobrarCuenta(p: ParamsCobro): Promise<ResultadoCobro> {
   const {
     tenantId, sessionId, lineas, subtotal, taxAmount, total, pago,
-    documentType = 'ticket', clienteNombre, clienteId,
+    documentType = 'ticket', clienteNombre, clienteId, taxBreakdown,
     cajeroId = null, cajeroNombre = null, notas, tableOrderId, mesa, mesero,
     descuento = 0, descuentoLabel = 'Promociones',
   } = p;
@@ -178,7 +186,7 @@ export async function cobrarCuenta(p: ParamsCobro): Promise<ResultadoCobro> {
         subtotal: l.subtotal,
         notes: l.notes ?? undefined,
       })),
-      subtotal, tax: taxAmount, total,
+      subtotal, tax: taxAmount, taxBreakdown, total,
       discount: descuento > 0 ? descuento : undefined,
       discountLabel: descuento > 0 ? descuentoLabel : undefined,
       notes: notaFinal,
