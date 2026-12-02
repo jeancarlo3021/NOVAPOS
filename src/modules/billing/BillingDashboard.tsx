@@ -27,6 +27,7 @@ import { CashCloseModal } from '@/modules/pos/cashManagement/CashCloseModal';
 import { VoidInvoiceModal } from '@/modules/pos/VoidInvoiceModal';
 import { ReservacionesModal } from './ReservacionesModal';
 import { VentaRapida } from './VentaRapida';
+import { DescuentoModal } from './DescuentoModal';
 import { estimarPromosDeCuenta } from '@/services/promotions/promotionsService';
 import { BarraLlamadas } from './BarraLlamadas';
 
@@ -192,6 +193,8 @@ export function BillingDashboard() {
    * se pierde y hay que volver a ponerlo.
    */
   const [descuentos, setDescuentos] = useState<Record<string, number>>({});
+  /** El modal del descuento está abierto. */
+  const [pidiendoDescuento, setPidiendoDescuento] = useState(false);
   /** Pidiendo el PIN para un descuento sobre el tope. */
   const [pidiendoPinDesc, setPidiendoPinDesc] = useState<number | null>(null);
   /**
@@ -734,18 +737,43 @@ export function BillingDashboard() {
    * explicar es lo que hace que el descuento termine pasando por fuera del
    * sistema, de palabra, y sin quedar en ninguna parte.
    */
-  const pedirDescuento = () => {
-    if (!activeBill) return;
-    const actual = descuentos[activeBill.id] ?? 0;
-    const txt = window.prompt(
-      `Descuento para ${activeSpotLabel || 'esta cuenta'} (%)\n`
-      + (topeDescuento < 100 ? `Hasta ${topeDescuento}% sin autorización.` : ''),
-      actual ? String(actual) : '');
-    if (txt === null) return;
-    const pct = Math.max(0, Math.min(100, Number(String(txt).replace(',', '.')) || 0));
-    if (pct === 0) { aplicarDescuento(0); return; }
-    if (pct > topeDescuento) { setPidiendoPinDesc(pct); return; }
-    aplicarDescuento(pct);
+  const pedirDescuento = () => { if (activeBill) setPidiendoDescuento(true); };
+
+  /**
+   * Los montos de un descuento ANTES de aplicarlo, para que el modal los
+   * muestre.
+   *
+   * Usa `totalesDeCuenta` —la misma del panel, del papel y del cobro— porque
+   * el descuento también mueve el servicio y el IVA: una fórmula aparte daría
+   * un «queda en» distinto del que después se cobra.
+   */
+  const totalesConDescuento = (pct: number) => {
+    if (!activeBill) return { descuento: 0, total: 0 };
+    const sub = billSubtotal(activeBill);
+    const promosCuenta = estimarPromosDeCuenta(
+      activeBill.items.map(it => ({
+        product_id: it.product_id ?? '',
+        category_id: it.category_id ?? null,
+        unit_price: it.quantity ? billItemTotal(it) / it.quantity : 0,
+        quantity: it.quantity,
+        iva_pct: taxCfg.enabled ? Math.round(taxCfg.rate * 100) : 0,
+        suelta: !it.product_id,
+      })),
+      promociones,
+    );
+    const t = totalesDeCuenta({
+      subtotal: sub,
+      descuentoPromos: promosCuenta.descuento,
+      descuentoPct: pct,
+      isDelivery: activeBill.is_delivery,
+      svc: svcCfg,
+      sinServicio: !!sinServicio[activeBill.id],
+      taxEnabled: taxCfg.enabled,
+      taxRate: taxCfg.rate,
+    });
+    /* Solo el MANUAL: el de las promociones no lo está decidiendo nadie en
+       este momento y mezclarlos haría parecer que el mesero bajó más. */
+    return { descuento: t.descManual, total: t.total };
   };
 
   /**
@@ -1227,6 +1255,25 @@ export function BillingDashboard() {
           detalle={`Descuento del ${pidiendoPinDesc}% — el tope del salón es ${topeDescuento}%`}
           onCancel={() => setPidiendoPinDesc(null)}
           onAuthorize={() => { aplicarDescuento(pidiendoPinDesc); setPidiendoPinDesc(null); }}
+        />
+      )}
+
+      {/* EL DESCUENTO. Era un `window.prompt` del navegador: sin teclado
+          numérico en la tablet y sin decir cuánto se baja ni en cuánto queda
+          la cuenta. */}
+      {pidiendoDescuento && activeBill && (
+        <DescuentoModal
+          etiqueta={activeSpotLabel || 'esta cuenta'}
+          actual={descuentos[activeBill.id] ?? 0}
+          tope={topeDescuento}
+          calcular={totalesConDescuento}
+          onCancel={() => setPidiendoDescuento(false)}
+          onAplicar={(pct) => {
+            setPidiendoDescuento(false);
+            /* Sobre el tope no se recorta en silencio: lo autoriza alguien. */
+            if (pct > topeDescuento) { setPidiendoPinDesc(pct); return; }
+            aplicarDescuento(pct);
+          }}
         />
       )}
 
