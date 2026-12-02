@@ -195,6 +195,8 @@ export function BillingDashboard() {
   const [descuentos, setDescuentos] = useState<Record<string, number>>({});
   /** El modal del descuento está abierto. */
   const [pidiendoDescuento, setPidiendoDescuento] = useState(false);
+  /** Plato que se quiere borrar y que la cocina YA tiene. */
+  const [anularPlato, setAnularPlato] = useState<null | { item: BillItem; ronda: number }>(null);
   /** Pidiendo el PIN para un descuento sobre el tope. */
   const [pidiendoPinDesc, setPidiendoPinDesc] = useState<number | null>(null);
   /**
@@ -497,11 +499,65 @@ export function BillingDashboard() {
     }));
   };
 
-  const removeItem = (itemId: string) => {
+  /** Saca las líneas de la cuenta, sin preguntar nada. */
+  const quitarLineas = (ids: Set<string>) => {
     if (!activeBill) return;
     setBills(prev => prev.map(b => b.id === activeBill.id
-      ? { ...b, items: b.items.filter(it => it.id !== itemId) }
+      ? { ...b, items: b.items.filter(it => !ids.has(it.id)) }
       : b));
+  };
+
+  /**
+   * BORRAR UN PLATO: si la cocina YA lo tiene, hay que avisarle.
+   *
+   * Un plato que se borra después de mandarse sigue cocinándose: el papel ya
+   * salió y nadie le dijo nada a nadie. El resultado es comida hecha que no se
+   * cobra, y el cocinero reclamándole al mesero.
+   *
+   * Si la línea todavía no tiene ronda, la cocina no la vio nunca: se borra y
+   * listo, preguntar ahí sería un paso de más veinte veces por turno.
+   */
+  const removeItem = (itemId: string) => {
+    if (!activeBill) return;
+    const linea = activeBill.items.find(it => it.id === itemId);
+    if (!linea) return;
+    if (!Number(linea.ronda)) { quitarLineas(new Set([itemId])); return; }
+    setAnularPlato({ item: linea, ronda: Number(linea.ronda) });
+  };
+
+  /**
+   * ANULAR en la cocina, y recién después sacarlo de la cuenta.
+   *
+   * En ese orden a propósito: si el papel de anulación no sale, la línea se
+   * queda en la cuenta. Borrarla igual dejaría una cuenta que no cobra algo
+   * que la cocina sí está preparando —lo peor de los dos mundos— y nadie se
+   * enteraría de que hay que ir a avisar a mano.
+   */
+  const confirmarAnulacion = async (que: 'plato' | 'ronda') => {
+    const info = anularPlato;
+    if (!info || !activeBill) return;
+    const lineas = que === 'ronda'
+      ? activeBill.items.filter(it => Number(it.ronda) === info.ronda)
+      : [info.item];
+    setGuardando('mandando');
+    try {
+      await mandarACocina(lineas, { ronda: info.ronda, anulacion: true });
+      quitarLineas(new Set(lineas.map(l => l.id)));
+      setAnularPlato(null);
+      setAviso(que === 'ronda'
+        ? `Ronda ${info.ronda} anulada en cocina · ${lineas.length} línea(s)`
+        : `«${info.item.name}» anulado en cocina`);
+      setTimeout(() => setAviso(''), 5000);
+    } catch (e) {
+      /* La línea NO se borra: hay que ir a avisarle a cocina a mano. */
+      setAnularPlato(null);
+      alert('La anulación NO se pudo imprimir: '
+        + (e instanceof Error ? e.message : 'error')
+        + '\n\nEl plato sigue en la cuenta y la cocina lo sigue preparando. '
+        + 'Avisale a mano y volvé a intentarlo.');
+    } finally {
+      setGuardando(null);
+    }
   };
 
   /**
@@ -811,7 +867,7 @@ export function BillingDashboard() {
    */
   const mandarACocina = async (
     lineas: BillItem[],
-    opciones: { ronda?: number; reimpresion?: boolean } = {},
+    opciones: { ronda?: number; reimpresion?: boolean; anulacion?: boolean } = {},
   ) => {
     if (!activeBill || !tenantId || lineas.length === 0) return;
     const { posPrinterService } = await import('@/services/pos/posPrinterService');
@@ -870,6 +926,7 @@ export function BillingDashboard() {
         waiter: mesero,
         round: opciones.ronda,
         reimpresion: opciones.reimpresion,
+        anulacion: opciones.anulacion,
         /* Para la pantalla de cocina: la misma referencia que el papel, para
            poder cotejar una pantalla con un tiquete que alguien trae en la
            mano, y de dónde vino, para saber a quién reclamarle. */
@@ -1256,6 +1313,54 @@ export function BillingDashboard() {
           onCancel={() => setPidiendoPinDesc(null)}
           onAuthorize={() => { aplicarDescuento(pidiendoPinDesc); setPidiendoPinDesc(null); }}
         />
+      )}
+
+      {/* BORRAR UN PLATO QUE LA COCINA YA TIENE.
+          Dos salidas, porque las dos pasan: se cayó UN plato («se equivocó el
+          mesero», «el cliente lo cambió») o se cae la ronda entera («se
+          levantaron», «era de la otra mesa»). */}
+      {anularPlato && (
+        <div className="fixed inset-0 z-[70] bg-black/60 flex items-center justify-center p-4"
+          onClick={() => setAnularPlato(null)}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm" onClick={e => e.stopPropagation()}>
+            <div className="px-5 py-4 border-b border-gray-100">
+              <h3 className="font-black text-gray-900 flex items-center gap-2">
+                <Ban size={17} className="text-red-600" /> La cocina ya tiene este plato
+              </h3>
+              <p className="text-xs text-gray-500 mt-0.5">
+                Se mandó en la ronda {anularPlato.ronda}. Si lo borrás sin avisar, lo siguen
+                preparando.
+              </p>
+            </div>
+            <div className="p-3 space-y-2">
+              <button onClick={() => void confirmarAnulacion('plato')}
+                disabled={guardando === 'mandando'}
+                className="w-full text-left px-4 py-3 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white">
+                <p className="font-black text-sm">Anular solo «{anularPlato.item.name}»</p>
+                <p className="text-[11px] opacity-90">
+                  Sale un papel de ANULACIÓN con ese plato y se quita de la cuenta
+                </p>
+              </button>
+              <button onClick={() => void confirmarAnulacion('ronda')}
+                disabled={guardando === 'mandando'}
+                className="w-full text-left px-4 py-3 rounded-xl border-2 border-red-200 hover:bg-red-50 disabled:opacity-50">
+                <p className="font-black text-sm text-red-700">
+                  Anular toda la ronda {anularPlato.ronda}
+                </p>
+                <p className="text-[11px] text-gray-500">
+                  {activeBill?.items.filter(it => Number(it.ronda) === anularPlato.ronda).length} línea(s):
+                  se anulan en cocina y salen de la cuenta
+                </p>
+              </button>
+            </div>
+            <div className="px-3 pb-3">
+              <button onClick={() => setAnularPlato(null)}
+                className="w-full py-2.5 rounded-xl border-2 border-gray-200 text-gray-600 font-bold text-sm hover:bg-gray-50">
+                Dejarlo como está
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* EL DESCUENTO. Era un `window.prompt` del navegador: sin teclado

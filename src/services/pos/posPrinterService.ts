@@ -2851,6 +2851,8 @@ export class POSPrinterService {
       round?: number;
       /** Este papel ya salió antes: va marcado para que cocina no cocine doble. */
       reimpresion?: boolean;
+      /** Estos platos se ANULAN: la cocina tiene que dejar de prepararlos. */
+      anulacion?: boolean;
       /** La referencia legible de la cuenta («M4-1432»), para la pantalla. */
       ref?: string;
       /** De dónde vino: 'salon' | 'mesas' | 'pos' | 'ventanita'. */

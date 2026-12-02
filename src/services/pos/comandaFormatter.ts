@@ -57,6 +57,17 @@ export interface ComandaData {
    * que ya hizo hace veinte minutos.
    */
   reimpresion?: boolean;
+  /**
+   * ANULACIÓN: estos platos YA NO se preparan.
+   *
+   * Un plato que se borra de la cuenta después de mandarse a cocina sigue
+   * cocinándose: el papel ya salió y nadie le avisó a nadie. El resultado es
+   * comida hecha que no se cobra, y al cocinero reclamándole al mesero.
+   *
+   * Es el papel más importante de todos los que salen a cocina, porque pide
+   * DEJAR de hacer algo que ya está en marcha. Va marcado de arriba a abajo.
+   */
+  anulacion?: boolean;
 }
 
 // ── ESC/POS byte builder ──────────────────────────────────────────────────────
@@ -75,18 +86,51 @@ export function formatComanda(data: ComandaData, charWidth = 42): Uint8Array {
   const doubleSize = (on: boolean) =>
     push(0x1d, 0x21, on ? 0x11 : 0x00); // double width + height
   /**
-   * Doble ALTO, ancho normal: para los detalles del plato.
+   * LA LETRA DEL CUERPO: grande, pero SIN ESTIRAR.
    *
-   * Es la diferencia entre un detalle legible de lejos y uno que hay que
-   * acercarse a leer. Se usa el doble alto y no el doble ancho porque el ancho
-   * doble deja 21 caracteres por renglón y «TERMINO: TRES CUARTOS» ya no cabe.
+   * Antes el plato y los detalles iban en doble ALTO —ancho normal, alto
+   * doble— y la letra salía estirada, como alargada a la fuerza. Se leía de
+   * lejos pero se leía mal.
+   *
+   * Ahora van en el tamaño natural de la Fuente A, en negrita. La Fuente A es
+   * de 12×24 puntos contra los 9×17 de la B: en muchas impresoras la B es la
+   * de fábrica, y es justo la que se ve angosta y alta. Seleccionarla a mano
+   * (abajo, en el init) ya hace el texto un tercio más ancho sin deformar
+   * nada.
+   *
+   * Lo que sigue en doble tamaño es lo que se mira de LEJOS y es corto: el
+   * nombre de la estación, el identificador, «PARA LLEVAR», la ronda y la
+   * cantidad de cada plato. Esos van en doble ancho Y alto, que es cuadrado y
+   * no deforma la letra.
    */
-  const doubleHeight = (on: boolean) =>
-    push(0x1d, 0x21, on ? 0x01 : 0x00);
+  const cuerpo = (on: boolean) => bold(on);
 
   // ── Init ──
   push(0x1b, 0x40); // ESC @ reset
   push(0x1b, 0x74, 0x00); // CP437 charset
+  /* ESC M 0 — Fuente A (12×24). Sin esto manda la de fábrica, que en varias
+     impresoras es la B (9×17): angosta y alta, la que se ve «alargada». */
+  push(0x1b, 0x4d, 0x00);
+
+  /**
+   * ANULACIÓN: lo PRIMERO del papel, antes del nombre de la estación.
+   *
+   * Si la cocina lee «COCINA / Mesa 4 / 2x Casado» y la marca viene después,
+   * ya empezó a leerlo como un pedido. Un papel que pide DEJAR de cocinar algo
+   * que está en marcha no puede parecerse al que pide cocinarlo, ni en el
+   * primer renglón.
+   */
+  if (data.anulacion) {
+    align('center');
+    bold(true);
+    doubleSize(true);
+    text('** ANULACION **'); nl();
+    doubleSize(false);
+    text('NO PREPARAR LO DE ABAJO'); nl();
+    bold(false);
+    align('left');
+    sep('*');
+  }
 
   // ── Header ──
   sep('=');
@@ -126,7 +170,7 @@ export function formatComanda(data: ComandaData, charWidth = 42): Uint8Array {
   }
 
   // REIMPRESIÓN, antes que nada: si la cocina no lee esto, cocina de nuevo.
-  if (data.reimpresion) {
+  if (data.reimpresion && !data.anulacion) {
     bold(true);
     doubleSize(true);
     text('** REIMPRESION **'); nl();
@@ -189,10 +233,8 @@ export function formatComanda(data: ComandaData, charWidth = 42): Uint8Array {
     doubleSize(true);
     text(`${item.quantity}x`);
     doubleSize(false);
-    doubleHeight(true);
     const nameStr = item.name.substring(0, charWidth - 4);
     text(` ${nameStr}`); nl();
-    doubleHeight(false);
     bold(false);
 
     /**
@@ -212,18 +254,16 @@ export function formatComanda(data: ComandaData, charWidth = 42): Uint8Array {
     for (const d of detalles) {
       const marca = d.clase === 'termino' ? '>>' : d.clase === 'sin' ? '!!' : '+';
       // «TERMINO:» no se repite si la opción ya lo dice («Termino medio»).
-      const cuerpo = d.clase === 'termino' && !d.texto.includes('TERMINO')
+      const textoDetalle = d.clase === 'termino' && !d.texto.includes('TERMINO')
         ? `TERMINO: ${d.texto}`
         : d.texto;
-      doubleHeight(true);
-      // El término y las exclusiones, además, en negrita: son las dos que
-      // cuestan un plato si se leen mal.
-      if (d.clase !== 'acompanamiento') bold(true);
-      for (const linea of envolver(`${marca} ${cuerpo}`, charWidth, 3)) {
+      /* El término y las exclusiones en negrita: son las dos que cuestan un
+         plato si se leen mal. Los acompañamientos, en texto normal. */
+      cuerpo(d.clase !== 'acompanamiento');
+      for (const linea of envolver(`${marca} ${textoDetalle}`, charWidth, 3)) {
         text(linea); nl();
       }
-      if (d.clase !== 'acompanamiento') bold(false);
-      doubleHeight(false);
+      cuerpo(false);
     }
 
     // Aire entre platos: sin esto, el detalle de uno se lee como del siguiente.
@@ -231,6 +271,20 @@ export function formatComanda(data: ComandaData, charWidth = 42): Uint8Array {
   }
 
   sep('=');
+
+  /* La marca también al PIE. Una comanda de tres platos se lee por el medio
+     —la cocina busca su plato— y el encabezado se le queda arriba, fuera de la
+     vista. Lo que pide dejar de cocinar no puede depender de eso. */
+  if (data.anulacion) {
+    align('center');
+    bold(true);
+    doubleSize(true);
+    text('** ANULADO **'); nl();
+    doubleSize(false);
+    bold(false);
+    align('left');
+    sep('*');
+  }
 
   // Feed & cut
   push(0x0a, 0x0a, 0x0a);
