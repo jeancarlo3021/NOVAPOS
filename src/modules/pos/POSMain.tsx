@@ -1671,6 +1671,8 @@ export const POSMain = () => {
           serviceMode: windowMode
             ? (isDeliveryMode ? 'llevar' : 'aca')
             : (tableOrderToClose.current ? 'mesa' : undefined),
+          ref: invoiceNumber,
+          source: windowMode ? 'ventanita' : 'pos',
         },
       ).catch(err => {
         /**
@@ -1730,6 +1732,8 @@ export const POSMain = () => {
              En el cobro automático de más arriba no, porque una tienda sin
              impresora de cocina no quiere un error en cada venta. */
           exigirImpresora: true,
+          ref: label,
+          source: windowMode ? 'ventanita' : 'pos',
         },
       );
       setSuccess('Pedido enviado a cocina');

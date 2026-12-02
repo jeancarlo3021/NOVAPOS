@@ -188,6 +188,7 @@ export interface PlanFeatures {
    * ninguna otra.
    */
   loyalty: boolean;
+  kitchen_display: boolean;
   // ── Módulos principales ────────────────────────────────────────────────────
   pos: boolean;
   inventory: boolean;
@@ -376,6 +377,7 @@ export interface PlanFeatures {
 export const DEFAULT_FEATURES: PlanFeatures = {
   /* Puntos y sellos se vende aparte: no viene en el plan base. */
   loyalty: false,
+  kitchen_display: false,
   pos: true,
   inventory: false,
   reports: false,
@@ -483,6 +485,7 @@ export const DEFAULT_FEATURES: PlanFeatures = {
 
 export const FULL_FEATURES: PlanFeatures = {
   loyalty: true,
+  kitchen_display: true,
   pos: true,
   inventory: true,
   reports: true,

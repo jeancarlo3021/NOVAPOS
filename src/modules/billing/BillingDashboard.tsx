@@ -788,6 +788,11 @@ export function BillingDashboard() {
         waiter: mesero,
         round: opciones.ronda,
         reimpresion: opciones.reimpresion,
+        /* Para la pantalla de cocina: la misma referencia que el papel, para
+           poder cotejar una pantalla con un tiquete que alguien trae en la
+           mano, y de dónde vino, para saber a quién reclamarle. */
+        ref: refDeCuenta(activeBill, activeSpotLabel),
+        source: 'salon',
         // El mesero lo pidió: si no se puede imprimir, tiene que saberlo.
         exigirImpresora: true,
       },

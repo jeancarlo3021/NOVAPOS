@@ -82,6 +82,7 @@ const D150Report               = lazy(() => import('./modules/hacienda/D150Repor
 const FeposMain                = lazy(() => import('./modules/hacienda/FeposMain').then(m => ({ default: m.FeposMain })));
 const FacturasProgramadas      = lazy(() => import('./modules/invoice/FacturasProgramadas').then(m => ({ default: m.FacturasProgramadas })));
 const PuntosMain               = lazy(() => import('./modules/puntos/PuntosMain').then(m => ({ default: m.PuntosMain })));
+const KitchenDisplay           = lazy(() => import('./modules/kitchen/KitchenDisplay').then(m => ({ default: m.KitchenDisplay })));
 const TarjetaPublica           = lazy(() => import('./modules/puntos/TarjetaPublica').then(m => ({ default: m.TarjetaPublica })));
 const AltaTarjeta              = lazy(() => import('./modules/puntos/TarjetaPublica').then(m => ({ default: m.AltaTarjeta })));
 const SellarTarjeta            = lazy(() => import('./modules/puntos/TarjetaPublica').then(m => ({ default: m.SellarTarjeta })));
@@ -172,6 +173,11 @@ function AppContent() {
                   que va detrás de su propia función del plan. */}
               <Route path="/puntos" element={
                 <PlanGuard feature="loyalty"><PuntosMain /></PlanGuard>
+              } />
+              {/* Pantalla de cocina: las comandas en una pantalla. Se vende
+                  aparte porque no todo negocio tiene cocina. */}
+              <Route path="/cocina" element={
+                <PlanGuard feature="kitchen_display"><KitchenDisplay /></PlanGuard>
               } />
               <Route path="/proformas" element={
                 <PlanGuard feature="proformas"><ProformasDashboard /></PlanGuard>

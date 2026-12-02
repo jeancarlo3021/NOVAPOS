@@ -88,6 +88,7 @@ const ALL_TILES: Tile[] = [
   { feature: 'purchases',        label: 'Compras',         icon: ClipboardList, path: '/purchases',        bg: 'from-cyan-500 to-sky-600'         },
   { feature: 'promotions',       label: 'Promociones',     icon: Tag,           path: '/promotions',       bg: 'from-violet-500 to-purple-600'    },
   { feature: 'loyalty',          label: 'Puntos y sellos', icon: Stamp,         path: '/puntos',           bg: 'from-emerald-500 to-teal-600'     },
+  { feature: 'kitchen_display',  label: 'Pantalla de cocina', icon: ChefHat,    path: '/cocina',           bg: 'from-orange-500 to-amber-600'     },
   { feature: 'customers',        label: 'Clientes',        icon: UserCircle,    path: '/customers',        bg: 'from-teal-500 to-cyan-600'        },
   { feature: 'distribution',     label: 'Distribución',    icon: Truck,         path: '/distribution',     bg: 'from-cyan-500 to-blue-600'        },
   { feature: 'distribution',     label: 'Repartidor',      icon: PackageCheck,  path: '/driver',           bg: 'from-blue-500 to-indigo-600'      },

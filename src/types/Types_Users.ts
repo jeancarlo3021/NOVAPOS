@@ -172,6 +172,7 @@ export type UserModule =
   | 'customers' | 'restaurant' | 'recipes' | 'distribution'
   /** Puntos y sellos: sellar, canjear y dar tarjetas. */
   | 'loyalty'
+  | 'kitchen_display'
   /** Portal del cliente: crear el enlace de un cliente y la hora de corte. */
   | 'portal_cliente'
   /* La bandeja de pedidos del enlace, en tres permisos: entrar, ver el

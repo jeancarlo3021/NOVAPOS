@@ -2761,6 +2761,54 @@ export class POSPrinterService {
   }
 
   /**
+   * MANDA LA COMANDA A LA PANTALLA DE COCINA.
+   *
+   * Devuelve `true` si la pantalla la recibió. Ese dato importa: es lo que
+   * permite no tratar «no hay impresora» como un error en un negocio que
+   * trabaja solo con pantalla.
+   *
+   * Los detalles de cada plato se clasifican ACÁ, con la misma función que usa
+   * el papel, y se guardan ya ordenados. Si la pantalla los clasificara por su
+   * cuenta, el día que cambie una regla —qué cuenta como término, qué como
+   * exclusión— el papel y la pantalla dirían cosas distintas del mismo plato.
+   */
+  private async enviarAPantallaCocina(
+    items: ComandaItem[],
+    context?: {
+      tableInfo?: string; orderNumber?: number | string; bipper?: string;
+      serviceMode?: 'aca' | 'llevar' | 'mesa'; waiter?: string; round?: number;
+      ref?: string; station?: string; source?: string;
+    },
+  ): Promise<boolean> {
+    if (items.length === 0) return false;
+    const { detallesOrdenados } = await import('./detallesComanda');
+    const { apiFetch } = await import('@/lib/api');
+    const r = await apiFetch<{ ok?: boolean; available?: boolean }>('/kitchen-tickets', {
+      method: 'POST',
+      body: JSON.stringify({
+        ref: context?.ref ?? null,
+        station: context?.station ?? null,
+        table_info: context?.tableInfo ?? null,
+        order_number: context?.orderNumber ?? null,
+        bipper: context?.bipper ?? null,
+        waiter: context?.waiter ?? null,
+        round: context?.round ?? null,
+        service_mode: context?.serviceMode ?? null,
+        source: context?.source ?? null,
+        items: items.map(it => ({
+          name: it.name,
+          quantity: it.quantity,
+          detalles: detallesOrdenados(it.notes, it.modifiers),
+        })),
+      }),
+    });
+    /* `available: false` = la tabla no existe todavía (migración sin correr).
+       No es un error del que haya que avisar en la caja, pero tampoco es un
+       «sí, la cocina lo tiene». */
+    return r?.ok === true;
+  }
+
+  /**
    * Print a comanda (kitchen/bar ticket) to all active comanda printers.
    * Fire-and-forget safe — caller should catch errors separately.
    */
@@ -2782,6 +2830,10 @@ export class POSPrinterService {
       round?: number;
       /** Este papel ya salió antes: va marcado para que cocina no cocine doble. */
       reimpresion?: boolean;
+      /** La referencia legible de la cuenta («M4-1432»), para la pantalla. */
+      ref?: string;
+      /** De dónde vino: 'salon' | 'mesas' | 'pos' | 'ventanita'. */
+      source?: string;
       /**
        * `true` = alguien PIDIÓ mandar a cocina y hay que fallar si no se puede.
        *
@@ -2795,11 +2847,20 @@ export class POSPrinterService {
     },
   ): Promise<void> {
     const cfg = await this.loadReceiptConfig(tenantId);
+
     const comandaPrinters = (cfg.printers ?? []).filter(
       p => p.type === 'comanda' && p.is_active,
     );
     if (comandaPrinters.length === 0) {
-      if (context?.exigirImpresora) {
+      /**
+       * Sin impresoras de cocina, la pantalla es el único camino.
+       *
+       * Y es un camino legítimo: hay restaurantes que trabajan solo con
+       * pantalla. Si la recibió, la cocina SÍ se enteró del pedido y no hay por
+       * qué gritarle al mesero por una impresora que ese negocio no usa.
+       */
+      const enPantalla = await this.enviarAPantallaCocina(items, context).catch(() => false);
+      if (context?.exigirImpresora && !enPantalla) {
         const hayInactivas = (cfg.printers ?? []).some(p => p.type === 'comanda');
         throw new Error(hayInactivas
           ? 'La impresora de cocina está INACTIVA. Activala en Configuración → Factura.'
@@ -2917,6 +2978,21 @@ export class POSPrinterService {
         + '. Asignale su categoría a una impresora en Configuración → Comandas, '
         + 'o dejá una impresora sin nada asignado para que reciba lo que sobre.');
     }
+
+    /**
+     * LA PANTALLA, con el MISMO reparto que el papel.
+     *
+     * Una comanda de pantalla por estación, con los platos que esa estación
+     * recibiría impresos. Mandar todo junto a una sola pantalla haría que la
+     * barra viera los platos fuertes y la cocina las cervezas, que es justo lo
+     * que el reparto existe para evitar.
+     *
+     * En silencio si falla, y sin esperar nada de ella: el papel tiene que
+     * salir igual. La pantalla es un camino más, no un requisito del otro.
+     */
+    void Promise.all(jobs.map(j => this.enviarAPantallaCocina(j.its, {
+      ...context, station: j.printer.label,
+    }).catch(() => false)));
 
     if (jobs.length === 0) return;
 
