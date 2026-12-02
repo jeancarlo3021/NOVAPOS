@@ -173,6 +173,9 @@ export const RouteRun: React.FC = () => {
     /* La cuenta por cobrar no se creó: hay que decirlo ahora. La entrega ya
        está hecha y ese crédito, si nadie lo anota, no existe para nadie. */
     if (inv?.aviso_cxc) alert(inv.aviso_cxc);
+    /* Lo que no se descontó del camión: si no se dice ahora, el cierre lo
+       cuenta como sobrante y devuelve al inventario algo ya vendido. */
+    if (inv?.stock_warning) alert(inv.stock_warning);
     const now = new Date();
     const data = {
       invoiceNumber: inv?.invoice_number ?? '',

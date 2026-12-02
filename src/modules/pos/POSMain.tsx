@@ -2008,6 +2008,10 @@ export const POSMain = () => {
            cobrar, el cliente aparece al día y nadie la va a cobrar. Se avisa
            acá y no en un log. */
         if ((invoice as any)?.cxc_warning) setError(String((invoice as any).cxc_warning));
+        /* EL INVENTARIO QUE NO BAJÓ. Se dice acá y no en un registro del
+           servidor: es el único momento en que alguien puede arreglarlo
+           sabiendo de qué venta se trata. */
+        if ((invoice as any)?.stock_warning) setError(String((invoice as any).stock_warning));
 
         // "Cobrar y descargar": la factura en A4 para el cliente que necesita
         // respaldo en hoja. No bloquea la venta si el PDF falla.

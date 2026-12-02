@@ -565,6 +565,9 @@ function VerifyDeliverModal({ order, onClose, onDelivered, onPrint }: {
          puerta del cliente: la mercadería ya salió del camión y, si nadie
          anota el crédito, esa deuda no existe en ninguna parte. */
       if (inv?.aviso_cxc) alert(inv.aviso_cxc);
+      /* Lo que no se descontó del camión: si no se dice ahora, el cierre lo
+         cuenta como sobrante y devuelve al inventario algo ya vendido. */
+      if (inv?.stock_warning) alert(inv.stock_warning);
     } finally { setSaving(false); }
   };
 
