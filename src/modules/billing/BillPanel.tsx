@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { fmtCRTime } from '@/utils/crDate';
 import {
   Receipt, User, Plus, Trash2, X, CreditCard, MapPin,
@@ -54,7 +53,6 @@ interface Props {
   feDisponible?: boolean;
   onStartBill?: () => void;             // crear cuenta para el spot seleccionado
   onUpdate: (patch: Partial<Bill>) => void;
-  onAddItem: (name: string, price: number) => void;
   onOpenCatalog?: () => void;
   onSplit?: () => void;
   onSendKitchen?: () => void;
@@ -110,7 +108,7 @@ export function BillPanel({
   bill, spotsById, addingSpot, taxEnabled = false, taxRate = 0, promociones = [],
   serviceCfg, etiquetaMesa, descuentoPct = 0, onDescuento, clienteFe, onCliente,
   tipoDoc = 'ticket', onTipoDoc, feDisponible,
-  onStartBill, onUpdate, onAddItem, onOpenCatalog, onSplit, onSendKitchen, onUpdateItemQty, onRemoveItem,
+  onStartBill, onUpdate, onOpenCatalog, onSplit, onSendKitchen, onUpdateItemQty, onRemoveItem,
   onRemoveSpot, onStartAddSpot, onCancelAddSpot, onCharge, onCancelBill,
   emptyMessage = 'Selecciona una mesa o silla en el mapa',
   guardando = null, pendientes = 0, aviso = '',
@@ -130,8 +128,6 @@ export function BillPanel({
   const caja = apilado
     ? 'w-full lg:w-96 border-t lg:border-t-0 lg:border-l max-h-[55vh] lg:max-h-none lg:shrink-0'
     : 'w-80 xl:w-96 border-l shrink-0';
-  const [itemName, setItemName] = useState('');
-  const [itemPrice, setItemPrice] = useState<string>('');
 
   if (!bill) {
     return (
@@ -234,16 +230,6 @@ export function BillPanel({
   const tax = t.impuesto;
   const total = t.total;
 
-  const handleAddItem = (e: React.FormEvent) => {
-    e.preventDefault();
-    const name = itemName.trim();
-    const price = parseFloat(itemPrice);
-    if (!name || !price || price <= 0) return;
-    onAddItem(name, price);
-    setItemName('');
-    setItemPrice('');
-  };
-
   return (
     <aside className={`${caja} bg-white border-gray-200 flex flex-col overflow-y-auto`}>
 
@@ -265,36 +251,18 @@ export function BillPanel({
         </button>
       </div>
 
-      {/* Cliente, en una sola línea.
-          El rótulo arriba y el campo abajo gastaban 80 px de alto para un
-          dato OPCIONAL. En una tablet acostada esos 80 px salían del pedido,
-          que es lo único que el mesero de verdad necesita ver. */}
-      <div className="px-5 py-2 border-b border-gray-100 shrink-0 flex items-center gap-2">
-        <User size={13} className="text-gray-400 shrink-0" />
-        <input
-          type="text"
-          value={bill.customer_name ?? ''}
-          onChange={e => onUpdate({ customer_name: e.target.value })}
-          placeholder="Cliente (opcional)"
-          className="flex-1 min-w-0 px-2 h-8 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-emerald-400"
-        />
-      </div>
-
       {/* Spots */}
       <div className="px-5 py-2 border-b border-gray-100 shrink-0">
+        {/* Solo la lista. Unir y mover bajaron a la par de «Agregar del menú»:
+            es donde el mesero ya tiene la mano cuando atiende la mesa. */}
         <div className="flex items-center justify-between mb-1.5">
           <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider flex items-center gap-1">
             <MapPin size={11} /> Sitios ({bill.spots.length})
           </p>
-          {addingSpot ? (
+          {addingSpot && (
             <button onClick={onCancelAddSpot}
               className="text-[10px] font-bold text-amber-600 hover:text-amber-700">
               Cancelar
-            </button>
-          ) : (
-            <button onClick={onStartAddSpot}
-              className="text-[10px] font-bold text-blue-600 hover:text-blue-700 flex items-center gap-0.5">
-              <Plus size={10} /> Unir otro
             </button>
           )}
         </div>
@@ -366,20 +334,6 @@ export function BillPanel({
             <UserCog size={12} /> Cambiar
           </button>
         )}
-        {onMudar && (
-          mudando ? (
-            <button onClick={onCancelarMudanza}
-              className="h-8 px-2.5 rounded-lg border-2 border-blue-300 bg-blue-50 text-[11px] font-black text-blue-700">
-              Cancelar
-            </button>
-          ) : (
-            <button onClick={onMudar}
-              title="Pasar esta cuenta a otra mesa"
-              className="h-8 px-2.5 rounded-lg border border-gray-200 text-[11px] font-bold text-gray-600 hover:bg-gray-50 inline-flex items-center gap-1">
-              <ArrowLeftRight size={12} /> Mover
-            </button>
-          )
-        )}
       </div>
 
       {/* Items.
@@ -450,34 +404,50 @@ export function BillPanel({
         )}
       </div>
 
-      {/* Agregar productos */}
+      {/* AGREGAR PEDIDO, y al lado lo de la mesa.
+          Unir una mesa y mover la cuenta estaban arriba, en dos lugares
+          distintos y lejos de la mano: el mesero está acá abajo, agregando
+          platos, y es acá donde se da cuenta de que la mesa se juntó con la
+          de al lado o que el cliente se cambió de lugar. */}
       <div className="px-5 py-3 border-t border-gray-100 shrink-0 space-y-2 bg-gray-50">
-        {onOpenCatalog && (
-          <button onClick={onOpenCatalog}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black transition">
-            <UtensilsCrossed size={15} /> Agregar del menú
-          </button>
-        )}
-        {/* Quick add manual (fallback) */}
-        <details className="group">
-          <summary className="text-[10px] font-bold text-gray-400 uppercase tracking-wider cursor-pointer hover:text-gray-600">
-            + Item manual rápido
-          </summary>
-          <form onSubmit={handleAddItem} className="mt-2 grid grid-cols-3 gap-2">
-            <input type="text" value={itemName} onChange={e => setItemName(e.target.value)}
-              placeholder="Nombre"
-              className="col-span-2 px-2 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:border-emerald-400 bg-white" />
-            <input type="number" min="0" step="0.01" value={itemPrice}
-              onChange={e => setItemPrice(e.target.value)}
-              placeholder="Precio"
-              className="px-2 py-1.5 border border-gray-200 rounded-lg text-xs font-mono focus:outline-none focus:border-emerald-400 bg-white" />
-            <button type="submit"
-              disabled={!itemName.trim() || !itemPrice || parseFloat(itemPrice) <= 0}
-              className="col-span-3 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-500 hover:bg-blue-600 disabled:bg-gray-200 disabled:text-gray-400 text-white text-xs font-bold transition">
-              <Plus size={11} /> Añadir
+        <div className="flex gap-2">
+          {onOpenCatalog && (
+            <button onClick={onOpenCatalog}
+              className="flex-1 min-w-0 flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black transition">
+              <UtensilsCrossed size={15} /> Agregar pedido
             </button>
-          </form>
-        </details>
+          )}
+          {/* Unir otra mesa a esta cuenta. */}
+          {addingSpot ? (
+            <button onClick={onCancelAddSpot}
+              title="Cancelar la unión"
+              className="shrink-0 px-3 py-2.5 rounded-lg border-2 border-amber-300 bg-amber-50 text-[11px] font-black text-amber-800">
+              Cancelar
+            </button>
+          ) : (
+            <button onClick={onStartAddSpot}
+              title="Unir otra mesa o silla a esta cuenta"
+              className="shrink-0 px-3 py-2.5 rounded-lg border-2 border-gray-200 bg-white text-[11px] font-black text-gray-600 hover:bg-gray-100 inline-flex items-center gap-1">
+              <Plus size={13} /> Unir
+            </button>
+          )}
+          {/* Pasar la cuenta a otra mesa. */}
+          {onMudar && (
+            mudando ? (
+              <button onClick={onCancelarMudanza}
+                title="Cancelar el cambio de mesa"
+                className="shrink-0 px-3 py-2.5 rounded-lg border-2 border-blue-300 bg-blue-50 text-[11px] font-black text-blue-700">
+                Cancelar
+              </button>
+            ) : (
+              <button onClick={onMudar}
+                title="Pasar esta cuenta a otra mesa"
+                className="shrink-0 px-3 py-2.5 rounded-lg border-2 border-gray-200 bg-white text-[11px] font-black text-gray-600 hover:bg-gray-100 inline-flex items-center gap-1">
+                <ArrowLeftRight size={13} /> Mover
+              </button>
+            )
+          )}
+        </div>
       </div>
 
       {/* Total + Cobrar — pegado al fondo del panel. */}

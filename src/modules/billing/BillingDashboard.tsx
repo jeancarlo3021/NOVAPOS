@@ -437,14 +437,6 @@ export function BillingDashboard() {
     }));
   };
 
-  // Agregar item manual rápido (nombre + precio libre, sin modifiers)
-  const addItem = (name: string, price: number) => {
-    if (!activeBill) return;
-    setBills(prev => prev.map(b => b.id === activeBill.id
-      ? { ...b, items: [...b.items, { id: uidItem(), name, unit_price: price, quantity: 1 }] }
-      : b));
-  };
-
   const updateItemQty = (itemId: string, qty: number) => {
     if (!activeBill) return;
     setBills(prev => prev.map(b => {
@@ -1122,6 +1114,176 @@ export function BillingDashboard() {
   ) : null;
 
   // ── Vista full-screen tipo POS (cuando hay cuenta activa) ─────────────────
+  /**
+   * LOS MODALES, UNA SOLA VEZ PARA LAS DOS VISTAS.
+   *
+   * Esta pantalla tiene dos `return`: la cuenta a pantalla completa y el mapa.
+   * Los modales estaban escritos solo al final del segundo, así que en la
+   * vista de la CUENTA —donde el mesero de verdad trabaja— el botón de cliente
+   * cambiaba el estado y no aparecía nada. Lo mismo el descuento, el menú de
+   * guardar y el cobro: existían, pero solo si se tocaban desde el mapa.
+   *
+   * Escritos acá y puestos en los dos lados, no se puede volver a agregar uno
+   * y que funcione en una vista y no en la otra.
+   */
+  const modales = (
+    <>
+      {/* Descuento sobre el tope: lo autoriza quien tiene PIN. */}
+      {pidiendoPinDesc !== null && (
+        <AutorizacionPinModal
+          titulo="Autorizar descuento"
+          detalle={`Descuento del ${pidiendoPinDesc}% — el tope del salón es ${topeDescuento}%`}
+          onCancel={() => setPidiendoPinDesc(null)}
+          onAuthorize={() => { aplicarDescuento(pidiendoPinDesc); setPidiendoPinDesc(null); }}
+        />
+      )}
+
+      {/* El cliente. Lo pide la factura electrónica —necesita cédula—, y de
+          paso queda en el tiquete de quien lo pide por gasto de empresa. */}
+      {eligiendoCliente && (
+        <POSCustomerSearch
+          selected={clienteFe}
+          onPick={(c) => {
+            setClienteFe(c);
+            /**
+             * El nombre va A LA CUENTA, igual que en Vender.
+             *
+             * No alcanza con guardarlo para la factura: el nombre sale en la
+             * comanda y en el tiquete de la cuenta, y desde que se quitó el
+             * campo de arriba este es el único lugar donde se pone. Sin esto,
+             * elegir el cliente no se veía en ninguna parte y parecía que el
+             * botón no hacía nada.
+             */
+            if (activeBill) updateBill({ customer_name: c?.name ?? undefined });
+            /* Elegir un cliente es, casi siempre, que pidió factura. Se propone
+               el comprobante electrónico en vez de dejarlo en tiquete y que se
+               descubra después de cobrar. */
+            if (c && tipoDoc === 'ticket' && (planFeatures as any)?.electronic_invoice) {
+              setTipoDoc('factura_electronica');
+            }
+            /* El componente se cierra solo al elegir (llama a `onClose`), pero
+               «Quitar» no: ahí se queda abierto, que es lo correcto —se quitó
+               para elegir otro—. */
+          }}
+          onClose={() => setEligiendoCliente(false)}
+        />
+      )}
+
+      {reservas && (
+        <ReservacionesModal
+          /* Las mesas del mapa: una reserva con mesa asignada necesita que la
+             mesa exista, y el mapa es donde viven. */
+          mesas={mapItems.filter(isCobrable).map(it => ({
+            /* La etiqueta que el negocio le puso en el mapa. Sin ella, «Mesa»
+               a secas: una reserva con un nombre de mesa inventado por el
+               sistema no la encuentra nadie en el salón. */
+            id: it.id, label: (it as any).label || 'Mesa',
+          }))}
+          onClose={() => setReservas(false)}
+          onChanged={contarReservas}
+        />
+      )}
+
+      {/* LA CAJA, desde el salón. */}
+      {abrirCaja && tenantId && (
+        <CashOpenModal
+          tenantId={tenantId}
+          userId={user?.id ?? ''}
+          onSuccess={() => {
+            setAbrirCaja(false);
+            void refetchSession();
+            setAviso('Caja abierta. Ya se puede cobrar.');
+            setTimeout(() => setAviso(''), 4000);
+          }}
+          onCancel={() => setAbrirCaja(false)}
+        />
+      )}
+
+      {cerrarCaja && currentSession && (
+        <CashCloseModal
+          session={currentSession}
+          onSuccess={() => {
+            setCerrarCaja(false);
+            void refetchSession();
+            setAviso('Caja cerrada.');
+            setTimeout(() => setAviso(''), 4000);
+          }}
+          onCancel={() => setCerrarCaja(false)}
+        />
+      )}
+
+      {/* ANULAR una factura. El PIN lo pide el modal, igual que en el POS. */}
+      {anulando && (
+        <VoidInvoiceModal
+          sessionId={currentSession?.id ?? null}
+          onClose={() => setAnulando(false)}
+          onVoided={(num) => {
+            setAnulando(false);
+            setAviso(`Factura ${num} anulada.`);
+            setTimeout(() => setAviso(''), 6000);
+          }}
+        />
+      )}
+
+      {/* Reimprimir una factura ya cobrada, sin salir del salón. */}
+      {reimprimirFactura && (
+        <ReprintInvoiceModal
+          onClose={() => setReimprimirFactura(false)}
+          cashierName={user?.email ?? undefined}
+        />
+      )}
+
+      {/* El menú de «Guardar»: guardar, o volver a sacar un papel que ya salió. */}
+      {menuGuardar && activeBill && (
+        <MenuGuardar
+          pendientes={itemsSinMandar(activeBill).length}
+          hayRondas={activeBill.items.some(it => Number(it.ronda) > 0)}
+          onGuardar={() => { setMenuGuardar(false); void guardarYMandar(); }}
+          onUltima={() => { setMenuGuardar(false); void reimprimir('ultima'); }}
+          onTodas={() => { setMenuGuardar(false); void reimprimir('todas'); }}
+          onClose={() => setMenuGuardar(false)}
+        />
+      )}
+
+      {/**
+        * EL COBRO, acá mismo.
+        *
+        * Es el MISMO componente que usa Vender: efectivo, tarjeta, SINPE,
+        * mixto, dólares y el vuelto se comportan igual porque son el mismo
+        * código, no una copia. Lo único distinto es lo que el salón no usa
+        * (plataformas de delivery, bipper), que simplemente no se le pasa.
+        */}
+      {cobro && (
+        <PaymentConfirmationModal
+          cartItems={cobro.lineas.map(l => ({
+            product_id: l.product_id ?? '',
+            product_name: l.product_name,
+            product: { id: l.product_id ?? '', name: l.product_name, unit_price: l.unit_price },
+            unit_price: l.unit_price,
+            quantity: l.quantity,
+            subtotal: l.subtotal,
+          })) as any}
+          subtotal={cobro.subtotal}
+          taxAmount={cobro.taxAmount}
+          total={cobro.total}
+          taxEnabled={taxCfg.enabled}
+          onConfirm={confirmarCobro}
+          onCancel={() => setCobro(null)}
+          loading={cobrando}
+          enabledMethods={mediosPago}
+          allowCard={planFeatures.pos_card}
+          allowSinpe={planFeatures.pos_sinpe}
+          /* Crédito no: una cuenta de salón a crédito necesita el cliente con
+             su límite, y en el salón no se pide cliente. Quien lo necesite lo
+             cobra desde el punto de venta, como hasta ahora. */
+          allowCredit={false}
+          allowUsd={!!(planFeatures as any).pos_usd}
+          allowPdf={!!(planFeatures as any).invoice_pdf_a4}
+        />
+      )}
+    </>
+  );
+
   if (activeBill && tenantId) {
     return (
       <div className="fixed inset-0 z-40 bg-white flex flex-col">
@@ -1171,7 +1333,6 @@ export function BillingDashboard() {
             onTipoDoc={setTipoDoc}
             feDisponible={!!(planFeatures as any)?.electronic_invoice}
             onUpdate={updateBill}
-            onAddItem={addItem}
             onSplit={() => setShowSplit(true)}
             onSendKitchen={() => setMenuGuardar(true)}
             mudando={mudando}
@@ -1205,6 +1366,8 @@ export function BillingDashboard() {
             onConfirm={handleSplitConfirm}
           />
         )}
+
+        {modales}
       </div>
     );
   }
@@ -1402,7 +1565,6 @@ export function BillingDashboard() {
           feDisponible={!!(planFeatures as any)?.electronic_invoice}
           onStartBill={selectedSpotId && !activeBill && spotsById.get(selectedSpotId) && isCobrable(spotsById.get(selectedSpotId)!) ? handleStartBill : undefined}
           onUpdate={updateBill}
-          onAddItem={addItem}
           onOpenCatalog={() => setShowCatalog(true)}
           onSplit={() => setShowSplit(true)}
           onSendKitchen={activeBill ? () => setMenuGuardar(true) : undefined}
@@ -1467,147 +1629,7 @@ export function BillingDashboard() {
         />
       )}
 
-      {/* Descuento sobre el tope: lo autoriza quien tiene PIN. */}
-      {pidiendoPinDesc !== null && (
-        <AutorizacionPinModal
-          titulo="Autorizar descuento"
-          detalle={`Descuento del ${pidiendoPinDesc}% — el tope del salón es ${topeDescuento}%`}
-          onCancel={() => setPidiendoPinDesc(null)}
-          onAuthorize={() => { aplicarDescuento(pidiendoPinDesc); setPidiendoPinDesc(null); }}
-        />
-      )}
-
-      {/* El cliente. Lo pide la factura electrónica —necesita cédula—, y de
-          paso queda en el tiquete de quien lo pide por gasto de empresa. */}
-      {eligiendoCliente && (
-        <POSCustomerSearch
-          selected={clienteFe}
-          onPick={(c) => {
-            setClienteFe(c);
-            setEligiendoCliente(false);
-            /* Elegir un cliente es, casi siempre, que pidió factura. Se propone
-               el comprobante electrónico en vez de dejarlo en tiquete y que se
-               descubra después de cobrar. */
-            if (c && tipoDoc === 'ticket' && (planFeatures as any)?.electronic_invoice) {
-              setTipoDoc('factura_electronica');
-            }
-          }}
-          onClose={() => setEligiendoCliente(false)}
-        />
-      )}
-
-      {reservas && (
-        <ReservacionesModal
-          /* Las mesas del mapa: una reserva con mesa asignada necesita que la
-             mesa exista, y el mapa es donde viven. */
-          mesas={mapItems.filter(isCobrable).map(it => ({
-            /* La etiqueta que el negocio le puso en el mapa. Sin ella, «Mesa»
-               a secas: una reserva con un nombre de mesa inventado por el
-               sistema no la encuentra nadie en el salón. */
-            id: it.id, label: (it as any).label || 'Mesa',
-          }))}
-          onClose={() => setReservas(false)}
-          onChanged={contarReservas}
-        />
-      )}
-
-      {/* LA CAJA, desde el salón. */}
-      {abrirCaja && tenantId && (
-        <CashOpenModal
-          tenantId={tenantId}
-          userId={user?.id ?? ''}
-          onSuccess={() => {
-            setAbrirCaja(false);
-            void refetchSession();
-            setAviso('Caja abierta. Ya se puede cobrar.');
-            setTimeout(() => setAviso(''), 4000);
-          }}
-          onCancel={() => setAbrirCaja(false)}
-        />
-      )}
-
-      {cerrarCaja && currentSession && (
-        <CashCloseModal
-          session={currentSession}
-          onSuccess={() => {
-            setCerrarCaja(false);
-            void refetchSession();
-            setAviso('Caja cerrada.');
-            setTimeout(() => setAviso(''), 4000);
-          }}
-          onCancel={() => setCerrarCaja(false)}
-        />
-      )}
-
-      {/* ANULAR una factura. El PIN lo pide el modal, igual que en el POS. */}
-      {anulando && (
-        <VoidInvoiceModal
-          sessionId={currentSession?.id ?? null}
-          onClose={() => setAnulando(false)}
-          onVoided={(num) => {
-            setAnulando(false);
-            setAviso(`Factura ${num} anulada.`);
-            setTimeout(() => setAviso(''), 6000);
-          }}
-        />
-      )}
-
-      {/* Reimprimir una factura ya cobrada, sin salir del salón. */}
-      {reimprimirFactura && (
-        <ReprintInvoiceModal
-          onClose={() => setReimprimirFactura(false)}
-          cashierName={user?.email ?? undefined}
-        />
-      )}
-
-      {/* El menú de «Guardar»: guardar, o volver a sacar un papel que ya salió. */}
-      {menuGuardar && activeBill && (
-        <MenuGuardar
-          pendientes={itemsSinMandar(activeBill).length}
-          hayRondas={activeBill.items.some(it => Number(it.ronda) > 0)}
-          onGuardar={() => { setMenuGuardar(false); void guardarYMandar(); }}
-          onUltima={() => { setMenuGuardar(false); void reimprimir('ultima'); }}
-          onTodas={() => { setMenuGuardar(false); void reimprimir('todas'); }}
-          onClose={() => setMenuGuardar(false)}
-        />
-      )}
-
-      {/**
-        * EL COBRO, acá mismo.
-        *
-        * Es el MISMO componente que usa Vender: efectivo, tarjeta, SINPE,
-        * mixto, dólares y el vuelto se comportan igual porque son el mismo
-        * código, no una copia. Lo único distinto es lo que el salón no usa
-        * (plataformas de delivery, bipper), que simplemente no se le pasa.
-        */}
-      {cobro && (
-        <PaymentConfirmationModal
-          cartItems={cobro.lineas.map(l => ({
-            product_id: l.product_id ?? '',
-            product_name: l.product_name,
-            product: { id: l.product_id ?? '', name: l.product_name, unit_price: l.unit_price },
-            unit_price: l.unit_price,
-            quantity: l.quantity,
-            subtotal: l.subtotal,
-          })) as any}
-          subtotal={cobro.subtotal}
-          taxAmount={cobro.taxAmount}
-          total={cobro.total}
-          taxEnabled={taxCfg.enabled}
-          onConfirm={confirmarCobro}
-          onCancel={() => setCobro(null)}
-          loading={cobrando}
-          enabledMethods={mediosPago}
-          allowCard={planFeatures.pos_card}
-          allowSinpe={planFeatures.pos_sinpe}
-          /* Crédito no: una cuenta de salón a crédito necesita el cliente con
-             su límite, y en el salón no se pide cliente. Quien lo necesite lo
-             cobra desde el punto de venta, como hasta ahora. */
-          allowCredit={false}
-          allowUsd={!!(planFeatures as any).pos_usd}
-          allowPdf={!!(planFeatures as any).invoice_pdf_a4}
-        />
-      )}
+      {modales}
     </div>
   );
 }
