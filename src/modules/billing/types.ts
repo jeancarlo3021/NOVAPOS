@@ -113,8 +113,30 @@ export function serviceCfgDe(general: any): ServiceCfg {
   };
 }
 
-export function billService(subtotal: number, isDelivery?: boolean, cfg?: ServiceCfg): number {
-  if (isDelivery) return 0;
+/**
+ * El servicio de una cuenta de MESA.
+ *
+ * `isDelivery` ya NO lo quita. Ese interruptor es «cómo se entrega» —lo que
+ * la cocina necesita saber para empacar en vez de montar en plato— y se estaba
+ * usando para esquivar el 10 %: bastaba tocarlo y el cargo desaparecía, sin
+ * que nadie lo autorizara ni quedara registrado.
+ *
+ * En una mesa el 10 % va SIEMPRE. Para quitarlo hay dos caminos, los dos
+ * explícitos: apagarlo para todo el negocio en Configuración → General, o
+ * quitarlo en ESTA cuenta con el PIN de quien autoriza (`sinServicio`).
+ *
+ * Lo que se vende sin mesa —venta rápida, delivery— no pasa por acá: va con
+ * `cfg.enabled: false`, porque no hay servicio de salón que cobrar.
+ */
+export function billService(
+  subtotal: number,
+  /** Se conserva por compatibilidad de llamadas; ya no decide el cargo. */
+  _isDelivery?: boolean,
+  cfg?: ServiceCfg,
+  /** Quitado en esta cuenta, con autorización. */
+  sinServicio?: boolean,
+): number {
+  if (sinServicio) return 0;
   if (cfg && !cfg.enabled) return 0;
   return Math.round(subtotal * (cfg?.rate ?? SERVICE_RATE));
 }
@@ -188,7 +210,9 @@ export function refDeCuenta(bill: { opened_at?: string }, etiqueta?: string): st
  *    Encadenarlos al revés le descuenta dos veces al mismo plato.
  *  · El servicio se calcula sobre el consumo ya descontado: cobrarlo sobre el
  *    precio de lista sería cobrar servicio por plata que nadie pagó.
- *  · El servicio NO lleva IVA, y no se cobra en los pedidos para llevar.
+ *  · El servicio NO lleva IVA. En una mesa va SIEMPRE: «para llevar» dejó de
+ *    quitarlo, porque se usaba para esquivarlo sin que nadie lo autorizara.
+ *    Se quita apagándolo en Configuración, o en la cuenta con autorización.
  *  · El IVA va sobre el consumo descontado, no sobre el servicio.
  */
 export interface TotalesCuenta {
@@ -216,6 +240,8 @@ export function totalesDeCuenta(p: {
   taxEnabled?: boolean;
   /** Fracción: 0.13, no 13. */
   taxRate?: number;
+  /** El 10 % quitado en esta cuenta, con autorización. */
+  sinServicio?: boolean;
 }): TotalesCuenta {
   const subtotal = Math.round(Number(p.subtotal) || 0);
   const descPromos = Math.round(Math.max(0, Number(p.descuentoPromos) || 0));
@@ -223,7 +249,7 @@ export function totalesDeCuenta(p: {
   const pct = Math.max(0, Math.min(100, Number(p.descuentoPct) || 0));
   const descManual = Math.round(trasPromos * pct / 100);
   const neto = Math.max(0, trasPromos - descManual);
-  const servicio = billService(neto, p.isDelivery, p.svc);
+  const servicio = billService(neto, p.isDelivery, p.svc, p.sinServicio);
   const impuesto = p.taxEnabled ? Math.round(neto * (Number(p.taxRate) || 0)) : 0;
   return {
     subtotal, descPromos, descManual,

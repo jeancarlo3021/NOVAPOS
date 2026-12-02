@@ -41,6 +41,15 @@ interface Props {
    * imposible.
    */
   etiquetaMesa?: string;
+  /**
+   * El 10 % quitado en ESTA cuenta.
+   *
+   * En una mesa el servicio va siempre; quitarlo es una decisión de alguien
+   * (un reclamo, una cortesía) y por eso pasa por autorización, igual que un
+   * descuento sobre el tope.
+   */
+  sinServicio?: boolean;
+  onQuitarServicio?: () => void;
   /** Descuento manual de la cuenta, en %. Lo administra el salón. */
   descuentoPct?: number;
   onDescuento?: () => void;
@@ -106,7 +115,8 @@ function spotLabel(item: MapItem | undefined): string {
 
 export function BillPanel({
   bill, spotsById, addingSpot, taxEnabled = false, taxRate = 0, promociones = [],
-  serviceCfg, etiquetaMesa, descuentoPct = 0, onDescuento, clienteFe, onCliente,
+  serviceCfg, etiquetaMesa, sinServicio = false, onQuitarServicio,
+  descuentoPct = 0, onDescuento, clienteFe, onCliente,
   tipoDoc = 'ticket', onTipoDoc, feDisponible,
   onStartBill, onUpdate, onOpenCatalog, onSplit, onSendKitchen, onUpdateItemQty, onRemoveItem,
   onStartAddSpot, onCancelAddSpot, onCharge, onCancelBill,
@@ -234,6 +244,7 @@ export function BillPanel({
     descuentoPct,
     isDelivery: bill.is_delivery,
     svc,
+    sinServicio,
     taxEnabled,
     taxRate,
   });
@@ -444,16 +455,36 @@ export function BillPanel({
         {/* Delivery / Mesa: en delivery NO se cobra el 10% de servicio */}
         {/* En una sola línea: a 320 px de ancho el texto largo se partía en
             dos y el interruptor ocupaba el doble. */}
-        <button onClick={() => onUpdate({ is_delivery: !bill.is_delivery })}
-          title={bill.is_delivery ? 'Tocá para volver a cobrar el 10%' : 'Tocá si es para llevar: se quita el 10%'}
-          className={`w-full flex items-center justify-between gap-2 px-3 h-8 rounded-xl text-sm font-bold border transition ${
-            bill.is_delivery ? 'bg-blue-50 border-blue-200 text-blue-700' : 'bg-emerald-50 border-emerald-200 text-emerald-700'
-          }`}>
-          <span className="truncate">{bill.is_delivery
-            ? '🛵 Para llevar'
-            : svc.enabled ? `🍽️ Mesa · servicio ${Math.round(svc.rate * 100)}%` : '🍽️ Mesa'}</span>
-          <span className="text-[10px] font-black uppercase shrink-0">{bill.is_delivery ? 'sin 10%' : 'cambiar'}</span>
-        </button>
+        {/* CÓMO SE ENTREGA, y nada más.
+            Antes este interruptor QUITABA el 10 %, y por eso se usaba para
+            esquivarlo: un toque y el cargo desaparecía, sin que nadie lo
+            autorizara ni quedara registrado. Ahora solo le dice a la cocina
+            si se empaca o se monta en plato; el servicio se quita abajo y con
+            autorización. */}
+        <div className="flex gap-2">
+          <button onClick={() => onUpdate({ is_delivery: !bill.is_delivery })}
+            title="Cómo se entrega: la cocina empaca o monta en plato"
+            className={`flex-1 min-w-0 flex items-center justify-between gap-2 px-3 h-8 rounded-xl text-sm font-bold border transition ${
+              bill.is_delivery ? 'bg-blue-50 border-blue-200 text-blue-700' : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+            }`}>
+            <span className="truncate">{bill.is_delivery ? '🛵 Para llevar' : '🍽️ En mesa'}</span>
+            <span className="text-[10px] font-black uppercase shrink-0">cambiar</span>
+          </button>
+          {/* EL 10 %: se ve si está, y se puede quitar con autorización. */}
+          {svc.enabled && onQuitarServicio && (
+            <button onClick={onQuitarServicio} disabled={ocupado}
+              title={sinServicio
+                ? 'El servicio está quitado en esta cuenta. Tocá para volver a cobrarlo'
+                : `Quitar el ${Math.round(svc.rate * 100)}% de servicio de esta cuenta (pide autorización)`}
+              className={`shrink-0 px-2.5 h-8 rounded-xl border-2 text-[11px] font-black transition disabled:opacity-40 ${
+                sinServicio
+                  ? 'border-amber-300 bg-amber-50 text-amber-800'
+                  : 'border-gray-200 text-gray-600 hover:bg-gray-50'
+              }`}>
+              {sinServicio ? 'sin 10%' : `${Math.round(svc.rate * 100)}%`}
+            </button>
+          )}
+        </div>
         {/**
           * EL DESGLOSE, PLEGADO.
           *
@@ -486,12 +517,20 @@ export function BillPanel({
                 <span className="font-mono shrink-0">−{fmt(descManual)}</span>
               </div>
             )}
-            {service > 0 && (
+            {service > 0 ? (
               <div className="flex items-center justify-between text-sm text-gray-500">
                 <span>Servicio ({Math.round(svc.rate * 100)}%)</span>
                 <span className="font-mono">{fmt(service)}</span>
               </div>
-            )}
+            ) : sinServicio && svc.enabled ? (
+              /* Que el servicio se QUITÓ se dice: un total sin la línea del
+                 10 % y un total con el 10 % quitado se ven igual, y son dos
+                 cosas distintas cuando alguien revisa la cuenta después. */
+              <div className="flex items-center justify-between text-sm font-bold text-amber-700">
+                <span>Servicio ({Math.round(svc.rate * 100)}%)</span>
+                <span className="font-mono">quitado</span>
+              </div>
+            ) : null}
             {taxEnabled && tax > 0 && (
               <div className="flex items-center justify-between text-sm text-gray-500">
                 <span>IVA ({Math.round(taxRate * 100)}%)</span>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Receipt, Grid as GridIcon, ArrowLeft, Printer, Ban, Lock, Unlock, CalendarClock } from 'lucide-react';
+import { Receipt, Grid as GridIcon, ArrowLeft, Printer, Ban, Lock, Unlock, CalendarClock, Zap } from 'lucide-react';
 import { useTenantId } from '@/hooks/useTenant';
 import { useAuth } from '@/context/AuthContext';
 import { MapItemShape } from '@/modules/tables/MapShapes';
@@ -26,6 +26,7 @@ import { CashOpenModal } from '@/modules/pos/cashManagement/CashOpenModal';
 import { CashCloseModal } from '@/modules/pos/cashManagement/CashCloseModal';
 import { VoidInvoiceModal } from '@/modules/pos/VoidInvoiceModal';
 import { ReservacionesModal } from './ReservacionesModal';
+import { VentaRapida } from './VentaRapida';
 import { estimarPromosDeCuenta } from '@/services/promotions/promotionsService';
 import { BarraLlamadas } from './BarraLlamadas';
 
@@ -193,6 +194,19 @@ export function BillingDashboard() {
   const [descuentos, setDescuentos] = useState<Record<string, number>>({});
   /** Pidiendo el PIN para un descuento sobre el tope. */
   const [pidiendoPinDesc, setPidiendoPinDesc] = useState<number | null>(null);
+  /**
+   * El 10 % quitado, por cuenta.
+   *
+   * En memoria como el descuento: se decide un minuto antes de cobrar y
+   * guardarlo pedía una columna nueva. Lo que SÍ queda guardado es el total de
+   * la factura, que es donde importa. Si se recarga la pantalla antes de
+   * cobrar, el 10 % vuelve —que es el lado seguro del error—.
+   */
+  const [sinServicio, setSinServicio] = useState<Record<string, boolean>>({});
+  /** Pidiendo el PIN para quitar el servicio de una cuenta. */
+  const [pidiendoPinServ, setPidiendoPinServ] = useState(false);
+  /** Venta rápida / delivery: sin mesa y sin servicio. */
+  const [ventaRapida, setVentaRapida] = useState(false);
   /** Eligiendo cliente (lo pide la factura electrónica). */
   const [eligiendoCliente, setEligiendoCliente] = useState(false);
   /** Cliente de la cuenta activa, para la factura electrónica. */
@@ -531,6 +545,7 @@ export function BillingDashboard() {
       descuentoPct: descuentos[activeBill.id] ?? 0,
       isDelivery: activeBill.is_delivery,
       svc: svcCfg,
+      sinServicio: !!sinServicio[activeBill.id],
       taxEnabled: taxCfg.enabled,
       taxRate: taxCfg.rate,
     });
@@ -731,6 +746,23 @@ export function BillingDashboard() {
     if (pct === 0) { aplicarDescuento(0); return; }
     if (pct > topeDescuento) { setPidiendoPinDesc(pct); return; }
     aplicarDescuento(pct);
+  };
+
+  /**
+   * QUITAR (o devolver) el 10 % de esta cuenta.
+   *
+   * Quitarlo pide autorización; volverlo a poner no: devolver un cargo que
+   * corresponde no necesita permiso de nadie.
+   */
+  const pedirQuitarServicio = () => {
+    if (!activeBill) return;
+    if (sinServicio[activeBill.id]) {
+      setSinServicio(prev => ({ ...prev, [activeBill.id]: false }));
+      setAviso('El servicio se vuelve a cobrar en esta cuenta');
+      setTimeout(() => setAviso(''), 3500);
+      return;
+    }
+    setPidiendoPinServ(true);
   };
 
   const aplicarDescuento = (pct: number) => {
@@ -1198,6 +1230,39 @@ export function BillingDashboard() {
         />
       )}
 
+      {/* Quitar el 10 %: lo autoriza quien tiene PIN, igual que un descuento
+          sobre el tope. Es plata que el negocio deja de cobrar. */}
+      {pidiendoPinServ && activeBill && (
+        <AutorizacionPinModal
+          titulo="Quitar el servicio"
+          detalle={`Quitar el ${Math.round(svcCfg.rate * 100)}% de servicio de ${activeSpotLabel || 'esta cuenta'}`}
+          onCancel={() => setPidiendoPinServ(false)}
+          onAuthorize={() => {
+            setSinServicio(prev => ({ ...prev, [activeBill.id]: true }));
+            setPidiendoPinServ(false);
+            setAviso(`Servicio quitado de ${activeSpotLabel || 'la cuenta'}`);
+            setTimeout(() => setAviso(''), 4000);
+          }}
+        />
+      )}
+
+      {/* VENTA RÁPIDA: delivery y mostrador, sin mesa y sin el 10 %. */}
+      {ventaRapida && tenantId && (
+        <VentaRapida
+          tenantId={tenantId}
+          sessionId={currentSession?.id ?? ''}
+          taxEnabled={taxCfg.enabled}
+          taxRate={taxCfg.rate}
+          cajeroId={user?.id ?? null}
+          cajeroNombre={user?.email ?? null}
+          onClose={() => setVentaRapida(false)}
+          onCobrado={(msg) => {
+            setAviso(msg);
+            setTimeout(() => setAviso(''), 9000);
+          }}
+        />
+      )}
+
       {/* El cliente. Lo pide la factura electrónica —necesita cédula—, y de
           paso queda en el tiquete de quien lo pide por gasto de empresa. */}
       {eligiendoCliente && (
@@ -1387,6 +1452,8 @@ export function BillingDashboard() {
             promociones={promociones}
             descuentoPct={activeBill ? (descuentos[activeBill.id] ?? 0) : 0}
             onDescuento={pedirDescuento}
+            sinServicio={activeBill ? !!sinServicio[activeBill.id] : false}
+            onQuitarServicio={pedirQuitarServicio}
             clienteFe={clienteFe}
             onCliente={() => setEligiendoCliente(true)}
             tipoDoc={tipoDoc}
@@ -1440,6 +1507,16 @@ export function BillingDashboard() {
         </button>
         <Receipt size={20} className="text-emerald-500" />
         <h1 className="font-black text-gray-900">Restaurante · Cobro por Mesas</h1>
+        {/* VENTA RÁPIDA. Un café para llevar, un pedido por teléfono o una
+            galleta en el mostrador no necesitan mesa: antes había que abrirle
+            cuenta a una mesa que nadie usaba —y acordarse de cerrarla— o irse
+            al punto de venta, que es otro módulo. Va primero y en color
+            porque en un café es la venta más frecuente del día. */}
+        <button onClick={() => setVentaRapida(true)}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-sm font-black transition"
+          title="Vender sin mesa: delivery o mostrador (sin el 10%)">
+          <Zap size={15} /> Venta rápida
+        </button>
         {/* REIMPRIMIR UNA FACTURA. Va en el salón y no solo en el punto de
             venta porque es acá donde el cliente la pide —«perdí el tiquete»,
             «lo necesito con cédula»— y hasta hoy había que irse a otro módulo,
@@ -1690,6 +1767,8 @@ export function BillingDashboard() {
           promociones={promociones}
           descuentoPct={activeBill ? (descuentos[activeBill.id] ?? 0) : 0}
           onDescuento={pedirDescuento}
+          sinServicio={activeBill ? !!sinServicio[activeBill.id] : false}
+          onQuitarServicio={pedirQuitarServicio}
           clienteFe={clienteFe}
           onCliente={() => setEligiendoCliente(true)}
           tipoDoc={tipoDoc}
