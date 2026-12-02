@@ -118,24 +118,28 @@ export function formatComanda(data: ComandaData, charWidth = 42): Uint8Array {
     bold(false);
   };
   /**
-   * LA LETRA DEL CUERPO: grande, pero SIN ESTIRAR.
+   * LA LETRA DE LOS DETALLES: el doble, CUADRADO.
    *
-   * Antes el plato y los detalles iban en doble ALTO —ancho normal, alto
-   * doble— y la letra salía estirada, como alargada a la fuerza. Se leía de
-   * lejos pero se leía mal.
+   * En ESC/POS no hay tamaño intermedio: se salta de 1× a 2×. Y de los dos
+   * caminos para agrandar, uno deforma:
    *
-   * Ahora van en el tamaño natural de la Fuente A, en negrita. La Fuente A es
-   * de 12×24 puntos contra los 9×17 de la B: en muchas impresoras la B es la
-   * de fábrica, y es justo la que se ve angosta y alta. Seleccionarla a mano
-   * (abajo, en el init) ya hace el texto un tercio más ancho sin deformar
-   * nada.
+   *  · doble ALTO solo (2×1) estira la letra hacia arriba — se lee de lejos
+   *    pero se lee mal, y es lo que había antes.
+   *  · doble ancho Y alto (2×2) es cuadrado: la misma letra, más grande.
    *
-   * Lo que sigue en doble tamaño es lo que se mira de LEJOS y es corto: el
-   * nombre de la estación, el identificador, «PARA LLEVAR», la ronda y la
-   * cantidad de cada plato. Esos van en doble ancho Y alto, que es cuadrado y
-   * no deforma la letra.
+   * Va el cuadrado, y va en los DETALLES: el término, los acompañamientos y
+   * lo que no lleva. Son frases cortas («SIN CEBOLLA», «TERMINO MEDIO») así
+   * que aguantan bien la mitad de caracteres por renglón, y son justo lo que
+   * se pasa de largo cuando hay prisa. El nombre del plato se queda en tamaño
+   * normal: se lee igual porque es lo que uno busca, y en doble se partía en
+   * cinco renglones en papel de 58 mm.
+   *
+   * Lo que acomoda la diferencia es `envolver`, que ya mide el papel: nada se
+   * corta, se reparte. Y la Fuente A sigue seleccionada a mano (ESC M 0),
+   * porque la de fábrica en muchas impresoras es la B, angosta y alta.
    */
-  const cuerpo = (on: boolean) => bold(on);
+  /** Cuántos caracteres entran en un renglón del cuerpo, ya en doble tamaño. */
+  const anchoCuerpo = Math.floor(charWidth / 2);
 
   // ── Init ──
   push(0x1b, 0x40); // ESC @ reset
@@ -289,11 +293,31 @@ export function formatComanda(data: ComandaData, charWidth = 42): Uint8Array {
      * de» no le dice a nadie qué plato es, y el nombre del plato es lo único
      * que la cocina no puede adivinar.
      */
+    /**
+     * Cantidad y nombre, los dos en doble tamaño.
+     *
+     * Las cuentas van en CARACTERES del cuerpo, no en columnas de papel: a
+     * doble tamaño cada carácter vale dos columnas, así que un renglón de 32
+     * columnas aguanta 16. La cantidad («12x») se cobra de ese presupuesto
+     * como cualquier otra palabra.
+     */
+    /**
+     * LA CANTIDAD en doble tamaño; el NOMBRE en tamaño normal y negrita.
+     *
+     * El nombre se probó en doble y no sirve en papel angosto: a 32 columnas
+     * quedan 12 caracteres por renglón, y «Casado de pollo en salsa de hongos
+     * con pure» se reparte en cinco. Cinco renglones para UN plato dejan el
+     * resto del pedido fuera de la vista.
+     *
+     * Y el nombre no es lo que se pierde: se lee igual, porque es lo que uno
+     * busca. Lo que se pasa de largo son los DETALLES —el término, lo que no
+     * lleva— y esos sí van en doble tamaño, abajo.
+     */
     const etiquetaQty = `${item.quantity}x`;
     doubleSize(true);
     text(etiquetaQty);
     doubleSize(false);
-    const columnasQty = etiquetaQty.length * 2 + 1;   // +1 por el espacio
+    const columnasQty = etiquetaQty.length * 2 + 1;   // en doble, cada una vale 2
     const lineasNombre = envolver(item.name, charWidth - columnasQty, 0);
     text(` ${lineasNombre[0] ?? ''}`); nl();
     /* La continuación va sangrada a la altura del nombre, para que se lea
@@ -325,11 +349,15 @@ export function formatComanda(data: ComandaData, charWidth = 42): Uint8Array {
         : d.texto;
       /* El término y las exclusiones en negrita: son las dos que cuestan un
          plato si se leen mal. Los acompañamientos, en texto normal. */
-      cuerpo(d.clase !== 'acompanamiento');
-      for (const linea of envolver(`${marca} ${textoDetalle}`, charWidth, 3)) {
+      /* Negrita solo el término y las exclusiones; el doble tamaño va en
+         todos, que es lo que se pidió agrandar. */
+      bold(d.clase !== 'acompanamiento');
+      doubleSize(true);
+      for (const linea of envolver(`${marca} ${textoDetalle}`, anchoCuerpo, 2)) {
         text(linea); nl();
       }
-      cuerpo(false);
+      doubleSize(false);
+      bold(false);
     }
 
     // Aire entre platos: sin esto, el detalle de uno se lee como del siguiente.
