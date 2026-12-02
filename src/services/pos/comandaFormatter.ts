@@ -2,6 +2,7 @@
 // Comandas show what to prepare — no prices, no totals.
 
 import { detallesOrdenados, type ModificadorElegido } from './detallesComanda';
+import { cabeEnGrande, partirParaGrande } from './escposAncho';
 
 export interface ComandaItem {
   name: string;
@@ -96,6 +97,26 @@ export function formatComanda(data: ComandaData, charWidth = 42): Uint8Array {
     push(0x1b, 0x61, a === 'left' ? 0 : a === 'center' ? 1 : 2);
   const doubleSize = (on: boolean) =>
     push(0x1d, 0x21, on ? 0x11 : 0x00); // double width + height
+
+  /**
+   * UN RENGLÓN DESTACADO, que CABE.
+   *
+   * El doble tamaño duplica el ancho de cada carácter: en un papel de 32
+   * columnas (58 mm) solo entran 16. «** PARA LLEVAR **» son 17, así que la
+   * impresora lo partía en dos y el pedazo de abajo quedaba pegado a la
+   * izquierda — justo el renglón que la cocina lee de lejos.
+   *
+   * Si cabe, grande. Si no cabe, completo en tamaño normal y en negrita:
+   * entre leerlo más chico y leer la mitad, se lee más chico.
+   */
+  const destacado = (s: string) => {
+    const grande = cabeEnGrande(s, charWidth);
+    bold(true);
+    if (grande) doubleSize(true);
+    text(s); nl();
+    if (grande) doubleSize(false);
+    bold(false);
+  };
   /**
    * LA LETRA DEL CUERPO: grande, pero SIN ESTIRAR.
    *
@@ -133,10 +154,8 @@ export function formatComanda(data: ComandaData, charWidth = 42): Uint8Array {
    */
   if (data.anulacion) {
     align('center');
+    destacado('** ANULACION **');
     bold(true);
-    doubleSize(true);
-    text('** ANULACION **'); nl();
-    doubleSize(false);
     text('NO PREPARAR LO DE ABAJO'); nl();
     bold(false);
     align('left');
@@ -146,11 +165,7 @@ export function formatComanda(data: ComandaData, charWidth = 42): Uint8Array {
   // ── Header ──
   sep('=');
   align('center');
-  bold(true);
-  doubleSize(true);
-  text(data.label.toUpperCase()); nl();
-  doubleSize(false);
-  bold(false);
+  destacado(data.label.toUpperCase());
 
   // ── Identificador GRANDE ──
   // Lo primero que busca cocina al levantar el papel. En la ventanita es el
@@ -173,21 +188,26 @@ export function formatComanda(data: ComandaData, charWidth = 42): Uint8Array {
         ? (yaDiceDonde ? mesa : `MESA ${mesa}`)
         : '';
   if (bigId) {
+    /**
+     * Este sí sale GRANDE cueste lo que cueste: es lo que la cocina busca al
+     * levantar el papel. Si no cabe —«MESA TERRAZA JARDIN» en 58 mm— se parte
+     * en dos renglones grandes en vez de encogerse. Dos renglones grandes se
+     * leen de lejos; uno chico, no.
+     */
     bold(true);
     doubleSize(true);
-    text(bigId); nl();
+    for (const linea of partirParaGrande(bigId, charWidth)) { text(linea); nl(); }
     doubleSize(false);
     bold(false);
   }
 
   // REIMPRESIÓN, antes que nada: si la cocina no lee esto, cocina de nuevo.
   if (data.reimpresion && !data.anulacion) {
-    bold(true);
-    doubleSize(true);
-    text('** REIMPRESION **'); nl();
-    doubleSize(false);
-    text('Ya se habia mandado. NO preparar de nuevo'); nl();
-    bold(false);
+    destacado('** REIMPRESION **');
+    /* Envuelto: son 41 caracteres y en 58 mm hay 32. */
+    for (const l of envolver('Ya se habia mandado. NO preparar de nuevo', charWidth)) {
+      text(l); nl();
+    }
   }
 
   // Modo de entrega, en grande: para llevar se empaca y para acá se monta en
@@ -208,39 +228,34 @@ export function formatComanda(data: ComandaData, charWidth = 42): Uint8Array {
     const etiqueta = data.serviceMode === 'delivery' ? '** DELIVERY **'
       : data.serviceMode === 'llevar' ? '** PARA LLEVAR **'
       : 'COMER ACA';
-    bold(true);
-    doubleSize(true);
-    text(etiqueta); nl();
-    doubleSize(false);
+    destacado(etiqueta);
     /* La plataforma, debajo y chica: no cambia cómo se cocina, pero sí a quién
        se le entrega la bolsa cuando llegan dos motos al mismo tiempo. */
     if (data.serviceMode === 'delivery' && data.deliveryPlatform) {
+      bold(true);
       text(data.deliveryPlatform.toUpperCase()); nl();
+      bold(false);
     }
-    bold(false);
   }
 
   // La ronda, en grande: es lo que evita que cocina crea que es un pedido
   // nuevo —o que lo descarte creyendo que ya lo hizo.
   if (data.round && data.round > 1) {
-    bold(true);
-    doubleSize(true);
-    text(`RONDA ${data.round}`); nl();
-    doubleSize(false);
-    bold(false);
+    destacado(`RONDA ${data.round}`);
   }
 
   text(`#${data.invoiceNumber}  ${data.time}`); nl();
 
   if (data.waiter) {
     bold(true);
-    text(`Mesero: ${data.waiter}`); nl();
+    /* Un nombre largo —«Ana Lucia Rodriguez Mora»— se pasaba del papel. */
+    for (const l of envolver(`Mesero: ${data.waiter}`, charWidth, 8)) { text(l); nl(); }
     bold(false);
   }
 
   if (data.customerName) {
     sep('-');
-    text(`Cliente: ${data.customerName}`); nl();
+    for (const l of envolver(`Cliente: ${data.customerName}`, charWidth, 9)) { text(l); nl(); }
   }
 
   sep('=');
@@ -261,11 +276,31 @@ export function formatComanda(data: ComandaData, charWidth = 42): Uint8Array {
      */
     align('left');
     bold(true);
+    /**
+     * LA CANTIDAD EN DOBLE TAMAÑO CUESTA EL DOBLE DE COLUMNAS.
+     *
+     * Antes el nombre se recortaba a `charWidth - 4`, dando por hecho que la
+     * cantidad ocupaba cuatro columnas. «12x» en doble tamaño ocupa seis, más
+     * el espacio son siete: en 58 mm el renglón se iba a 35 columnas de 32 y
+     * la impresora lo partía sola, dejando el final del nombre pegado a la
+     * izquierda del renglón siguiente.
+     *
+     * Y el nombre ya no se recorta: se ENVUELVE. «Casado de pollo en salsa
+     * de» no le dice a nadie qué plato es, y el nombre del plato es lo único
+     * que la cocina no puede adivinar.
+     */
+    const etiquetaQty = `${item.quantity}x`;
     doubleSize(true);
-    text(`${item.quantity}x`);
+    text(etiquetaQty);
     doubleSize(false);
-    const nameStr = item.name.substring(0, charWidth - 4);
-    text(` ${nameStr}`); nl();
+    const columnasQty = etiquetaQty.length * 2 + 1;   // +1 por el espacio
+    const lineasNombre = envolver(item.name, charWidth - columnasQty, 0);
+    text(` ${lineasNombre[0] ?? ''}`); nl();
+    /* La continuación va sangrada a la altura del nombre, para que se lea
+       como el mismo plato y no como uno nuevo sin cantidad. */
+    for (const resto of lineasNombre.slice(1)) {
+      text(`${' '.repeat(Math.min(columnasQty, 8))}${resto}`); nl();
+    }
     bold(false);
 
     /**
@@ -308,11 +343,7 @@ export function formatComanda(data: ComandaData, charWidth = 42): Uint8Array {
      vista. Lo que pide dejar de cocinar no puede depender de eso. */
   if (data.anulacion) {
     align('center');
-    bold(true);
-    doubleSize(true);
-    text('** ANULADO **'); nl();
-    doubleSize(false);
-    bold(false);
+    destacado('** ANULADO **');
     align('left');
     sep('*');
   }

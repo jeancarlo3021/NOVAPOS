@@ -7,6 +7,7 @@ import {
   type PrinterEntry,
 } from './qzTrayService';
 import { formatComanda, type ComandaItem } from './comandaFormatter';
+import { cabeEnGrande } from './escposAncho';
 import { isNativeApp, hasNativeBluetooth, nativePrintingMessage, outdatedNativeAppMessage } from './nativePlatform';
 import { normalizarTipoId } from '@/services/hacienda/feComprobanteHtml';
 import { renderDocumento } from '@/services/documents/documentRenderService';
@@ -3897,6 +3898,34 @@ ${isA4 ? '' : `<script>
     // como carácter chino. El '-' es universal y seguro.
     const sep = () => { for (let i = 0; i < charWidth; i++) push(0x2D); nl(); };
     const centerText = (s: string) => { text(s.padStart((charWidth + s.length) / 2, ' ')); nl(); };
+    /**
+     * UN RENGLÓN DESTACADO Y CENTRADO, que CABE.
+     *
+     * `centerText` rellena con espacios contando las columnas NORMALES del
+     * papel, y en doble tamaño esos espacios también salen dobles: «FACTURA
+     * ANULADA» centrada en 32 columnas daba 23 caracteres = 46 columnas de
+     * papel. En 80 mm pasaba desapercibido —entraba de casualidad— y en 58 mm
+     * el renglón se partía y el texto salía corrido a la derecha.
+     *
+     * Acá se centra con el comando de la impresora (ESC a 1), que alinea solo
+     * y no depende de nuestra cuenta de columnas. Y si no cabe en grande, sale
+     * COMPLETO en tamaño normal y en negrita: entre leerlo más chico y leer la
+     * mitad, se lee más chico.
+     */
+    const destacadoCentrado = (s: string, soloDobleAlto = false) => {
+      /**
+       * El doble ALTO no consume columnas: solo estira el renglón hacia
+       * arriba. Así que ahí no hay nada que medir y el texto va grande
+       * siempre. Lo que aprieta es el doble ANCHO, y solo ese se cambia por
+       * negrita cuando no cabe.
+       */
+      const grande = soloDobleAlto || cabeEnGrande(s, charWidth);
+      push(0x1B, 0x61, 0x01);                                          // ESC a 1 — centrar
+      push(0x1B, 0x21, grande ? (soloDobleAlto ? 0x10 : 0x30) : 0x08);  // 0x08 = negrita
+      text(s); nl();
+      push(0x1B, 0x21, 0x00);
+      push(0x1B, 0x61, 0x00);                                          // ESC a 0 — izquierda
+    };
     const rightAlign = (label: string, val: string) => {
       const sp = Math.max(1, charWidth - label.length - val.length);
       text(label + ' '.repeat(sp) + val); nl();
@@ -3960,15 +3989,11 @@ ${isA4 ? '' : `<script>
 
     // ── Comprobante de ANULACIÓN: solo el aviso + número + monto ──────────
     if (receiptData.voidNotice) {
-      push(0x1B, 0x21, 0x30);       // doble alto + ancho
-      centerText('FACTURA ANULADA');
-      push(0x1B, 0x21, 0x00);       // normal
+      destacadoCentrado('FACTURA ANULADA');
       if (cfg.showInvoiceNumber && receiptData.invoiceNumber) centerText(`#${receiptData.invoiceNumber}`);
       if (cfg.showDateTime) centerText(`${receiptData.date} ${receiptData.time}`);
       sep();
-      push(0x1B, 0x21, 0x10);       // doble alto
-      centerText(`TOTAL: ${receiptData.total.toLocaleString('es-CR')}`);
-      push(0x1B, 0x21, 0x00);       // normal
+      destacadoCentrado(`TOTAL: ${receiptData.total.toLocaleString('es-CR')}`, true);
       for (let i = 0; i < LINEAS_ANTES_DEL_CORTE; i++) nl();
       push(0x1D, 0x56, 0x00);       // GS V 0 — corte (sin cajón ni "vuelva pronto")
       return new Uint8Array(cmds);
@@ -3982,9 +4007,7 @@ ${isA4 ? '' : `<script>
     if (receiptData.copyLabel) {
       // En doble alto: si el tiquete es una PRUEBA, tiene que verse de lejos.
       // Un papel de ensayo confundido con un comprobante real es un problema.
-      push(0x1B, 0x21, 0x10);
-      centerText(`** ${receiptData.copyLabel} **`);
-      push(0x1B, 0x21, 0x00);
+      destacadoCentrado(`** ${receiptData.copyLabel} **`, true);
     }
     const ver = verEnTicket(cfg);
     if (ver.numero) { centerText(`#${receiptData.invoiceNumber}`); }
@@ -4036,9 +4059,7 @@ ${isA4 ? '' : `<script>
     // Bipper / localizador — DESTACADO (doble tamaño) para verlo de lejos.
     if (receiptData.bipper) {
       sep();
-      push(0x1B, 0x21, 0x30);       // doble alto + ancho
-      centerText(`BIPPER: ${receiptData.bipper}`);
-      push(0x1B, 0x21, 0x00);       // normal
+      destacadoCentrado(`BIPPER: ${receiptData.bipper}`);
     }
 
     sep();
