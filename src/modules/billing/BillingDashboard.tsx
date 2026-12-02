@@ -341,6 +341,20 @@ export function BillingDashboard() {
     return () => clearInterval(iv);
   }, [tenantId, selectedSpotId]);
 
+  /**
+   * EL RELOJ DE LAS MESAS, con su propio latido.
+   *
+   * Los minutos que se dibujan en el mapa se calculan al renderizar. El
+   * refresco de 20 s los movía de rebote, pero se salta cuando hay una mesa
+   * seleccionada y no corre si la red falla: el salón se quedaba mostrando
+   * «12′» durante media hora. Esto solo cuenta el tiempo y no pide nada.
+   */
+  const [, setTicReloj] = useState(0);
+  useEffect(() => {
+    const iv = setInterval(() => setTicReloj(t => t + 1), 30_000);
+    return () => clearInterval(iv);
+  }, []);
+
   // Persistencia automática de bills (caché al instante + subida a la base).
   useEffect(() => {
     if (!tenantId) return;
@@ -371,6 +385,22 @@ export function BillingDashboard() {
     () => selectedSpotId ? findOpenBillForSpot(selectedSpotId, bills) : null,
     [selectedSpotId, bills],
   );
+
+  /**
+   * LA CUENTA DE CADA MESA, para dibujarla EN el mapa.
+   *
+   * Una mesa roja decía «ocupada» y nada más: para saber cuánto debe o desde
+   * cuándo está, había que tocarla y leer el panel, mesa por mesa. El mapa
+   * existe justo para no tener que hacer eso.
+   */
+  const cuentaPorSpot = useMemo(() => {
+    const m = new Map<string, Bill>();
+    for (const b of bills) {
+      if (b.status !== 'open') continue;
+      for (const sp of b.spots) m.set(sp.id, b);
+    }
+    return m;
+  }, [bills]);
 
   // Sobre-escribimos el status visual del MapItem según las cuentas abiertas.
   const visualItems = useMemo(() => {
@@ -1504,6 +1534,16 @@ export function BillingDashboard() {
                 style={{ userSelect: 'none', touchAction: 'none' }}
                 onClick={() => { if (!addingSpot) setSelectedSpotId(null); }}
               >
+                {/* EL PISO. Una cuadrícula tenue: las mesas dejan de flotar en
+                    un rectángulo blanco y se lee que es un plano. Decorativa,
+                    así que no recibe clicks ni entra en el z-order. */}
+                <defs>
+                  <pattern id="pisoSalon" width="40" height="40" patternUnits="userSpaceOnUse">
+                    <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#e9eef5" strokeWidth="1" />
+                  </pattern>
+                </defs>
+                <rect x={recorte.x} y={recorte.y} width={recorte.w} height={recorte.h}
+                  fill="url(#pisoSalon)" pointerEvents="none" />
                 {/* Halo de color del bill alrededor de spots agrupados */}
                 {bills.filter(b => b.status === 'open').map(b => (
                   <g key={b.id}>
@@ -1570,6 +1610,69 @@ export function BillingDashboard() {
                       onClick={(id) => handleSpotClick(id)}
                     />
                   ))}
+
+                {/**
+                  * LO QUE LA MESA DEBE, Y DESDE CUÁNDO.
+                  *
+                  * Va DESPUÉS de las mesas para quedar encima, y sin recibir
+                  * clicks: el toque tiene que seguir llegando a la mesa.
+                  *
+                  * Son los dos datos por los que alguien mira el salón. El
+                  * monto para saber cuál cuenta está grande, y el tiempo para
+                  * ver quién lleva media hora esperando —que es lo que uno
+                  * aprende recorriendo el salón y mirando las caras—.
+                  */}
+                {visualItems.filter(it => isCobrable(it) && cuentaPorSpot.has(it.id)).map(it => {
+                  const b = cuentaPorSpot.get(it.id)!;
+                  /* El primer sitio de la cuenta lleva la etiqueta: con dos
+                     mesas unidas, repetir el total en las dos hace creer que
+                     son dos cuentas de ese monto. */
+                  if (b.spots[0]?.id !== it.id) return null;
+                  const m = medidaDe(it);
+                  const sub = billSubtotal(b);
+                  const totalMesa = sub + billService(sub, b.is_delivery, svcCfg);
+                  const min = Math.max(0, Math.floor((Date.now() - new Date(b.opened_at).getTime()) / 60000));
+                  const sinMandar = itemsSinMandar(b).length;
+                  const texto = `₡${Math.round(totalMesa).toLocaleString('es-CR')}`;
+                  /* El ancho se calcula del texto: una caja fija recorta
+                     «₡127.500» y una caja al tamaño del texto más largo deja
+                     las de ₡900 nadando en blanco. */
+                  const ancho = Math.max(64, texto.length * 9 + 26);
+                  const cx = it.x + m.w / 2;
+                  const y = it.y + m.h + 4;
+                  return (
+                    <g key={`info_${it.id}`} pointerEvents="none">
+                      <rect x={cx - ancho / 2} y={y} width={ancho} height={22} rx={11}
+                        fill="#0f172a" fillOpacity={0.92} stroke="#fff" strokeWidth={1.5} />
+                      <text x={cx - 7} y={y + 15} textAnchor="middle"
+                        fontFamily="system-ui, -apple-system, sans-serif"
+                        fontWeight={800} fontSize={12} fill="#fff">
+                        {texto}
+                      </text>
+                      {/* El tiempo, en el mismo renglón y más chico: importa,
+                          pero menos que la plata. Ámbar a la media hora. */}
+                      <text x={cx + ancho / 2 - 6} y={y + 15} textAnchor="end"
+                        fontFamily="system-ui, -apple-system, sans-serif"
+                        fontWeight={700} fontSize={10}
+                        fill={min >= 60 ? '#fca5a5' : min >= 30 ? '#fcd34d' : '#94a3b8'}>
+                        {min}′
+                      </text>
+                      {/* Lo que cocina TODAVÍA no tiene. Es lo único del mapa
+                          que pide una acción, así que va aparte y en naranja. */}
+                      {sinMandar > 0 && (
+                        <>
+                          <circle cx={it.x + m.w - 2} cy={it.y + 2} r={11}
+                            fill="#f97316" stroke="#fff" strokeWidth={2.5} />
+                          <text x={it.x + m.w - 2} y={it.y + 6} textAnchor="middle"
+                            fontFamily="system-ui, -apple-system, sans-serif"
+                            fontWeight={900} fontSize={12} fill="#fff">
+                            {sinMandar}
+                          </text>
+                        </>
+                      )}
+                    </g>
+                  );
+                })}
               </svg>
             </div>
           )}
@@ -1643,8 +1746,30 @@ export function BillingDashboard() {
         />
       )}
 
-      <div className="bg-white border-t border-gray-200 px-6 py-2 text-[11px] text-gray-500 shrink-0">
-        Click sobre cualquier mesa/silla para abrir o ver su cuenta. Las sillas y mesas con cuenta abierta se ven en rojo y comparten un halo de color si están agrupadas.
+      {/* LA LEYENDA. El mapa usa cinco señales y ninguna venía explicada:
+          quien entra nuevo al turno tenía que preguntar qué significa el
+          naranja. Son cinco palabras y se leen una vez en la vida. */}
+      <div className="bg-white border-t border-gray-200 px-6 py-2 shrink-0 flex items-center gap-4 flex-wrap text-[11px]">
+        <span className="flex items-center gap-1.5 text-gray-600">
+          <span className="w-3 h-3 rounded-sm bg-emerald-500 border border-gray-900/20" /> libre
+        </span>
+        <span className="flex items-center gap-1.5 text-gray-600">
+          <span className="w-3 h-3 rounded-sm bg-red-500 border border-gray-900/20" /> con cuenta
+        </span>
+        <span className="flex items-center gap-1.5 text-gray-600">
+          <span className="w-3.5 h-3.5 rounded-full bg-orange-500 text-white font-black text-[8px] flex items-center justify-center">3</span>
+          cocina no lo tiene
+        </span>
+        <span className="flex items-center gap-1.5 text-gray-600">
+          <span className="px-1 rounded bg-slate-900 text-white font-bold text-[9px]">₡ 12′</span>
+          lo que debe y desde cuándo
+        </span>
+        <span className="flex items-center gap-1.5 text-gray-600">
+          <span className="w-3 h-3 rounded-sm border-2 border-dashed border-violet-500" /> mesas unidas
+        </span>
+        <span className="text-gray-400 ml-auto hidden xl:inline">
+          Tocá una mesa para abrir o ver su cuenta.
+        </span>
       </div>
 
       {modalCambioMesero}
