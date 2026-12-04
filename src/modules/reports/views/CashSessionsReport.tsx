@@ -5,13 +5,14 @@ import {
 } from 'recharts';
 import {
   Lock, Clock, AlertTriangle, CheckCircle2,
-  TrendingUp, RefreshCw, Timer, Download, Printer,
+  TrendingUp, RefreshCw, Timer, Download, Printer, ShieldCheck,
 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { useTenantId } from '@/hooks/useTenant';
 import { posPrinterService } from '@/services/pos/posPrinterService';
 import { KPICard } from '../components/KPICard';
 import { downloadCsv } from '@/utils/csv';
+import { CorregirCierreModal } from '../components/CorregirCierreModal';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -182,6 +183,15 @@ export const CashSessionsReport: React.FC<Props> = ({ tenantId, from, to }) => {
    */
   const [reimprimiendo, setReimprimiendo] = useState<string | null>(null);
   const [aviso, setAviso] = useState('');
+  /**
+   * CORREGIR UN CIERRE YA HECHO, CON PERMISO DEL ADMIN.
+   *
+   * Hasta ahora un cierre mal tecleado quedaba mal para siempre: el faltante
+   * que nunca existió se arrastraba al arqueo del día y al reporte. Corregirlo
+   * sin permiso no es una opción —el arqueo dejaría de ser un control—, así que
+   * el cambio pasa por un código que el admin recibe por WhatsApp.
+   */
+  const [corrigiendo, setCorrigiendo] = useState<SessionRow | null>(null);
   const reimprimirCierre = useCallback(async (s: SessionRow) => {
     setReimprimiendo(s.id); setError(''); setAviso('');
     try {
@@ -443,7 +453,7 @@ export const CashSessionsReport: React.FC<Props> = ({ tenantId, from, to }) => {
                       que se corre a lo ancho, y un botón que hay que ir a buscar
                       scrolleando es un botón que no existe. */}
                   <th className="sticky right-0 z-10 bg-gray-50 text-center px-3 py-3 text-xs font-bold text-gray-500 uppercase border-l border-gray-200">
-                    Reimprimir
+                    Cierre
                   </th>
                 </tr>
               </thead>
@@ -524,15 +534,25 @@ export const CashSessionsReport: React.FC<Props> = ({ tenantId, from, to }) => {
                         hasDisc ? 'bg-red-50' : 'bg-white'
                       }`}>
                         {s.status === 'closed' ? (
-                          <button type="button" onClick={() => void reimprimirCierre(s)}
-                            disabled={reimprimiendo === s.id}
-                            title="Reimprimir el arqueo de esta caja"
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-gray-300 hover:border-gray-900 hover:bg-gray-900 hover:text-white text-gray-700 text-xs font-bold transition disabled:opacity-40">
-                            {reimprimiendo === s.id
-                              ? <RefreshCw size={12} className="animate-spin" />
-                              : <Printer size={12} />}
-                            <span className="hidden sm:inline">Cierre</span>
-                          </button>
+                          <div className="inline-flex items-center gap-1.5">
+                            <button type="button" onClick={() => void reimprimirCierre(s)}
+                              disabled={reimprimiendo === s.id}
+                              title="Reimprimir el arqueo de esta caja"
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-gray-300 hover:border-gray-900 hover:bg-gray-900 hover:text-white text-gray-700 text-xs font-bold transition disabled:opacity-40">
+                              {reimprimiendo === s.id
+                                ? <RefreshCw size={12} className="animate-spin" />
+                                : <Printer size={12} />}
+                              <span className="hidden sm:inline">Imprimir</span>
+                            </button>
+                            {/* Corregir lo contado o un gasto del turno. Pide
+                                código al admin: no cambia nada por sí solo. */}
+                            <button type="button" onClick={() => setCorrigiendo(s)}
+                              title="Corregir este cierre (necesita el código del admin)"
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-gray-300 hover:border-gray-900 hover:bg-gray-900 hover:text-white text-gray-700 text-xs font-bold transition">
+                              <ShieldCheck size={12} />
+                              <span className="hidden sm:inline">Corregir</span>
+                            </button>
+                          </div>
                         ) : <span className="text-gray-300 text-xs">—</span>}
                       </td>
                     </tr>
@@ -548,6 +568,16 @@ export const CashSessionsReport: React.FC<Props> = ({ tenantId, from, to }) => {
       <p className="text-xs text-gray-400 text-center">
         La diferencia = monto de cierre real − (monto apertura + ventas en efectivo). Valores positivos = sobran; negativos = faltan.
       </p>
+
+      {corrigiendo && (
+        <CorregirCierreModal
+          sessionId={corrigiendo.id}
+          cajero={corrigiendo.cashier_name || ''}
+          cerroEl={corrigiendo.closing_date ? fmtDt(corrigiendo.closing_date) : ''}
+          onClose={() => setCorrigiendo(null)}
+          onCorregido={() => { void load(); }}
+        />
+      )}
     </div>
   );
 };
