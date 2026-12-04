@@ -6,7 +6,7 @@ import { publicarEnPantalla } from '@/services/pos/customerDisplayService';
 import { useSearchParams, useLocation, useNavigate } from 'react-router-dom';
 import { WindowQueueModal, useWindowQueue } from '@/modules/window/WindowQueueModal';
 import { useDeviceRole } from '@/hooks/useDeviceRole';
-import { Monitor, ShoppingBag, X } from 'lucide-react';
+import { Monitor, ShoppingBag, X, ChefHat, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { PuntosPOSModal } from '@/modules/puntos/PuntosPOSModal';
 import { proformasService } from '@/services/proformas/proformasService';
@@ -105,8 +105,20 @@ export const POSMain = () => {
    */
   /* Puntos y sellos: la caja del programa, a un toque desde el cobro. */
   const [showPuntos, setShowPuntos] = useState(false);
-  const { enCajon, setPlacement } = useCartPlacement();
-  const carritoEnCajon = enCajon && !isListLayout;
+  const { enCajon, setPlacement, elegido: ubicacionElegida } = useCartPlacement();
+  /**
+   * EN UN RESTAURANTE EL CARRITO ARRANCA EN EL CAJÓN.
+   *
+   * En el salón la pantalla se usa casi toda para buscar el plato, y lo que se
+   * hace al final es mandar la comanda —no cobrar—. El carrito fijo a la
+   * derecha se comía una columna del menú y había que entrar a él para mandar
+   * el pedido: estorbaba justo en el momento en que se usa.
+   *
+   * Solo si este aparato NO eligió: quien puso «al lado» a propósito lo
+   * mantiene.
+   */
+  const esRestaurante = (planFeatures as any)?.restaurant === true;
+  const carritoEnCajon = (enCajon || (esRestaurante && !ubicacionElegida)) && !isListLayout;
   const { density, setDensity } = useCartDensity();
   const { currentSession, loading: sessionLoading, refetchSession } = useCashSession();
   const { isOnline } = useOfflineSync();
@@ -503,6 +515,9 @@ export const POSMain = () => {
   const [customerPrices, setCustomerPrices] = useState<Record<string, number>>({});
   // Carrito como panel deslizable en pantallas chicas (teléfono).
   const [cartOpen, setCartOpen] = useState(false);
+  /* Mandando la comanda: el botón flotante manda de un toque, y dos toques
+     seguidos sacarían dos papeles iguales a la cocina. */
+  const [mandandoComanda, setMandandoComanda] = useState(false);
 
   /**
    * LAS PREGUNTAS DE LA PRIMERA VEZ, una por paso.
@@ -2510,8 +2525,56 @@ export const POSMain = () => {
         </div>
       </div>
 
-      {/* Botón flotante "Ver carrito" — teléfono/tablet, oculto cuando el panel está abierto */}
-      {!cartOpen && (
+      {/* ── Botón flotante del carrito ──────────────────────────────────────
+           En el RESTAURANTE es chico: un botón redondo con la cuenta de platos
+           y el total debajo. El pastillón de antes («Ver carrito ₡12.400») le
+           tapaba dos o tres platos de la última fila, y en el salón esa esquina
+           es la que se usa para mandar la comanda.
+
+           Y al lado, cuando este aparato solo manda comandas (las tablets del
+           salón), el botón de MANDAR de un toque: antes había que abrir el
+           carrito para alcanzarlo, o sea abrir lo que estorba para poder usar
+           lo que no. */}
+      {!cartOpen && esRestaurante ? (
+        <div className={`${carritoEnCajon ? '' : 'lg:hidden'} fixed bottom-4 right-4 z-30 flex items-end gap-2`}>
+          {(windowMode || !isCaja) && cartItems.length > 0 && (
+            <button type="button" disabled={mandandoComanda}
+              onClick={async () => {
+                if (mandandoComanda) return;
+                setMandandoComanda(true);
+                try { await sendKitchen(); } finally { setMandandoComanda(false); }
+              }}
+              title="Mandar la comanda a cocina"
+              className="w-14 h-14 rounded-full bg-amber-500 hover:bg-amber-600 active:bg-amber-700
+                         disabled:opacity-60 text-white shadow-xl flex flex-col items-center justify-center">
+              {mandandoComanda
+                ? <RefreshCw size={18} className="animate-spin" />
+                : <ChefHat size={20} />}
+              <span className="text-[9px] font-black leading-none mt-0.5">COMANDA</span>
+            </button>
+          )}
+          <button type="button" onClick={() => setCartOpen(true)}
+            title="Ver el pedido"
+            className="relative w-14 h-14 rounded-full bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700
+                       text-white shadow-xl flex flex-col items-center justify-center">
+            <ShoppingBag size={20} />
+            {/* El total en chiquito adentro: en el salón se pregunta «¿cuánto
+                va?» antes de cobrar, y abrir el carrito para verlo es un toque
+                de más. Si está vacío no se muestra nada. */}
+            {total > 0 && (
+              <span className="text-[9px] font-black leading-none mt-0.5 tabular-nums">
+                {Math.round(total).toLocaleString('es-CR')}
+              </span>
+            )}
+            {cartItems.length > 0 && (
+              <span className="absolute -top-1 -right-1 bg-white text-emerald-700 text-[11px] font-black
+                               rounded-full min-w-5 h-5 px-1 flex items-center justify-center shadow">
+                {cartItems.length}
+              </span>
+            )}
+          </button>
+        </div>
+      ) : !cartOpen ? (
         <button onClick={() => setCartOpen(true)}
           className={`${carritoEnCajon ? '' : 'lg:hidden'} fixed bottom-4 right-4 z-30 flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 text-white font-black px-5 py-3.5 rounded-full shadow-xl`}>
           <ShoppingBag size={20} />
@@ -2523,7 +2586,7 @@ export const POSMain = () => {
           )}
           <span className="font-black">₡{total.toLocaleString()}</span>
         </button>
-      )}
+      ) : null}
 
       {/* POSModals only handles the receipt now */}
       <POSModals

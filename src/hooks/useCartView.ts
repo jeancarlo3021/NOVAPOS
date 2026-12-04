@@ -32,11 +32,19 @@ function preferenciaDeDispositivo<T extends string>(
       return v && valores.includes(v) ? v : porOmision;
     } catch { return porOmision; }
   };
+  /* ¿El dispositivo YA eligió, o está con lo que viene de fábrica? Hace falta
+     para poder dar un valor por omisión distinto según el negocio sin pisarle
+     la elección a quien ya tocó el interruptor. */
+  const hayElegido = (): boolean => {
+    if (typeof window === 'undefined') return false;
+    try { return valores.includes(localStorage.getItem(clave) as T); } catch { return false; }
+  };
   return function usar() {
     const [valor, setValor] = useState<T>(leer);
+    const [elegido, setElegido] = useState<boolean>(hayElegido);
     useEffect(() => {
-      const mismo = () => setValor(leer());
-      const otro = (e: StorageEvent) => { if (e.key === clave) setValor(leer()); };
+      const mismo = () => { setValor(leer()); setElegido(hayElegido()); };
+      const otro = (e: StorageEvent) => { if (e.key === clave) mismo(); };
       window.addEventListener(evento, mismo);
       window.addEventListener('storage', otro);
       return () => {
@@ -50,7 +58,7 @@ function preferenciaDeDispositivo<T extends string>(
         window.dispatchEvent(new CustomEvent(evento));
       } catch { /* localStorage bloqueado (privado, cuota) */ }
     }, []);
-    return [valor, guardar] as const;
+    return [valor, guardar, elegido] as const;
   };
 }
 
@@ -66,6 +74,9 @@ export function useCartDensity() {
 }
 
 export function useCartPlacement() {
-  const [placement, setPlacement] = usarUbicacion();
-  return { placement, setPlacement, enCajon: placement === 'cajon' };
+  const [placement, setPlacement, elegido] = usarUbicacion();
+  /* `elegido` dice si este aparato tocó el interruptor. Un restaurante quiere
+     el cajón de entrada —la pantalla es toda el menú y el carrito es un botón—
+     pero eso no puede pisarle la elección a quien ya puso «al lado». */
+  return { placement, setPlacement, enCajon: placement === 'cajon', elegido };
 }
