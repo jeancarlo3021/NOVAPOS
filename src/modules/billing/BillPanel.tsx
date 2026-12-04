@@ -199,6 +199,15 @@ export function BillPanel({
      consulta. Lo que hace falta sin abrirla —cuántos platos y cuánto va— se lee
      en el botón. */
   const [plegado, setPlegado] = useState(true);
+  /**
+   * Preguntar antes de cerrar la cuenta.
+   *
+   * La equis del encabezado la anulaba de una. Está a dos centímetros del
+   * nombre de la mesa, en una pantalla que se toca con el dedo y de paso, y lo
+   * que se perdía era el consumo entero del turno: no hay «deshacer». Un toque
+   * de más acá vale lo que cuesta volver a tomarle el pedido a una mesa.
+   */
+  const [confirmarCierre, setConfirmarCierre] = useState(false);
   const cantidadPlatos = bill?.items.reduce((n, it) => n + it.quantity, 0) ?? 0;
   const primerPlato = useRef(0);
   useEffect(() => {
@@ -458,11 +467,56 @@ export function BillPanel({
         <p className="flex-1 min-w-0 text-[11px] text-gray-400 font-mono truncate">
           {fmtCRTime(bill.opened_at)} · {refDeCuenta(bill, etiquetaMesa)}
         </p>
-        <button onClick={onCancelBill} title="Cancelar cuenta"
+        <button onClick={() => setConfirmarCierre(true)} title="Cerrar la cuenta sin cobrar"
           className="text-gray-400 hover:text-red-500 transition shrink-0">
           <X size={16} />
         </button>
       </div>
+
+      {/* ── ¿Seguro? ─────────────────────────────────────────────────────────
+           Dice CUÁNTO se pierde, no solo que se va a cerrar: «₡18.400 en
+           3 platos» es lo que hace parar el dedo. Y si ya salieron comandas lo
+           avisa, porque la cocina siguió cocinando. */}
+      {confirmarCierre && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          onClick={() => setConfirmarCierre(false)}>
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-5"
+            onClick={e => e.stopPropagation()}>
+            <div className="flex items-start gap-3">
+              <AlertCircle size={22} className="text-red-500 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <p className="font-black text-gray-900">¿Seguro de cerrar la cuenta?</p>
+                <p className="text-sm text-gray-600 mt-1">
+                  {cantidadPlatos > 0
+                    ? <>Se pierde el consumo de {etiquetaMesa ? <b>{etiquetaMesa}</b> : 'la mesa'}:{' '}
+                        <b>{fmt(total)}</b> en {cantidadPlatos} {cantidadPlatos === 1 ? 'plato' : 'platos'}.
+                        No se cobra y no se puede deshacer.</>
+                    : <>La cuenta de {etiquetaMesa ? <b>{etiquetaMesa}</b> : 'la mesa'} se cierra sin
+                        cobrar nada. La mesa queda libre.</>}
+                </p>
+                {bill.items.some(it => Number(it.ronda) > 0) && (
+                  <p className="text-xs text-orange-700 bg-orange-50 border border-orange-200 rounded-lg p-2 mt-2">
+                    Ojo: de esta cuenta ya salieron comandas. Si la cocina preparó algo, cerrarla
+                    acá no lo devuelve.
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="flex gap-2 mt-4">
+              <button type="button" onClick={() => setConfirmarCierre(false)}
+                className="flex-1 px-3 py-2.5 rounded-xl border border-gray-300 text-gray-700 text-sm font-bold
+                           hover:bg-gray-50 transition">
+                No, volver
+              </button>
+              <button type="button"
+                onClick={() => { setConfirmarCierre(false); onCancelBill(); }}
+                className="flex-1 px-3 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold transition">
+                Sí, cerrarla
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Quién la atiende y a qué mesa pertenece: las dos cosas cambian a
           mitad del servicio —el turno y la mesa— y antes había que ir a la
