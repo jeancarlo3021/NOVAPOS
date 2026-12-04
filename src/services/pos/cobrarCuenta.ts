@@ -173,7 +173,23 @@ export async function cobrarCuenta(p: ParamsCobro): Promise<ResultadoCobro> {
 
   /** El tiquete. Va después de registrar: se imprime lo que ya existe. */
   const imprimir = async (invoiceNumber: string) => {
-    if (pago.skipPrint) return;
+    /**
+     * LA GAVETA SE ABRE AUNQUE NO SE IMPRIMA.
+     *
+     * Cuando sí se imprime en térmica, el pulso del cajón viaja PEGADO al
+     * tiquete (ver `generateESCPOS`), así que no hay que pedirlo. Pero cobrar
+     * «sin imprimir» en el restaurante dejaba la gaveta cerrada y el mesero
+     * tenía que abrirla con la llave para dar el vuelto —en el punto de venta
+     * esto ya estaba resuelto y acá no, que es el mismo cobro—.
+     *
+     * Sin levantar QZ Tray: si el canal no está vivo no se abre nada y el
+     * cobro sigue igual, sin esperas por algo que nadie pidió. Y solo si el
+     * negocio tiene encendida la apertura automática.
+     */
+    if (pago.skipPrint) {
+      void posPrinterService.openCashDrawer(tenantId, { sinConectar: true, automatico: true });
+      return;
+    }
     await posPrinterService.printAuto({
       invoiceNumber,
       date: new Date().toLocaleDateString('es-CR'),
