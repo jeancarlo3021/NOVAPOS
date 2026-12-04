@@ -31,6 +31,7 @@ import { VentaRapida } from './VentaRapida';
 import { DescuentoModal } from './DescuentoModal';
 import { estimarPromosDeCuenta } from '@/services/promotions/promotionsService';
 import { BarraLlamadas } from './BarraLlamadas';
+import { zonasDeMapa } from './zonasDelSalon';
 
 const MAP_KEY    = (tenantId: string) => `novapos_tables_map_${tenantId}`;
 const CANVAS_W = 1600;
@@ -150,6 +151,8 @@ export function BillingDashboard() {
   const navigate = useNavigate();
 
   const [mapItems, setMapItems] = useState<MapItem[]>([]);
+  /** La zona que está mirando el mesero. `null` = el salón completo. */
+  const [zonaSel, setZonaSel] = useState<string | null>(null);
   const [bills, setBills] = useState<Bill[]>([]);
   const [pinForSpot, setPinForSpot] = useState<string | null>(null);   // mesa esperando PIN del mesero
   const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
@@ -447,6 +450,37 @@ export function BillingDashboard() {
     return m;
   }, [bills]);
 
+  /**
+   * LAS ZONAS, CON SUS MESAS.
+   *
+   * La pertenencia se deduce de la posición (ver `zonasDelSalon`): el dueño
+   * mueve una mesa de la terraza al interior y no tiene que reasignar nada.
+   */
+  const zonas = useMemo(() => zonasDeMapa(mapItems, isCobrable), [mapItems]);
+
+  /* Si la zona que estaba seleccionada desaparece —el dueño la borró del
+     diseñador, o se quedó sin mesas—, se vuelve al salón completo en vez de
+     mostrar un plano vacío. */
+  useEffect(() => {
+    if (zonaSel && !zonas.some(z => z.id === zonaSel)) setZonaSel(null);
+  }, [zonas, zonaSel]);
+
+  const zonaActiva = useMemo(
+    () => (zonaSel ? zonas.find(z => z.id === zonaSel) ?? null : null), [zonas, zonaSel]);
+
+  /**
+   * LO QUE SE DIBUJA.
+   *
+   * Con una zona elegida quedan SUS mesas y el fondo del salón —zonas y
+   * paredes—, que es lo que deja reconocer el lugar. Quitar también las
+   * paredes dejaba las mesas flotando y el mesero perdía la referencia.
+   */
+  const itemsDelPlano = useMemo(() => {
+    if (!zonaActiva) return mapItems;
+    const suyas = new Set(zonaActiva.spots);
+    return mapItems.filter(it => (isCobrable(it) ? suyas.has(it.id) : true));
+  }, [mapItems, zonaActiva]);
+
   // Sobre-escribimos el status visual del MapItem según las cuentas abiertas.
   const visualItems = useMemo(() => {
     const inBill = new Set<string>();
@@ -454,7 +488,7 @@ export function BillingDashboard() {
     bills.forEach(b => {
       if (b.status === 'open') b.spots.forEach(s => { inBill.add(s.id); billByspot.set(s.id, b); });
     });
-    return mapItems.map(it => {
+    return itemsDelPlano.map(it => {
       if (isCobrable(it) && inBill.has(it.id)) {
         return { ...it, status: 'occupied' as const };
       }
@@ -464,7 +498,7 @@ export function BillingDashboard() {
       }
       return it;
     });
-  }, [mapItems, bills]);
+  }, [itemsDelPlano, bills]);
 
   // ── Acciones sobre el bill activo ─────────────────────────────────────
 
@@ -1225,7 +1259,18 @@ export function BillingDashboard() {
    */
   const recorte = useMemo(() => {
     const margen = 40;
-    const cajas = mapItems.map(it => {
+    /* Con una zona elegida, el plano se recorta a SU rectángulo: de nada sirve
+       filtrar las mesas si el salón se sigue dibujando completo y las cuatro
+       mesas de la terraza salen diminutas en una esquina. */
+    if (zonaActiva?.caja) {
+      const z = zonaActiva.caja;
+      const x1 = Math.max(0, z.x - margen);
+      const y1 = Math.max(0, z.y - margen);
+      const x2 = Math.min(CANVAS_W, z.x + z.w + margen);
+      const y2 = Math.min(CANVAS_H, z.y + z.h + margen);
+      return { x: x1, y: y1, w: Math.max(600, x2 - x1), h: Math.max(380, y2 - y1) };
+    }
+    const cajas = itemsDelPlano.map(it => {
       const m = medidaDe(it);
       return { x1: it.x, y1: it.y, x2: it.x + m.w, y2: it.y + m.h };
     });
@@ -1238,7 +1283,7 @@ export function BillingDashboard() {
     const w = Math.max(600, x2 - x1);
     const h = Math.max(380, y2 - y1);
     return { x: x1, y: y1, w, h };
-  }, [mapItems]);
+  }, [itemsDelPlano, zonaActiva]);
 
   /** Las mesas a las que se puede mudar: cobrables y sin cuenta abierta. */
   const mesasLibres = useMemo(() => mapItems
@@ -1254,8 +1299,14 @@ export function BillingDashboard() {
    */
   const irAMesa = useCallback((numero: number) => {
     const it = mapItems.find(m => isCobrable(m) && numeroDeEtiqueta((m as any).label) === numero);
-    if (it) handleSpotClick(it.id);
-  }, [mapItems, handleSpotClick]);
+    if (!it) return;
+    /* Si la mesa que llamó es de otra zona, se cambia de zona al ir. Sin esto
+       el mesero toca el aviso, la vista «entra» a una mesa que no está en
+       pantalla, y parece que el botón no hizo nada. */
+    const suya = zonas.find(z => z.spots.includes(it.id));
+    if (zonaSel && (!suya || suya.id !== zonaSel)) setZonaSel(suya?.id ?? null);
+    handleSpotClick(it.id);
+  }, [mapItems, handleSpotClick, zonas, zonaSel]);
 
   // Abre la cuenta de la mesa con el mesero identificado por PIN como responsable.
   const openBillWithWaiter = (spotId: string, meseroName: string) => {
@@ -1282,10 +1333,17 @@ export function BillingDashboard() {
       const sub = billSubtotal(b);
       return s + sub + billService(sub, b.is_delivery, svcCfg);
     }, 0);
-    const occupiedSpots = new Set(open.flatMap(b => b.spots.map(s => s.id))).size;
-    const cobrableSpots = mapItems.filter(isCobrable).length;
+    /* CON UNA ZONA ELEGIDA, LOS CONTADORES SON DE LA ZONA.
+       Mostrar «18 libres» mientras en pantalla hay cuatro mesas es peor que no
+       mostrar nada: el mesero de la terraza cuenta sus mesas, no las del
+       local. El total en plata sí es el del salón completo —es el número del
+       dueño, y no cambia porque alguien filtre una pestaña—. */
+    const delPlano = new Set(itemsDelPlano.filter(isCobrable).map(it => it.id));
+    const ocupados = new Set(open.flatMap(b => b.spots.map(s => s.id)));
+    const occupiedSpots = [...ocupados].filter(id => delPlano.has(id)).length;
+    const cobrableSpots = delPlano.size;
     return { open: open.length, totalOpen, occupiedSpots, freeSpots: cobrableSpots - occupiedSpots };
-  }, [bills, mapItems]);
+  }, [bills, itemsDelPlano]);
 
   // Etiqueta de la mesa/spot del bill activo (para el header full-screen)
   const activeSpotLabel = useMemo(() => {
@@ -1766,6 +1824,51 @@ export function BillingDashboard() {
       </div>
 
       <BarraLlamadas llamadas={llamadas} onAtender={atender} onIr={irAMesa} />
+
+      {/* LAS ZONAS DEL SALÓN.
+          Hasta hoy el mesero de la terraza veía el local completo y buscaba
+          sus cuatro mesas entre las de adentro. Las zonas ya estaban pintadas
+          en el diseñador: acá se vuelven el filtro que ya parecían ser.
+          Con una sola zona no se muestra nada: una pestaña que no divide nada
+          solo quita espacio al plano. */}
+      {zonas.length > 1 && (
+        <div className="shrink-0 border-b border-gray-200 bg-white px-3 py-2
+          flex items-center gap-2 overflow-x-auto">
+          <button onClick={() => setZonaSel(null)}
+            className={`shrink-0 px-3 h-9 rounded-xl text-sm font-black border-2 transition ${
+              zonaSel === null
+                ? 'bg-gray-900 text-white border-gray-900'
+                : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}>
+            Todo el salón
+          </button>
+          {zonas.map(z => {
+            /* Ocupadas de cada zona: el dato por el que el mesero mira la
+               barra es «¿dónde hay mesa libre?», y tenerlo en la pestaña le
+               ahorra entrar a cada zona a ver. */
+            const ocupadas = z.spots.filter(id => !!findOpenBillForSpot(id, bills)).length;
+            const activa = zonaSel === z.id;
+            return (
+              <button key={z.id} onClick={() => { setZonaSel(z.id); setSelectedSpotId(null); }}
+                className={`shrink-0 px-3 h-9 rounded-xl text-sm font-black border-2 transition
+                  flex items-center gap-2 ${
+                  activa
+                    ? 'bg-gray-900 text-white border-gray-900'
+                    : 'bg-white text-gray-700 border-gray-200 hover:border-gray-300'}`}>
+                {/* El color que el dueño le puso a la zona en el diseñador: es
+                    cómo la reconoce en el plano. */}
+                <span className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/10"
+                  style={{ background: z.color }} />
+                {z.label}
+                <span className={`text-[11px] font-bold px-1.5 rounded ${
+                  activa ? 'bg-white/20'
+                    : ocupadas > 0 ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>
+                  {ocupadas}/{z.spots.length}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Body: mapa + panel.
           Apilados hasta `lg`: en una tablet en vertical el panel se comía la
