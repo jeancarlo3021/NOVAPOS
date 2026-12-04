@@ -208,6 +208,15 @@ export function BillPanel({
    * de más acá vale lo que cuesta volver a tomarle el pedido a una mesa.
    */
   const [confirmarCierre, setConfirmarCierre] = useState(false);
+  /**
+   * LAS CUENTAS ABIERTAS, EN UNA VIÑETA.
+   *
+   * La lista se comía el panel entero —una tarjeta por mesa, con hora, mesero
+   * y líneas—, y lo que se pregunta de un vistazo es cuántas van y cuánto hay
+   * en la calle. Eso cabe en una línea. La lista sigue ahí, a un toque, para
+   * cuando la pregunta es «cuál falta mandar a cocina».
+   */
+  const [verAbiertas, setVerAbiertas] = useState(false);
   const cantidadPlatos = bill?.items.reduce((n, it) => n + it.quantity, 0) ?? 0;
   const primerPlato = useRef(0);
   useEffect(() => {
@@ -260,11 +269,38 @@ export function BillPanel({
             que se hace el encargado —qué mesa lleva más rato, quién la atiende,
             cuál falta mandar a cocina— obligaba a ir tocando mesa por mesa. */}
         {abiertas.length > 0 && (
-          <div className="flex-1 overflow-y-auto p-3 space-y-2">
-            <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider px-1">
-              Cuentas abiertas ({abiertas.length})
-            </p>
-            {abiertas.map(b => {
+          <div className={`${verAbiertas ? 'flex-1 overflow-y-auto' : 'shrink-0'} p-3 space-y-2`}>
+            {/* La viñeta: cuántas cuentas y cuánto suman. Toda ella es el
+                botón que abre la lista. */}
+            <button type="button" onClick={() => setVerAbiertas(v => !v)}
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-full border border-gray-200
+                         bg-white hover:border-gray-400 transition text-left">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0 animate-pulse" />
+              <span className="flex-1 min-w-0 text-xs font-black text-gray-900 truncate">
+                {abiertas.length} {abiertas.length === 1 ? 'cuenta abierta' : 'cuentas abiertas'}
+              </span>
+              {/* Lo que hay en la calle. Es el número por el que se mira esto. */}
+              <span className="text-xs font-black text-gray-900 tabular-nums shrink-0">
+                {fmt(abiertas.reduce((n, b) => {
+                  const sb = billSubtotal(b);
+                  return n + sb + billService(sb, b.is_delivery, serviceCfg);
+                }, 0))}
+              </span>
+              {/* Lo que no puede quedar escondido: lo que la cocina no vio. */}
+              {(() => {
+                const sinMandar = abiertas.reduce(
+                  (n, b) => n + b.items.filter(it => !Number(it.ronda)).length, 0);
+                return sinMandar > 0 ? (
+                  <span className="text-[10px] font-black text-orange-700 bg-orange-100 border border-orange-200
+                                   rounded-full px-1.5 py-0.5 shrink-0">
+                    {sinMandar} sin mandar
+                  </span>
+                ) : null;
+              })()}
+              <ChevronDown size={14}
+                className={`text-gray-400 shrink-0 transition-transform ${verAbiertas ? '' : '-rotate-90'}`} />
+            </button>
+            {verAbiertas && abiertas.map(b => {
               const sub = billSubtotal(b);
               const faltan = b.items.filter(it => !Number(it.ronda)).length;
               return (

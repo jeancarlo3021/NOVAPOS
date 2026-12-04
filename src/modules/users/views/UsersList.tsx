@@ -346,6 +346,28 @@ export const UsersList: React.FC = () => {
         );
       })()}
 
+      {/**
+        * EL PROPIETARIO TAMBIÉN SE EDITA.
+        *
+        * «El propietario no se puede modificar» era un cartel y nada más: no
+        * había botón. Y como el PIN se pone DENTRO de la edición, el dueño era
+        * justo el único que no podía ponerse PIN —el PIN que autoriza anular
+        * una venta, un descuento por encima del tope y corregir un cierre—.
+        * Para eso tenía que crearse un segundo usuario admin.
+        *
+        * Lo que sigue estando prohibido es borrarlo y cambiarle el rol: un
+        * negocio sin dueño no tiene a quién pedirle permiso de nada. El rol
+        * queda bloqueado en el formulario, no acá.
+        */}
+      {isOwner && canEdit && (
+        <div className="flex gap-2">
+          <button onClick={() => handleEdit(user)}
+            className="flex-1 py-1.5 bg-blue-50 text-blue-700 text-xs font-bold rounded-lg hover:bg-blue-100 flex items-center justify-center gap-1">
+            <Pencil size={12} /> Editar / poner PIN
+          </button>
+        </div>
+      )}
+
       {!isOwner && (canEdit || canDelete) && (
         <div className="flex gap-2 opacity-100 sm:opacity-0 group-hover:opacity-100 transition">
           {canEdit && (
@@ -384,9 +406,14 @@ export const UsersList: React.FC = () => {
           Solo lectura
         </div>
       )}
-      {isOwner && (
+      {isOwner && !canEdit && (
         <div className="text-center text-xs text-gray-400 italic">
-          El propietario no se puede modificar
+          Solo lectura
+        </div>
+      )}
+      {isOwner && canEdit && (
+        <div className="text-center text-[11px] text-gray-400 italic mt-1">
+          El propietario no se puede borrar ni cambiarle el rol
         </div>
       )}
     </div>

@@ -108,6 +108,16 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, o
   if (!isOpen) return null;
 
   const isEditing = !!user;
+  /**
+   * EL DUEÑO SE EDITA, PERO NO CAMBIA DE ROL.
+   *
+   * Se le puede arreglar el nombre, el teléfono, el alias del ticket y —lo que
+   * hacía falta— ponerle el PIN. El rol queda bloqueado: un negocio sin dueño
+   * no tiene a quién pedirle permiso para anular una venta ni para corregir un
+   * cierre, y la lista de roles de abajo ni siquiera ofrece «owner», así que
+   * tocar cualquiera de ellos sería degradarlo sin querer.
+   */
+  const editandoDueno = isEditing && user?.role === 'owner';
   const set = (k: keyof CreateUserFormData | keyof UpdateUserFormData, v: string) => {
     setForm((f) => ({ ...f, [k]: v }));
   };
@@ -161,7 +171,8 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, o
       if (isEditing && user) {
         const updateForm: UpdateUserFormData = {
           full_name: form.full_name,
-          role: form.role as UserRole,
+          /* Del dueño se manda su propio rol, nunca otro. */
+          role: (editandoDueno ? 'owner' : form.role) as UserRole,
           phone: (form as any).phone || undefined,
           zone: (form as any).zone ?? '',
           ticket_alias: (form as any).ticket_alias ?? '',
@@ -299,6 +310,15 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, o
             <label className="block text-xs font-semibold text-gray-600 mb-2">
               Rol asignado *
             </label>
+            {editandoDueno ? (
+              <div className="px-3 py-2.5 rounded-xl border-2 border-amber-200 bg-amber-50">
+                <p className="text-xs font-black text-amber-900">👑 Propietario</p>
+                <p className="text-[11px] text-amber-700 leading-snug mt-0.5">
+                  El rol del propietario no se cambia: es quien autoriza anulaciones, descuentos
+                  y correcciones de cierre. Lo demás —nombre, teléfono y el PIN— sí se edita acá.
+                </p>
+              </div>
+            ) : (
             <div className="grid grid-cols-2 gap-2">
               {(Object.keys(USER_ROLES) as UserRole[])
                 .filter(r => r !== 'owner')  // No permitir crear owners
@@ -340,6 +360,7 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, o
                   );
                 })}
             </div>
+            )}
           </div>
 
           <div>

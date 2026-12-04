@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { Printer } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
-import { posPrinterService } from '@/services/pos/posPrinterService';
+import { posPrinterService, FE_RESOLUTION_FOOTER } from '@/services/pos/posPrinterService';
 import { useSettings } from '@/hooks/useSettings';
 
 interface ReceiptConfig {
@@ -28,7 +28,7 @@ interface Props {
 }
 
 export const ReceiptPreview: React.FC<Props> = ({ config }) => {
-  const { user } = useAuth();
+  const { user, planFeatures } = useAuth();
   const { settings: general } = useSettings('general');
   /**
    * La vista previa tiene que mostrar lo MISMO que se imprime.
@@ -68,6 +68,41 @@ export const ReceiptPreview: React.FC<Props> = ({ config }) => {
   const storeEmail = String((fe as any)?.emisor_email ?? general?.email ?? '').trim();
   const taxEnabled = general?.taxEnabled !== false;
   const taxPct = general?.taxPercentage ?? 13;
+
+  /**
+   * LO QUE HACIENDA OBLIGA A LLEVAR EN EL PAPEL.
+   *
+   * La vista previa mostraba un tiquete de tienda: nombre, artículos, total y
+   * «vuelva pronto». El comprobante electrónico que de verdad sale lleva
+   * además el tipo de comprobante, el consecutivo de 20 dígitos, la clave de
+   * 50, la cédula del receptor, el QR de consulta y la leyenda de la
+   * resolución. O sea: lo que el dueño veía acá no era lo que le salía al
+   * cliente, y justo la parte que Hacienda revisa no se podía revisar.
+   *
+   * Los valores son de MUESTRA y se dice que lo son —no hay comprobante que
+   * previsualizar antes de emitirlo—, pero con la forma exacta: 20 dígitos de
+   * consecutivo y 50 de clave es lo que hace ver si el papel es muy angosto
+   * para que la clave quepa.
+   */
+  const feActivo = (planFeatures as any)?.electronic_invoice === true
+    || !!String((fe as any)?.emisor_name ?? '').trim();
+  /** Régimen simplificado: lleva su propia leyenda y NO lleva clave. */
+  const simplificado = !!((fe as any)?.simplificado || (general as any)?.simplificado);
+  /** La cédula del emisor, para que la clave de muestra sea la de este negocio. */
+  const cedulaEmisor = String((fe as any)?.emisor_identification ?? storeRuc ?? storeCedula ?? '')
+    .replace(/\D/g, '').padStart(12, '0').slice(-12);
+  const consecutivoMuestra = '00100001010000000001';
+  const claveMuestra = (() => {
+    const d = new Date();
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const aa = String(d.getFullYear()).slice(-2);
+    /* 3 + 6 + 12 + 20 + 1 + 8 = 50, como la arma Hacienda. */
+    return `506${dd}${mm}${aa}${cedulaEmisor}${consecutivoMuestra}1${'12345678'}`;
+  })();
+  const tipoComprobante = (fe as any)?.default_document_type === 'factura_electronica'
+    ? 'FACTURA ELECTRÓNICA'
+    : 'TIQUETE ELECTRÓNICO';
 
   const handleTestPrint = async () => {
     const tenantId = user?.tenant_id;
@@ -180,9 +215,38 @@ export const ReceiptPreview: React.FC<Props> = ({ config }) => {
             <div className="text-center mb-1 font-bold">Factura #INV-001</div>
           )}
 
+          {/* ── HACIENDA: tipo, consecutivo y clave ──────────────────────────
+               Van acá arriba, igual que en el papel. La clave se parte en
+               varias líneas a propósito: así se ve si el rollo elegido es muy
+               angosto para los 50 dígitos. */}
+          {feActivo && !simplificado && (
+            <>
+              <div className="text-center font-black text-xs mb-1">{tipoComprobante}</div>
+              <div className="text-center text-[10px] mb-0.5">
+                Consecutivo: <span className="font-bold">{consecutivoMuestra}</span>
+              </div>
+              <div className="text-center text-[9px] break-all leading-tight mb-1">
+                Clave: {claveMuestra}
+              </div>
+            </>
+          )}
+
           {/* Fecha y Hora */}
           {config.showDateTime && (
             <div className="text-center text-xs mb-2">18/04/2024 20:45:30</div>
+          )}
+
+          {/* El RECEPTOR. En un comprobante electrónico la cédula del cliente
+              no es un adorno: es lo que lo deja usarlo para su gasto. */}
+          {config.showCustomerInfo !== false && (
+            <>
+              <div className="border-b border-gray-300 mb-2" />
+              <div className="text-center text-xs mb-2">
+                <div><strong>Cliente:</strong> Juan Pérez</div>
+                {feActivo && <div>Cédula: 1-0234-0567</div>}
+                {feActivo && <div>Correo: cliente@correo.com</div>}
+              </div>
+            </>
           )}
 
           <div className="border-b border-gray-300 mb-2" />
@@ -240,6 +304,27 @@ export const ReceiptPreview: React.FC<Props> = ({ config }) => {
 
           <div className="border-b border-gray-300 mb-2" />
 
+          {/* ── HACIENDA: el pie obligatorio ────────────────────────────────
+               El QR de consulta y la leyenda de la resolución. El régimen
+               simplificado lleva su propia leyenda y no lleva ninguna de las
+               dos: son dos papeles distintos y antes acá se veía el mismo. */}
+          {feActivo && !simplificado && (
+            <div className="text-center mb-2">
+              <div className="mx-auto mb-1 w-20 h-20 border-2 border-dashed border-gray-400
+                              flex items-center justify-center text-[9px] text-gray-500 leading-tight">
+                QR de<br />consulta
+              </div>
+              <div className="text-[9px] font-bold leading-tight">{FE_RESOLUTION_FOOTER}</div>
+              <div className="border-b border-gray-300 my-2" />
+            </div>
+          )}
+          {simplificado && (
+            <div className="text-center text-[10px] font-bold mb-2">
+              Autorizado mediante oficio 1197<br />régimen simplificado
+              <div className="border-b border-gray-300 my-2" />
+            </div>
+          )}
+
           {/* Mensaje de Pie */}
           <div className="text-center font-bold text-xs mb-2">
             {config.footerMessage}
@@ -249,10 +334,25 @@ export const ReceiptPreview: React.FC<Props> = ({ config }) => {
         </div>
       </div>
 
-      <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
+      <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 space-y-2">
         <p className="text-blue-800 text-sm">
           <strong>💡 Nota:</strong> Esta vista previa usa los datos reales de tu negocio configurados en <strong>Configuración → General</strong>. Si falta algún dato, actualízalo allí.
         </p>
+        {feActivo ? (
+          <p className="text-blue-800 text-sm">
+            <strong>Hacienda:</strong> el consecutivo, la clave, la cédula del cliente y el QR
+            son de <strong>muestra</strong> —el comprobante real los trae de Hacienda al
+            emitirse—, pero con el largo exacto: 20 dígitos el consecutivo y 50 la clave.
+            Si acá se ven apretados o cortados, en el papel también.
+            {simplificado && ' Este negocio está en régimen simplificado: lleva la leyenda del oficio 1197 y no lleva clave ni QR.'}
+          </p>
+        ) : (
+          <p className="text-blue-800 text-sm">
+            <strong>Hacienda:</strong> este negocio todavía no tiene factura electrónica activa, así
+            que el tiquete sale sin clave, sin consecutivo electrónico y sin QR. Al activarla, el
+            papel crece: contá con unos 4 cm más de rollo por tiquete.
+          </p>
+        )}
       </div>
     </div>
   );
