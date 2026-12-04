@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import {
-  Zap, Bike, X, Trash2, Plus, Minus, CreditCard, ChefHat, Store, ShoppingBag,
+  Zap, Bike, X, Trash2, Plus, Minus, CreditCard, ChefHat, Store, ShoppingBag, ChevronRight,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useExchangeRate } from '@/hooks/useExchangeRate';
@@ -65,6 +65,18 @@ export const VentaRapida: React.FC<Props> = ({
   const [entrega, setEntrega] = useState<'delivery' | 'llevar' | 'aca'>('llevar');
   const [cliente, setCliente] = useState('');
   const [cobrando, setCobrando] = useState(false);
+  /**
+   * EL CARRITO, PLEGADO A UN BOTÓN. Igual que en la pantalla de la mesa.
+   *
+   * La columna de 26 rem se comía un tercio del catálogo, y en una tablet
+   * —donde esto se apilaba— el botón de «Cobrar» se iba por debajo del borde:
+   * el catálogo pedía 40 vh de alto mínimo y el carrito 55, más el encabezado,
+   * así que el pie quedaba cortado y no había forma de llegar a él.
+   *
+   * Plegado queda un botón redondo con los platos y el total, y al lado el de
+   * COCINA, que manda la comanda sin abrir nada.
+   */
+  const [plegado, setPlegado] = useState(true);
   const [pago, setPago] = useState(false);
   const [error, setError] = useState('');
 
@@ -179,36 +191,85 @@ export const VentaRapida: React.FC<Props> = ({
             </p>
           </div>
           <div className="flex-1" />
+          {/* CÓMO SE ENTREGA, en el encabezado y no dentro del carrito.
+              Cambia lo que lee la cocina —se empaca para la moto o se monta en
+              plato— y el botón de COCINA manda con ESTE valor: guardado detrás
+              del carrito plegado, se mandaba «para llevar» sin haberlo
+              elegido. */}
+          <div className="flex gap-1.5">
+            {([
+              ['delivery', 'Delivery', Bike],
+              ['llevar', 'Llevar', ShoppingBag],
+              ['aca', 'Acá', Store],
+            ] as const).map(([v, label, Icono]) => (
+              <button key={v} onClick={() => setEntrega(v)}
+                className={`flex items-center justify-center gap-1.5 h-9 px-2.5 rounded-xl border-2 text-xs font-black transition ${
+                  entrega === v
+                    ? 'border-amber-400 bg-amber-50 text-amber-800'
+                    : 'border-gray-200 text-gray-500 hover:bg-gray-50'
+                }`}>
+                <Icono size={14} /> <span className="hidden sm:inline">{label}</span>
+              </button>
+            ))}
+          </div>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X size={20} /></button>
         </div>
 
-        <div className="flex-1 flex flex-col lg:flex-row overflow-hidden">
-          {/* El catálogo, el mismo del salón. */}
-          <div className="flex-1 overflow-hidden border-b lg:border-b-0 lg:border-r border-gray-200 min-h-[40vh]">
+        <div className="flex-1 relative overflow-hidden">
+          {/* El catálogo, el mismo del salón. Siempre a todo lo ancho: si el
+              carrito lo reacomodara al abrirse, los platos cambiarían de lugar
+              y el dedo caería en el que no es. */}
+          <div className="absolute inset-0 overflow-hidden pb-20">
             <OrderCatalogModal tenantId={tenantId} embedded onClose={() => {}} onAdd={agregar} />
           </div>
 
-          {/* El carrito */}
-          <div className="w-full lg:w-[26rem] flex flex-col shrink-0 max-h-[55vh] lg:max-h-none">
-            {/* CÓMO SE ENTREGA. Cambia lo que lee la cocina —se empaca o se
-                monta en plato— y nada más: el 10 % no va en ningún caso. */}
-            <div className="px-4 py-2 border-b border-gray-100 flex gap-2 shrink-0">
-              {([
-                ['delivery', 'Delivery', Bike],
-                ['llevar', 'Llevar', ShoppingBag],
-                ['aca', 'Acá', Store],
-              ] as const).map(([v, label, Icono]) => (
-                <button key={v} onClick={() => setEntrega(v)}
-                  className={`flex-1 flex items-center justify-center gap-1.5 h-9 rounded-xl border-2 text-xs font-black transition ${
-                    entrega === v
-                      ? 'border-amber-400 bg-amber-50 text-amber-800'
-                      : 'border-gray-200 text-gray-500 hover:bg-gray-50'
-                  }`}>
-                  <Icono size={14} /> {label}
+          {/* ── Plegado: solo los botones ── */}
+          {plegado && (
+            <div className="absolute bottom-4 right-4 z-20 flex items-end gap-2">
+              {lineas.length > 0 && (
+                <button type="button"
+                  onClick={() => void mandarACocina().catch(e =>
+                    setError(`La comanda no salió: ${e instanceof Error ? e.message : 'error'}`))}
+                  title="Mandar a la cocina sin cobrar todavía"
+                  className="w-16 h-16 rounded-full bg-orange-500 hover:bg-orange-600 active:bg-orange-700
+                             text-white shadow-xl flex flex-col items-center justify-center">
+                  <ChefHat size={22} />
+                  <span className="text-[9px] font-black leading-none mt-0.5">COCINA</span>
                 </button>
-              ))}
+              )}
+              <button type="button" onClick={() => setPlegado(false)}
+                title="Ver la venta"
+                className="relative w-16 h-16 rounded-full bg-slate-900 hover:bg-slate-800 active:bg-black
+                           text-white shadow-xl flex flex-col items-center justify-center">
+                <ShoppingBag size={20} />
+                <span className="text-[10px] font-black leading-none mt-0.5 tabular-nums">
+                  {t.total > 0 ? Math.round(t.total).toLocaleString('es-CR') : '—'}
+                </span>
+                {lineas.length > 0 && (
+                  <span className="absolute -top-1 -right-1 bg-amber-400 text-amber-950 text-[11px] font-black
+                                   rounded-full min-w-5 h-5 px-1 flex items-center justify-center shadow">
+                    {lineas.reduce((n, l) => n + l.quantity, 0)}
+                  </span>
+                )}
+              </button>
             </div>
+          )}
 
+          {/* El fondo, cuando el carrito va encima del catálogo. */}
+          {!plegado && (
+            <div className="absolute inset-0 z-20 bg-black/30" onClick={() => setPlegado(true)} />
+          )}
+
+          {/* El carrito */}
+          <div className={`${plegado ? 'hidden' : 'flex'} absolute inset-y-0 right-0 z-30
+            w-full sm:w-[26rem] bg-white border-l border-gray-200 shadow-2xl flex-col`}>
+            {/* Volver al catálogo. Toda la barra es el botón. */}
+            <button type="button" onClick={() => setPlegado(true)}
+              className="shrink-0 w-full h-12 px-4 bg-slate-900 text-white flex items-center gap-2 text-sm font-black">
+              <ChevronRight size={18} />
+              <span className="flex-1 text-left">Volver al menú</span>
+              <span className="font-mono">{money(t.total)}</span>
+            </button>
             <div className="px-4 py-2 border-b border-gray-100 shrink-0">
               <input value={cliente} onChange={e => setCliente(e.target.value)}
                 placeholder="Nombre o teléfono (opcional)"

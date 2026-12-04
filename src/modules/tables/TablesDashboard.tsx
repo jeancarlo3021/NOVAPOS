@@ -95,6 +95,46 @@ export function TablesDashboard() {
     [items],
   );
 
+  /**
+   * EL LIENZO CABE EN LA TABLET.
+   *
+   * El mapa mide 1600 × 1000 px fijos. En una tablet de 1024 —con el panel de
+   * herramientas de 288 px— se veía menos de la mitad del salón, y como el SVG
+   * tiene `touchAction: none` (hace falta para poder arrastrar las mesas), el
+   * dedo tampoco podía correr la vista: el resto del mapa era inalcanzable.
+   *
+   * Dos cosas lo arreglan: el zoom —que por omisión AJUSTA, o sea mete el
+   * salón entero en lo que haya— y el arrastre del fondo, para cuando uno se
+   * acerca a mover una silla y necesita correrse.
+   */
+  const lienzoRef = useRef<HTMLDivElement>(null);
+  /** `null` = ajustar al espacio. Un número = esa escala, puesta a mano. */
+  const [zoom, setZoom] = useState<number | null>(null);
+  const [zoomAjuste, setZoomAjuste] = useState(1);
+  useEffect(() => {
+    const el = lienzoRef.current;
+    if (!el) return;
+    const medir = () => {
+      /* −32 por el `p-4` del contenedor: sin eso el mapa queda pegado al borde
+         y el último centímetro de la derecha no se alcanza. */
+      const w = el.clientWidth - 32;
+      const h = el.clientHeight - 32;
+      if (w <= 0 || h <= 0) return;
+      setZoomAjuste(Math.max(0.2, Math.min(w / CANVAS_W, h / CANVAS_H, 1)));
+    };
+    medir();
+    const ro = new ResizeObserver(medir);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const escala = zoom ?? zoomAjuste;
+
+  /** El panel de herramientas: gaveta en tablet, columna fija en pantalla grande. */
+  const [panelAbierto, setPanelAbierto] = useState(false);
+
+  /** Corriendo la vista con el dedo sobre el fondo del mapa. */
+  const panRef = useRef<{ x: number; y: number; sx: number; sy: number } | null>(null);
+
   const toSVGPoint = useCallback((clientX: number, clientY: number) => {
     const svg = svgRef.current;
     if (!svg) return { x: clientX, y: clientY };
@@ -127,7 +167,33 @@ export function TablesDashboard() {
     (e.target as Element).setPointerCapture?.(e.pointerId);
   }, [items, toSVGPoint]);
 
+  /**
+   * Dedo sobre el FONDO = correr la vista.
+   *
+   * Solo si el toque empezó en el SVG mismo, no en una mesa: las mesas ya
+   * paran el evento. Sin esto, con el mapa más grande que la pantalla no hay
+   * forma de llegar al otro extremo del salón en una tablet.
+   */
+  const handleSVGPointerDown = useCallback((e: React.PointerEvent<SVGSVGElement>) => {
+    if (e.target !== e.currentTarget) return;
+    const cont = lienzoRef.current;
+    if (!cont) return;
+    panRef.current = { x: e.clientX, y: e.clientY, sx: cont.scrollLeft, sy: cont.scrollTop };
+    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+  }, []);
+
   const handleSVGPointerMove = useCallback((e: React.PointerEvent<SVGSVGElement>) => {
+    /* Corriendo la vista: antes que nada, y solo si no se está moviendo nada. */
+    const pan = panRef.current;
+    if (pan && !dragRef.current && !resizeRef.current) {
+      const cont = lienzoRef.current;
+      if (cont) {
+        cont.scrollLeft = pan.sx - (e.clientX - pan.x);
+        cont.scrollTop  = pan.sy - (e.clientY - pan.y);
+      }
+      return;
+    }
+
     // Redimensionando (prioridad sobre drag).
     const rs = resizeRef.current;
     if (rs) {
@@ -190,6 +256,7 @@ export function TablesDashboard() {
   const handleSVGPointerUp = useCallback(() => {
     dragRef.current = null;
     resizeRef.current = null;
+    panRef.current = null;
   }, []);
 
   const handleSVGClick = useCallback(() => {
@@ -402,18 +469,28 @@ export function TablesDashboard() {
   return (
     <div className="h-full flex flex-col bg-gray-100">
       {/* Header */}
-      <div className="bg-white border-b border-gray-200 px-6 py-3 flex items-center gap-3 shrink-0 flex-wrap">
+      <div className="bg-white border-b border-gray-200 px-3 sm:px-6 py-2 sm:py-3 flex items-center gap-2 sm:gap-3 shrink-0 flex-wrap">
+        {/* En tablet el panel de herramientas es una gaveta: la columna de
+            288 px fija dejaba el salón en un tercio de pantalla. */}
+        <button onClick={() => setPanelAbierto(true)}
+          className="lg:hidden px-2.5 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-xs font-bold flex items-center gap-1.5">
+          <Plus size={13} /> Agregar
+        </button>
         <div className="flex items-center gap-2">
-          <GridIcon size={20} className="text-blue-600" />
-          <h1 className="font-black text-gray-900">
-            Diseño del salón
+          <GridIcon size={20} className="text-blue-600 hidden sm:block" />
+          <h1 className="font-black text-gray-900 text-sm sm:text-base">
+            <span className="hidden sm:inline">Diseño del salón</span>
+            <span className="sm:hidden">Salón</span>
             <span className="hidden sm:inline font-bold text-gray-400 text-xs"> · acá se arma el mapa; se cobra en Restaurante</span>
           </h1>
         </div>
 
         <div className="flex-1" />
 
-        <div className="hidden md:flex items-center gap-2 text-xs">
+        {/* Los números, solo donde sobra ancho: en una tablet competían con el
+            zoom y el botón de guardar, y el encabezado se partía en dos filas
+            que le quitaban alto al salón. */}
+        <div className="hidden xl:flex items-center gap-2 text-xs">
           <span className="px-2 py-1 rounded bg-gray-50 border border-gray-200 font-semibold text-gray-600">
             {stats.tables} mesas · {stats.seats} asientos · {stats.zones} zonas
           </span>
@@ -427,15 +504,32 @@ export function TablesDashboard() {
         <button onClick={() => navigate('/billing')}
           title="Abrir cuentas, mandar comandas y cobrar"
           className="px-3 py-1.5 rounded-lg text-xs font-bold border-2 border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 flex items-center gap-1.5 transition">
-          <Receipt size={13} /> Ir a cobrar
+          <Receipt size={13} /> <span className="hidden sm:inline">Ir a </span>Cobrar
         </button>
+
+        {/* EL ZOOM. «Ajustar» mete el salón entero en la pantalla, que es como
+            arranca: en una tablet es la única forma de verlo completo. */}
+        <div className="flex items-center gap-1 rounded-lg border border-gray-200 bg-white overflow-hidden">
+          <button onClick={() => setZoom(z => Math.max(0.2, Number(((z ?? zoomAjuste) - 0.1).toFixed(2))))}
+            title="Alejar" className="px-2 py-1.5 text-xs font-black text-gray-600 hover:bg-gray-100">−</button>
+          <button onClick={() => setZoom(null)}
+            title="Meter el salón completo en la pantalla"
+            className={`px-2 py-1.5 text-[11px] font-bold tabular-nums ${
+              zoom === null ? 'bg-blue-50 text-blue-700' : 'text-gray-500 hover:bg-gray-100'
+            }`}>
+            {zoom === null ? 'Ajustar' : `${Math.round(escala * 100)}%`}
+          </button>
+          <button onClick={() => setZoom(z => Math.min(2, Number(((z ?? zoomAjuste) + 0.1).toFixed(2))))}
+            title="Acercar" className="px-2 py-1.5 text-xs font-black text-gray-600 hover:bg-gray-100">+</button>
+        </div>
 
         {editMode && (
           <button onClick={() => setShowGrid(g => !g)}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
               showGrid ? 'bg-blue-50 border-blue-200 text-blue-700' : 'bg-white border-gray-200 text-gray-500'
             }`}>
-            Snap a grilla
+            <span className="hidden sm:inline">Snap a grilla</span>
+            <span className="sm:hidden">Grilla</span>
           </button>
         )}
 
@@ -450,8 +544,22 @@ export function TablesDashboard() {
       {/* Body */}
       <div className="flex-1 flex overflow-hidden">
 
+        {/* El fondo de la gaveta, solo en tablet y teléfono. */}
+        {panelAbierto && (
+          <div className="lg:hidden fixed inset-0 z-30 bg-black/40" onClick={() => setPanelAbierto(false)} />
+        )}
+
         {editMode && (
-          <aside className="w-72 bg-white border-r border-gray-200 p-4 overflow-y-auto shrink-0 space-y-5">
+          <aside className={`${
+            panelAbierto
+              ? 'fixed inset-y-0 left-0 z-40 shadow-2xl w-[85%] max-w-xs'
+              : 'hidden lg:block'
+          } lg:static lg:z-auto lg:shadow-none lg:w-72 bg-white border-r border-gray-200 p-4 overflow-y-auto shrink-0 space-y-5`}>
+            {/* Cerrar la gaveta. En pantalla grande no hay nada que cerrar. */}
+            <button onClick={() => setPanelAbierto(false)}
+              className="lg:hidden w-full py-2 rounded-lg bg-gray-100 text-gray-600 text-xs font-bold">
+              Cerrar herramientas
+            </button>
 
             {/* Mesas */}
             <div>
@@ -541,13 +649,19 @@ export function TablesDashboard() {
         )}
 
         {/* Canvas */}
-        <div className="flex-1 overflow-auto bg-gray-200 p-4">
-          <div className="bg-white rounded-2xl shadow-lg" style={{ width: CANVAS_W, height: CANVAS_H }}>
+        <div ref={lienzoRef} className="flex-1 overflow-auto bg-gray-200 p-4">
+          {/* El `viewBox` NO cambia con el zoom: solo el tamaño dibujado. Así
+              las coordenadas de las mesas siguen siendo las mismas y
+              `getScreenCTM()` convierte el toque solo, sin cuentas aparte que
+              se desincronicen. */}
+          <div className="bg-white rounded-2xl shadow-lg mx-auto"
+            style={{ width: CANVAS_W * escala, height: CANVAS_H * escala }}>
             <svg
               ref={svgRef}
               viewBox={`0 0 ${CANVAS_W} ${CANVAS_H}`}
-              width={CANVAS_W}
-              height={CANVAS_H}
+              width={CANVAS_W * escala}
+              height={CANVAS_H * escala}
+              onPointerDown={handleSVGPointerDown}
               onPointerMove={handleSVGPointerMove}
               onPointerUp={handleSVGPointerUp}
               onClick={handleSVGClick}
@@ -617,9 +731,20 @@ export function TablesDashboard() {
         </div>
       </div>
 
-      <div className="bg-white border-t border-gray-200 px-6 py-2 text-[11px] text-gray-500 flex items-center gap-3 shrink-0">
-        <Hand size={12} />
-        <span>
+      {/* Lo seleccionado se edita en el panel, que en tablet está guardado:
+          sin este botón había que saber que el panel existe y abrirlo a mano. */}
+      {selected && !panelAbierto && (
+        <button onClick={() => setPanelAbierto(true)}
+          className="lg:hidden fixed bottom-14 left-4 z-30 px-4 py-3 rounded-full bg-blue-600 text-white
+                     text-sm font-black shadow-xl flex items-center gap-2">
+          <MousePointer2 size={16} />
+          Editar {(selected as any).label || 'lo seleccionado'}
+        </button>
+      )}
+
+      <div className="bg-white border-t border-gray-200 px-3 sm:px-6 py-2 text-[11px] text-gray-500 flex items-center gap-3 shrink-0">
+        <Hand size={12} className="shrink-0" />
+        <span className="line-clamp-2 sm:line-clamp-none">
           Arrastrá cualquier elemento · Click para seleccionar · Las zonas quedan detrás, mesas y sillas arriba.
           Poneles número en el nombre («Mesa 4»): es lo que las enlaza con los QR y con los avisos del cliente.
         </span>
