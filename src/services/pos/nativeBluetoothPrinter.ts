@@ -59,6 +59,19 @@ const wanted = new Map<string, string>();   // stationId → deviceId
 const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 /** Reintento con espera creciente: 2s, 4s, 8s… hasta 30s. */
+/**
+ * AVISAR QUE EL ESTADO CAMBIÓ.
+ *
+ * La pantalla de reconexión preguntaba cada 3 segundos, así que una caída se
+ * notaba tarde —y a veces no se notaba: si la reconexión automática enganchaba
+ * entre dos preguntas, el cajero no se enteraba de nada y seguía creyendo que
+ * el tiquete salió—. Con el aviso, la pantalla reacciona en el momento.
+ */
+function avisarEstado(): void {
+  try { window.dispatchEvent(new CustomEvent('bt-impresora-estado')); }
+  catch { /* sin ventana (pruebas) */ }
+}
+
 function scheduleReconnect(id: string, attempt = 1): void {
   const prev = retryTimers.get(id);
   if (prev) clearTimeout(prev);
@@ -156,12 +169,14 @@ export async function nativeBtConnect(id: string): Promise<string> {
   });
   await client.connect(device.deviceId, () => {
     conns.delete(id);
+    avisarEstado();                 // y que la pantalla lo diga ya
     scheduleReconnect(id);          // se cayó: volver a engancharse sola
   });
   const target = await resolveWriteTarget(client, device.deviceId);
   const name = device.name || 'Impresora BT';
   conns.set(id, { deviceId: device.deviceId, name, ...target });
   wanted.set(id, device.deviceId);
+  avisarEstado();
   return name;
 }
 
@@ -174,12 +189,14 @@ export async function nativeBtReconnect(id: string, deviceId?: string): Promise<
   const client = await ble();
   await client.connect(deviceId, () => {
     conns.delete(id);
+    avisarEstado();
     scheduleReconnect(id);
   });
   const target = await resolveWriteTarget(client, deviceId);
   const name = (await client.getDevices?.([deviceId]).catch(() => []))?.[0]?.name || 'Impresora BT';
   conns.set(id, { deviceId, name, ...target });
   wanted.set(id, deviceId);
+  avisarEstado();
   return name;
 }
 

@@ -44,6 +44,27 @@ export const serialIsSupported = () => typeof navigator !== 'undefined' && !!(na
 export const usbIsSupported    = () => typeof navigator !== 'undefined' && !!(navigator as any).usb;
 
 // ── Estado por estación ─────────────────────────────────────────────────────────
+/**
+ * AVISAR QUE EL ESTADO CAMBIÓ, igual que en el APK.
+ *
+ * En el navegador la caída del enlace llega como `gattserverdisconnected`. Sin
+ * escucharla, el aviso de «impresora desconectada» dependía de que el repaso
+ * cada 3 segundos cayera en el momento justo.
+ */
+function avisarEstado(): void {
+  try { window.dispatchEvent(new CustomEvent('bt-impresora-estado')); }
+  catch { /* sin ventana */ }
+}
+
+/** Engancha el aviso de caída UNA vez por aparato. */
+function escucharCaida(device: any): void {
+  try {
+    if (!device || device.__novaposEscuchando) return;
+    device.__novaposEscuchando = true;
+    device.addEventListener?.('gattserverdisconnected', () => avisarEstado());
+  } catch { /* el navegador no lo soporta */ }
+}
+
 export function btIsConnectedFor(id: string): boolean {
   if (nativeBtAvailable()) return nativeBtIsConnected(id);
   const c = conns.get(id);
@@ -89,6 +110,8 @@ async function connectBleFor(id: string): Promise<string> {
   if (!writeChar) throw new Error('La impresora no expone una característica de escritura compatible.');
   const name = device.name ?? 'Impresora BT';
   conns.set(id, { mode: 'ble', device, characteristic: writeChar, name, deviceId: device.id });
+  escucharCaida(device);
+  avisarEstado();
   return name;
 }
 
@@ -116,6 +139,8 @@ export async function btReconnectFor(id: string, mode: BtMode, deviceId?: string
     if (!writeChar) throw new Error('Sin característica de escritura.');
     const name = device.name ?? 'Impresora BT';
     conns.set(id, { mode: 'ble', device, characteristic: writeChar, name, deviceId: device.id });
+  escucharCaida(device);
+  avisarEstado();
     return name;
   }
   if (mode === 'serial') {

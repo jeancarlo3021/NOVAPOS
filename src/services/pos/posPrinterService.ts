@@ -712,7 +712,16 @@ export class POSPrinterService {
    * impresión del día sea instantánea, incluso tras el borrado de cache.
    */
   /** Estado de la impresora Bluetooth configurada: si hay una y si está conectada. */
-  async bluetoothStatus(tenantId: string): Promise<{ configured: boolean; connected: boolean }> {
+  /**
+   * ¿Hay impresora Bluetooth y está conectada?
+   *
+   * `emparejada` dice si se puede volver a conectar SOLA, sin abrir el selector
+   * del sistema: hace falta para decidir si vale la pena mostrar la pantalla de
+   * reconexión en el arranque en frío. Si la reconexión necesita que el usuario
+   * elija el aparato de una lista, avisar antes de que intente imprimir es
+   * ruido; si es un toque, es justo lo que hay que ofrecer.
+   */
+  async bluetoothStatus(tenantId: string): Promise<{ configured: boolean; connected: boolean; emparejada?: boolean }> {
     try {
       // Sin Web Bluetooth no hay nada que conectar ni que avisar: en Firefox el
       // botón de "reconectar Bluetooth" solo sería un botón que no hace nada.
@@ -731,7 +740,10 @@ export class POSPrinterService {
       if (stations.length === 0) return { configured: false, connected: true };
       const { btIsConnectedFor } = await import('./bluetoothPrinterService');
       const connected = stations.every((st: any) => btIsConnectedFor(st.id));
-      return { configured: true, connected };
+      /* Emparejada = todas las estaciones tienen guardado su aparato. Es lo que
+         `btReconnectFor` necesita para enganchar sin preguntar nada. */
+      const emparejada = stations.every((st: any) => !!(st as any).bt_device_id);
+      return { configured: true, connected, emparejada };
     } catch { return { configured: false, connected: true }; }
   }
 

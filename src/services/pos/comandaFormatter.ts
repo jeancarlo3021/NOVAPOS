@@ -97,6 +97,29 @@ export function formatComanda(data: ComandaData, charWidth = 42): Uint8Array {
     push(0x1b, 0x61, a === 'left' ? 0 : a === 'center' ? 1 : 2);
   const doubleSize = (on: boolean) =>
     push(0x1d, 0x21, on ? 0x11 : 0x00); // double width + height
+  /**
+   * DOBLE ALTO SOLO (2×1): el tamaño del CUERPO de la comanda.
+   *
+   * El papel salía con tres tamaños mezclados sin regla: «2x» enorme junto al
+   * nombre del plato en letra normal, y debajo «!! SIN CEBOLLA» más grande que
+   * el plato al que pertenece. Se leía como tres papeles distintos pegados.
+   *
+   * El doble ancho es lo que obliga a esa mezcla: parte el renglón a la mitad
+   * de caracteres (16 en papel de 58 mm), así que el nombre no cabía y había
+   * que dejarlo chico. El doble alto NO cuesta columnas —caben los 32 o 48 de
+   * siempre— y se lee de lejos igual.
+   *
+   * Entonces la regla queda en tres tamaños y se puede explicar en una línea:
+   *
+   *   2×2 — lo que se lee desde el otro lado de la cocina y es corto: la
+   *         estación, la mesa, «DELIVERY», «RONDA 2», las anulaciones.
+   *   2×1 — lo que hay que leer plato por plato: cantidad, nombre y detalles.
+   *         Todo del mismo tamaño, porque todo pertenece al mismo plato.
+   *   1×  — lo de referencia, que no se cocina: el consecutivo, la hora, el
+   *         mesero, el cliente.
+   */
+  const altoDoble = (on: boolean) =>
+    push(0x1d, 0x21, on ? 0x01 : 0x00);
 
   /**
    * UN RENGLÓN DESTACADO, que CABE.
@@ -112,34 +135,26 @@ export function formatComanda(data: ComandaData, charWidth = 42): Uint8Array {
   const destacado = (s: string) => {
     const grande = cabeEnGrande(s, charWidth);
     bold(true);
-    if (grande) doubleSize(true);
-    text(s); nl();
-    if (grande) doubleSize(false);
+    if (grande) {
+      doubleSize(true);
+      text(s); nl();
+      doubleSize(false);
+    } else {
+      /**
+       * NO CABE A DOBLE ANCHO: baja a doble ALTO, no a tamaño normal.
+       *
+       * «** PARA LLEVAR **» son 17 caracteres y en papel de 58 mm a doble
+       * ancho entran 16. Bajándolo a normal quedaba MÁS CHICO que los platos
+       * —que van a doble alto— y más chico que «RONDA 2», que sí cabía: el
+       * renglón que dice si el plato se empaca o se monta terminaba siendo el
+       * más discreto del papel. A doble alto entra completo y sigue grande.
+       */
+      altoDoble(true);
+      for (const linea of envolver(s, charWidth)) { text(linea); nl(); }
+      altoDoble(false);
+    }
     bold(false);
   };
-  /**
-   * LA LETRA DE LOS DETALLES: el doble, CUADRADO.
-   *
-   * En ESC/POS no hay tamaño intermedio: se salta de 1× a 2×. Y de los dos
-   * caminos para agrandar, uno deforma:
-   *
-   *  · doble ALTO solo (2×1) estira la letra hacia arriba — se lee de lejos
-   *    pero se lee mal, y es lo que había antes.
-   *  · doble ancho Y alto (2×2) es cuadrado: la misma letra, más grande.
-   *
-   * Va el cuadrado, y va en los DETALLES: el término, los acompañamientos y
-   * lo que no lleva. Son frases cortas («SIN CEBOLLA», «TERMINO MEDIO») así
-   * que aguantan bien la mitad de caracteres por renglón, y son justo lo que
-   * se pasa de largo cuando hay prisa. El nombre del plato se queda en tamaño
-   * normal: se lee igual porque es lo que uno busca, y en doble se partía en
-   * cinco renglones en papel de 58 mm.
-   *
-   * Lo que acomoda la diferencia es `envolver`, que ya mide el papel: nada se
-   * corta, se reparte. Y la Fuente A sigue seleccionada a mano (ESC M 0),
-   * porque la de fábrica en muchas impresoras es la B, angosta y alta.
-   */
-  /** Cuántos caracteres entran en un renglón del cuerpo, ya en doble tamaño. */
-  const anchoCuerpo = Math.floor(charWidth / 2);
 
   // ── Init ──
   push(0x1b, 0x40); // ESC @ reset
@@ -159,8 +174,12 @@ export function formatComanda(data: ComandaData, charWidth = 42): Uint8Array {
   if (data.anulacion) {
     align('center');
     destacado('** ANULACION **');
+    /* La instrucción, del tamaño del cuerpo: era el renglón más chico del
+       papel más importante que sale a cocina. */
     bold(true);
-    text('NO PREPARAR LO DE ABAJO'); nl();
+    altoDoble(true);
+    for (const linea of envolver('NO PREPARAR LO DE ABAJO', charWidth)) { text(linea); nl(); }
+    altoDoble(false);
     bold(false);
     align('left');
     sep('*');
@@ -314,17 +333,16 @@ export function formatComanda(data: ComandaData, charWidth = 42): Uint8Array {
      * lleva— y esos sí van en doble tamaño, abajo.
      */
     const etiquetaQty = `${item.quantity}x`;
-    doubleSize(true);
-    text(etiquetaQty);
-    doubleSize(false);
-    const columnasQty = etiquetaQty.length * 2 + 1;   // en doble, cada una vale 2
-    const lineasNombre = envolver(item.name, charWidth - columnasQty, 0);
-    text(` ${lineasNombre[0] ?? ''}`); nl();
-    /* La continuación va sangrada a la altura del nombre, para que se lea
-       como el mismo plato y no como uno nuevo sin cantidad. */
-    for (const resto of lineasNombre.slice(1)) {
-      text(`${' '.repeat(Math.min(columnasQty, 8))}${resto}`); nl();
+    /* Cantidad y nombre en el MISMO tamaño y como un solo párrafo: la cantidad
+       es parte del plato, no un título aparte. Y a doble alto el renglón
+       conserva sus 32 o 48 columnas, así que «Casado de pollo en salsa de
+       hongos con pure» entra en dos renglones y no en cinco. */
+    altoDoble(true);
+    const sangria = Math.min(etiquetaQty.length + 1, 6);
+    for (const linea of envolver(`${etiquetaQty} ${item.name}`, charWidth, sangria)) {
+      text(linea); nl();
     }
+    altoDoble(false);
     bold(false);
 
     /**
@@ -351,12 +369,15 @@ export function formatComanda(data: ComandaData, charWidth = 42): Uint8Array {
          plato si se leen mal. Los acompañamientos, en texto normal. */
       /* Negrita solo el término y las exclusiones; el doble tamaño va en
          todos, que es lo que se pidió agrandar. */
+      /* Del mismo tamaño que el plato: lo que los distingue son la marca
+         (`>>`, `!!`, `+`) y la negrita, no el tamaño. Antes eran más grandes
+         que el nombre del plato al que pertenecen. */
       bold(d.clase !== 'acompanamiento');
-      doubleSize(true);
-      for (const linea of envolver(`${marca} ${textoDetalle}`, anchoCuerpo, 2)) {
+      altoDoble(true);
+      for (const linea of envolver(`${marca} ${textoDetalle}`, charWidth, 3)) {
         text(linea); nl();
       }
-      doubleSize(false);
+      altoDoble(false);
       bold(false);
     }
 
