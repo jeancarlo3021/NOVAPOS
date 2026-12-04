@@ -1679,9 +1679,9 @@ export function BillingDashboard() {
 
         {/* Body: catálogo embebido + panel cuenta */}
         <div className="flex-1 flex flex-col lg:flex-row overflow-hidden">
-          {/* `pb-14` por debajo de `lg`: la gaveta del carrito está fija al
-              fondo y le tapaba la última fila del catálogo. */}
-          <div className="flex-1 overflow-hidden lg:border-r border-gray-200 pb-14 lg:pb-0">
+          {/* `pb-20`: el botón de la cuenta flota en la esquina de abajo y le
+              tapaba la última fila del catálogo. */}
+          <div className="flex-1 overflow-hidden pb-20">
             <OrderCatalogModal
               tenantId={tenantId}
               embedded
@@ -1689,7 +1689,12 @@ export function BillingDashboard() {
               onAdd={addCatalogItem}
             />
           </div>
+          {/* La cuenta, plegada a un botón: la pantalla de la mesa es el menú,
+              y la columna fija se comía un tercio del catálogo justo cuando se
+              está buscando el plato. El botón de COMANDA queda afuera. */}
           <BillPanel
+            plegable
+            onComandaDirecta={() => { void guardarYMandar(); }}
             bill={activeBill}
             spotsById={spotsById}
             addingSpot={addingSpot}

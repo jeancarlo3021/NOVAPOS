@@ -104,6 +104,27 @@ interface Props {
    * la vez; apilarlos obliga a subir y bajar por cada plato.
    */
   apilado?: boolean;
+  /**
+   * EL CARRITO SE PLIEGA A UN BOTÓN.
+   *
+   * En la pantalla de la mesa el panel era una columna fija de 26 rem (32 en
+   * grande) que no se podía quitar: se comía un tercio del menú justo cuando
+   * el mesero está buscando el plato, y mandar la comanda obligaba a entrar a
+   * él. Plegado queda un botón redondo en la esquina con los platos, el total
+   * y —si hay líneas sin mandar— el de COMANDA, que manda sin abrir nada.
+   *
+   * No se usa en el mapa: ahí el panel ES la pantalla.
+   */
+  plegable?: boolean;
+  /**
+   * Mandar la comanda DE UN TOQUE, desde el botón plegado.
+   *
+   * El `onSendKitchen` del pie abre el menú de «Guardar», que también ofrece
+   * reimprimir una comanda vieja: tiene sentido ahí, donde uno ya está viendo
+   * la cuenta. En el botón flotante no: lo que se quiere es mandar las líneas
+   * nuevas y seguir tomando el pedido. Si no se pasa, cae en `onSendKitchen`.
+   */
+  onComandaDirecta?: () => void;
 }
 
 function spotLabel(item: MapItem | undefined): string {
@@ -125,6 +146,8 @@ export function BillPanel({
   abiertas = [], onPickBill,
   mudando = false, destinos = [], onMudar, onMudarA, onCancelarMudanza, onCambiarMesero,
   apilado = false,
+  plegable = false,
+  onComandaDirecta,
 }: Props) {
   /**
    * El panel RUEDA y el pie queda PEGADO ABAJO.
@@ -172,6 +195,10 @@ export function BillPanel({
    * detrás de ningún `return`, por más que se lea mejor cerca de su uso.
    */
   const [verDesglose, setVerDesglose] = useState(false);
+  /* Plegado arranca: la pantalla de la mesa es el MENÚ, y la cuenta se
+     consulta. Lo que hace falta sin abrirla —cuántos platos y cuánto va— se lee
+     en el botón. */
+  const [plegado, setPlegado] = useState(true);
   const cantidadPlatos = bill?.items.reduce((n, it) => n + it.quantity, 0) ?? 0;
   const primerPlato = useRef(0);
   useEffect(() => {
@@ -190,7 +217,12 @@ export function BillPanel({
       desplegado ? 'max-h-[85vh]' : 'max-h-[3.5rem]',
       'lg:max-h-none transition-[max-height] duration-200',
     ].join(' ')
-    : 'w-[26rem] xl:w-[32rem] border-l shrink-0';
+    : plegable
+      /* Desplegado NO empuja el catálogo: va encima, a la derecha. Si
+         reacomodara la rejilla, cada vez que se abre y se cierra los platos
+         cambiarían de lugar y el dedo caería en el que no es. */
+      ? 'fixed inset-y-0 right-0 z-40 w-full sm:w-[26rem] xl:w-[30rem] border-l shadow-2xl'
+      : 'w-[26rem] xl:w-[32rem] border-l shrink-0';
 
   if (!bill) {
     /**
@@ -305,6 +337,55 @@ export function BillPanel({
   const total = t.total;
 
   /**
+   * PLEGADO: lo único que se ve es el botón.
+   *
+   * Dos botones, en realidad. El de la cuenta abre el panel; el de COMANDA
+   * manda las líneas nuevas sin abrir nada, que es la acción del turno. Antes
+   * ese botón vivía dentro del panel: había que abrir lo que estorba para
+   * alcanzar lo que no.
+   */
+  if (plegable && plegado) {
+    return (
+      <div className="fixed bottom-4 right-4 z-40 flex items-end gap-2">
+        {(onComandaDirecta ?? onSendKitchen) && pendientes > 0 && (
+          <button type="button" onClick={onComandaDirecta ?? onSendKitchen}
+            disabled={guardando === 'mandando'}
+            title={`Mandar ${pendientes} línea(s) a cocina`}
+            className="relative w-16 h-16 rounded-full bg-orange-500 hover:bg-orange-600 active:bg-orange-700
+                       disabled:opacity-60 text-white shadow-xl flex flex-col items-center justify-center">
+            {guardando === 'mandando'
+              ? <Loader2 size={20} className="animate-spin" />
+              : <ChefHat size={22} />}
+            <span className="text-[9px] font-black leading-none mt-0.5">COMANDA</span>
+            <span className="absolute -top-1 -right-1 bg-white text-orange-600 text-[11px] font-black
+                             rounded-full min-w-5 h-5 px-1 flex items-center justify-center shadow">
+              {pendientes}
+            </span>
+          </button>
+        )}
+        <button type="button" onClick={() => setPlegado(false)}
+          title="Ver la cuenta"
+          className="relative w-16 h-16 rounded-full bg-slate-900 hover:bg-slate-800 active:bg-black
+                     text-white shadow-xl flex flex-col items-center justify-center">
+          <Receipt size={20} />
+          {/* El total adentro: «¿cuánto va?» es la pregunta de la mesa, y
+              abrir el panel para verlo es un toque de más. */}
+          <span className="text-[10px] font-black leading-none mt-0.5 tabular-nums">
+            {total > 0 ? Math.round(total).toLocaleString('es-CR') : '—'}
+          </span>
+          {cantidadPlatos > 0 && (
+            <span className="absolute -top-1 -right-1 bg-emerald-500 text-white text-[11px] font-black
+                             rounded-full min-w-5 h-5 px-1 flex items-center justify-center shadow">
+              {cantidadPlatos}
+            </span>
+          )}
+        </button>
+      </div>
+    );
+  }
+
+
+  /**
    * ¿Hay algo que desglosar? Si el total es la suma pelada de los platos, no
    * hay nada que abrir y el chevron sería un botón que no hace nada.
    */
@@ -312,7 +393,24 @@ export function BillPanel({
     || promos.descuento > 0 || descManual > 0;
 
   return (
+    <>
+    {/* El fondo, solo cuando el panel va encima del catálogo: sin él, tocar
+        afuera no cierra nada y el mesero busca la X. */}
+    {plegable && (
+      <div className="fixed inset-0 z-30 bg-black/30" onClick={() => setPlegado(true)} />
+    )}
     <aside className={`${caja} bg-white border-gray-200 flex flex-col overflow-y-auto`}>
+
+      {/* La barra para volver al menú. Toda la barra es el botón. */}
+      {plegable && (
+        <button type="button" onClick={() => setPlegado(true)}
+          className="sticky top-0 z-10 shrink-0 w-full h-12 px-4 bg-slate-900 text-white
+                     flex items-center gap-2 text-sm font-black">
+          <ChevronDown size={18} className="rotate-90" />
+          <span className="flex-1 text-left">Volver al menú</span>
+          <span className="font-mono">{fmt(total)}</span>
+        </button>
+      )}
 
       {/**
         * LA BARRA DE LA GAVETA. Solo en tablet y teléfono.
@@ -763,6 +861,7 @@ export function BillPanel({
         </div>
       </div>
     </aside>
+    </>
   );
 }
 
