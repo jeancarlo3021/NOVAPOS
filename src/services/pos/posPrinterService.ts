@@ -4276,12 +4276,20 @@ ${isA4 ? '' : `<script>
       cashier?: string; opened_at?: string; closed_at?: string; status?: string;
       opening_amount?: number; closing_amount?: number; count?: number; total?: number;
       cash?: number; card?: number; sinpe?: number;
+      /** El descuadre propio de esa caja, el que firmó su cierre. */
+      diferencia?: number; arqueo_propio?: boolean;
     }>;
     totals: {
       sesiones: number; abiertas: number; facturas: number;
       cash: number; card: number; sinpe: number; credit: number; transfer: number; other: number;
       ventas: number; arqueable: number; fondos: number; contado: number;
       anuladas: number; anuladas_total: number; delivery: number; delivery_total: number;
+      /* El arqueo del día (servidor nuevo). Opcionales porque un servidor viejo
+         no los manda: en ese caso se imprime el arqueo a la antigua. */
+      cerradas?: number; diferencia?: number;
+      esperado_cerradas?: number; contado_cerradas?: number; arqueable_cerradas?: number;
+      entradas?: number; salidas?: number;
+      fondo_inicial?: number; contado_final?: number; sin_arqueo_propio?: number;
     } | null;
   }, tenantId: string): Promise<void> {
     const cfg = await this.loadReceiptConfig(tenantId);
@@ -4340,10 +4348,20 @@ ${isA4 ? '' : `<script>
     for (const s2 of summary.sessions) {
       const quien = (s2.cashier || 'Sin nombre').slice(0, charWidth - 14);
       row(`${hora(s2.opened_at)}-${hora(s2.closed_at)} ${quien}`, fmt(s2.total ?? 0));
+      /* El descuadre de cada caja, debajo de su línea: es lo que permite decir
+         DE QUIÉN viene el faltante del día en vez de solo cuánto es. */
+      const dif = Number(s2.diferencia ?? 0);
+      if (s2.status === 'closed' && dif !== 0) {
+        row('   descuadre:', `${dif > 0 ? '+' : '-'}${fmt(Math.abs(dif))}`);
+      }
     }
     if (t.abiertas > 0) {
       nl();
       centerText(`** ${t.abiertas} CAJA(S) SIN CERRAR **`);
+      /* Una caja abierta no contó su gaveta. Antes entraba al arqueo con
+         «contado 0» y le inventaba al día un faltante del tamaño de lo que
+         llevaba vendido: hoy queda afuera, y el papel lo dice. */
+      centerText('(su plata no entra al arqueo)');
     }
     sep();
 
@@ -4363,17 +4381,53 @@ ${isA4 ? '' : `<script>
     if (t.delivery > 0) row('Delivery (aparte):', `${t.delivery} · ${fmt(t.delivery_total)}`);
     sep();
 
-    // El arqueo del día: solo lo que deja dinero contable en las cajas.
+    /* EL ARQUEO DEL DÍA ES LA SUMA DE LOS ARQUEOS DE CADA CAJA.
+       No se vuelve a calcular acá. Antes se hacía «fondos + ventas vs. contado»
+       y salía mal por dos cosas: el fondo se sumaba una vez por turno —la misma
+       plata de la gaveta, contada tres veces— y los gastos pagados del cajón no
+       entraban, así que un día cuadrado salía con faltante. */
     centerText('ARQUEO DEL DIA');
-    row('Fondos de apertura:', fmt(t.fondos));
-    row('+ Ventas arqueables:', fmt(t.arqueable));
-    const esperado = t.fondos + t.arqueable;
-    row('ESPERADO:', fmt(esperado));
-    row('CONTADO:', fmt(t.contado));
-    const dif = t.contado - esperado;
+    const nuevo = t.diferencia !== undefined && t.cerradas !== undefined;
+    let dif: number;
+    if (nuevo) {
+      const cerradas = Number(t.cerradas ?? 0);
+      dif = Number(t.diferencia ?? 0);
+      row('Cajas cerradas:', `${cerradas} de ${t.sesiones}`);
+      row('Ventas arqueables:', fmt(t.arqueable_cerradas ?? 0));
+      if (Number(t.entradas ?? 0) > 0) row('Entradas al cajon:', fmt(t.entradas ?? 0));
+      if (Number(t.salidas ?? 0) > 0) row('Salidas del cajon:', `-${fmt(t.salidas ?? 0)}`);
+      row('Debia haber (suma):', fmt(t.esperado_cerradas ?? 0));
+      row('Se conto (suma):', fmt(t.contado_cerradas ?? 0));
+      nl();
+      row('Gaveta al abrir:', fmt(t.fondo_inicial ?? 0));
+      row('Gaveta al cerrar:', fmt(t.contado_final ?? 0));
+    } else {
+      /* Servidor viejo: la cuenta de antes, pero avisando que el fondo se repite. */
+      row('Fondos de apertura:', fmt(t.fondos));
+      row('+ Ventas arqueables:', fmt(t.arqueable));
+      const esperado = t.fondos + t.arqueable;
+      row('ESPERADO:', fmt(esperado));
+      row('CONTADO:', fmt(t.contado));
+      dif = t.contado - esperado;
+    }
     push(0x1B, 0x21, 0x10);
     centerText(`${dif === 0 ? 'CUADRADO' : dif > 0 ? 'SOBRANTE' : 'FALTANTE'}: ${fmt(Math.abs(dif))}`);
     push(0x1B, 0x21, 0x00);
+    if (nuevo) {
+      centerText('(suma del descuadre de cada caja)');
+      /* El fondo que pasa de un turno al otro es la misma plata: decirlo en el
+         papel es lo que evita que alguien lo sume y crea que falta. */
+      if (Number(t.cerradas ?? 0) > 1) {
+        text('El fondo no se suma por caja: es la'); nl();
+        text('misma plata que pasa de turno a'); nl();
+        text('turno.'); nl();
+      }
+      if (Number(t.sin_arqueo_propio ?? 0) > 0) {
+        nl();
+        centerText(`** ${t.sin_arqueo_propio} caja(s) sin arqueo`);
+        centerText('guardado: su diferencia es deducida **');
+      }
+    }
     if (t.credit > 0 || t.transfer > 0) {
       nl();
       text('No arquea (credito/transferencia):'); nl();
@@ -4413,7 +4467,9 @@ ${isA4 ? '' : `<script>
       { t: 'center', a: `${summary.date} · 00:00 a 24:00` },
       { t: 'sep' }, { t: 'title', a: `CAJAS (${t.sesiones})` },
       ...summary.sessions.map(s2 => ({
-        t: 'row', a: `${hora(s2.opened_at)}-${hora(s2.closed_at)} ${s2.cashier || 'Sin nombre'}`,
+        t: 'row', a: `${hora(s2.opened_at)}-${hora(s2.closed_at)} ${s2.cashier || 'Sin nombre'}`
+          + (s2.status === 'closed' && Number(s2.diferencia ?? 0) !== 0
+            ? ` · descuadre ${Number(s2.diferencia) > 0 ? '+' : '-'}₡${fmt(Math.abs(Number(s2.diferencia)))}` : ''),
         b: `₡${fmt(s2.total ?? 0)}`,
       })),
       { t: 'sep' }, { t: 'title', a: 'VENTAS DEL DÍA' },
@@ -4425,11 +4481,29 @@ ${isA4 ? '' : `<script>
       { t: 'row', a: 'TOTAL', b: `₡${fmt(t.ventas)}` },
       { t: 'row', a: 'Facturas', b: String(t.facturas) },
       { t: 'sep' }, { t: 'title', a: 'ARQUEO DEL DÍA' },
-      { t: 'row', a: 'Fondos de apertura', b: `₡${fmt(t.fondos)}` },
-      { t: 'row', a: 'Ventas arqueables', b: `₡${fmt(t.arqueable)}` },
-      { t: 'row', a: 'Esperado', b: `₡${fmt(esperado)}` },
-      { t: 'row', a: 'Contado', b: `₡${fmt(t.contado)}` },
+      /* Las MISMAS cuentas que el tiquete térmico: el fondo no se suma por caja
+         y los gastos del cajón ya vienen en el arqueo de cada una. */
+      ...(nuevo ? [
+        { t: 'row' as const, a: 'Cajas cerradas', b: `${t.cerradas} de ${t.sesiones}` },
+        { t: 'row' as const, a: 'Ventas arqueables', b: `₡${fmt(t.arqueable_cerradas ?? 0)}` },
+        ...(Number(t.entradas ?? 0) > 0
+          ? [{ t: 'row' as const, a: 'Entradas al cajón', b: `₡${fmt(t.entradas ?? 0)}` }] : []),
+        ...(Number(t.salidas ?? 0) > 0
+          ? [{ t: 'row' as const, a: 'Salidas del cajón', b: `-₡${fmt(t.salidas ?? 0)}` }] : []),
+        { t: 'row' as const, a: 'Debía haber (suma)', b: `₡${fmt(t.esperado_cerradas ?? 0)}` },
+        { t: 'row' as const, a: 'Se contó (suma)', b: `₡${fmt(t.contado_cerradas ?? 0)}` },
+        { t: 'row' as const, a: 'Gaveta al abrir', b: `₡${fmt(t.fondo_inicial ?? 0)}` },
+        { t: 'row' as const, a: 'Gaveta al cerrar', b: `₡${fmt(t.contado_final ?? 0)}` },
+      ] : [
+        { t: 'row' as const, a: 'Fondos de apertura', b: `₡${fmt(t.fondos)}` },
+        { t: 'row' as const, a: 'Ventas arqueables', b: `₡${fmt(t.arqueable)}` },
+        { t: 'row' as const, a: 'Contado', b: `₡${fmt(t.contado)}` },
+      ]),
       { t: 'row', a: dif === 0 ? 'CUADRADO' : dif > 0 ? 'SOBRANTE' : 'FALTANTE', b: `₡${fmt(Math.abs(dif))}` },
+      ...(nuevo && Number(t.cerradas ?? 0) > 1 ? [{
+        t: 'center' as const,
+        a: 'El fondo no se suma por caja: es la misma plata que pasa de turno a turno.',
+      }] : []),
     ]));
   }
 
