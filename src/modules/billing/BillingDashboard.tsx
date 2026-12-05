@@ -154,7 +154,6 @@ export function BillingDashboard() {
   /** La zona que está mirando el mesero. `null` = el salón completo. */
   const [zonaSel, setZonaSel] = useState<string | null>(null);
   const [bills, setBills] = useState<Bill[]>([]);
-  const [pinForSpot, setPinForSpot] = useState<string | null>(null);   // mesa esperando PIN del mesero
   const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
   const [addingSpot, setAddingSpot] = useState(false);
   /** Mostrando la lista de mesas libres para mudar la cuenta. */
@@ -361,43 +360,20 @@ export function BillingDashboard() {
   };
 
   /**
-   * ¿SE PIDE EL PIN DEL MESERO AL ABRIR UNA MESA?
+   * ABRIR UNA MESA YA NO PIDE NINGÚN PIN.
    *
-   * Era obligatorio y sin interruptor. En un restaurante donde cada mesero
-   * tiene su PIN eso es lo que deja la cuenta con un responsable; pero donde
-   * atiende una sola persona —o donde nadie tiene PIN puesto— es una tranca
-   * sin utilidad: NO HAY NINGÚN PIN QUE SIRVA, así que la mesa no se podía
-   * abrir y el salón quedaba inservible.
+   * Pedía el PIN de un mesero SIEMPRE, y eso tenía dos problemas. El de fondo:
+   * para abrir una mesa hay que tocar una mesa, y el teclado numérico se
+   * interponía en el gesto más repetido del turno. El práctico: donde nadie
+   * tiene PIN puesto no había NINGÚN número que abriera ese teclado, así que
+   * la mesa no se podía abrir y el salón quedaba inservible.
    *
-   * Dos condiciones, las dos necesarias:
-   *  · que el negocio lo tenga encendido (Configuración → General), y
-   *  · que exista al menos un usuario con PIN.
-   *
-   * La segunda no es un adorno: es la que evita dejar a alguien encerrado
-   * afuera de su propio salón por un interruptor que viene encendido.
+   * La cuenta se abre a nombre de quien está usando el sistema, que es el dato
+   * que de verdad se tiene. Quien necesite que figure OTRO mesero lo cambia
+   * con «Pasar a otro mesero», que sigue pidiendo PIN —ahí es una acción que
+   * alguien pidió, no una tranca en el camino—.
    */
-  const [pidePinMesero, setPidePinMesero] = useState(false);
-  useEffect(() => {
-    if (!tenantId) return;
-    let vivo = true;
-    let encendido = true;
-    try {
-      const cached = cacheGet<any>(cacheKey(tenantId, 'settings_general'))
-                  ?? cacheGet<any>(cacheKey(tenantId, 'general_settings'));
-      const g = cached?.config ?? cached;
-      encendido = g?.meseroPinEnabled !== false;
-    } catch { /* sin copia local se asume encendido */ }
-    if (!encendido) { setPidePinMesero(false); return; }
-    void import('@/lib/api')
-      .then(({ apiFetch }) => apiFetch<{ hay_pin?: boolean }>('/users/pin-authorizers'))
-      .then(r => { if (vivo) setPidePinMesero(!!r?.hay_pin); })
-      /* Si no se sabe, NO se pide: quedarse sin poder abrir una mesa por una
-         consulta que falló es peor que abrirla sin identificar al mesero. */
-      .catch(() => { if (vivo) setPidePinMesero(false); });
-    return () => { vivo = false; };
-  }, [tenantId]);
-
-  /** Quién abre la cuenta cuando no se pide PIN: el que está adentro. */
+  /** Quién abre la cuenta: el que está adentro del sistema. */
   const nombreDeQuienAtiende = () =>
     String((user as any)?.ticket_alias || user?.full_name || user?.email || 'Mesero');
 
@@ -499,10 +475,28 @@ export function BillingDashboard() {
    * cuándo está, había que tocarla y leer el panel, mesa por mesa. El mapa
    * existe justo para no tener que hacer eso.
    */
+  /**
+   * UNA MESA ABIERTA SIN NADA NO ESTÁ OCUPADA.
+   *
+   * Tocar una mesa abre su cuenta, y eso la pintaba de rojo al instante. Pero
+   * tocarla es también lo que uno hace para VER qué tiene, o por error, o
+   * porque el cliente todavía no pidió: la mesa quedaba «ocupada» con cero
+   * colones, el mapa mostraba un salón lleno que no existía y el encargado
+   * tenía que entrar mesa por mesa a cerrar cuentas vacías.
+   *
+   * Ahora la mesa se ocupa cuando le entra el primer plato. Antes de eso sigue
+   * disponible —en el color, en los contadores y en la lista de mesas libres
+   * para mudar una cuenta—, aunque su cuenta exista y se pueda seguir
+   * digitando.
+   */
+  const conPedido = (b: Bill) => b.status === 'open' && b.items.length > 0;
+
   const cuentaPorSpot = useMemo(() => {
     const m = new Map<string, Bill>();
     for (const b of bills) {
-      if (b.status !== 'open') continue;
+      /* Sin platos no hay nada que mostrar: una burbuja de ₡0 sobre la mesa
+         ocupa el lugar del número que importa. */
+      if (!conPedido(b)) continue;
       for (const sp of b.spots) m.set(sp.id, b);
     }
     return m;
@@ -539,12 +533,13 @@ export function BillingDashboard() {
     return mapItems.filter(it => (isCobrable(it) ? suyas.has(it.id) : true));
   }, [mapItems, zonaActiva]);
 
+
   // Sobre-escribimos el status visual del MapItem según las cuentas abiertas.
   const visualItems = useMemo(() => {
     const inBill = new Set<string>();
     const billByspot = new Map<string, Bill>();
     bills.forEach(b => {
-      if (b.status === 'open') b.spots.forEach(s => { inBill.add(s.id); billByspot.set(s.id, b); });
+      if (conPedido(b)) b.spots.forEach(s => { inBill.add(s.id); billByspot.set(s.id, b); });
     });
     return itemsDelPlano.map(it => {
       if (isCobrable(it) && inBill.has(it.id)) {
@@ -905,7 +900,27 @@ export function BillingDashboard() {
    * NO se vuelve cuando la comanda falló: ahí el mesero tiene que ver el aviso
    * y volver a mandarla, y sacarlo de la pantalla esconde justamente eso.
    */
-  const volverAlMapa = () => setSelectedSpotId(null);
+  /**
+   * SALIR DE LA MESA. Si no se pidió nada, la cuenta no queda.
+   *
+   * Abrir una mesa crea su cuenta, y entrar a mirar —o entrar por error— dejaba
+   * una cuenta abierta en ₡0 para siempre: el encargado tenía que ir mesa por
+   * mesa a cerrar cuentas que nadie usó. Si al salir no hay ni un plato, la
+   * cuenta se descarta. No se «cancela» —eso deja un registro de algo que no
+   * pasó—: se borra, porque nunca existió.
+   */
+  const salirDeLaMesa = useCallback(() => {
+    const vacia = activeBill && activeBill.items.length === 0 ? activeBill : null;
+    if (vacia) {
+      setBills(prev => prev.filter(b => b.id !== vacia.id));
+      /* Por si alguien le dio «Guardar» estando vacía: se borra también en la
+         base. Si nunca se subió, el borrado no encuentra nada y no pasa nada. */
+      void billingService.remove(vacia.id).catch(() => { /* ya no estaba */ });
+    }
+    setSelectedSpotId(null);
+  }, [activeBill]);
+
+  const volverAlMapa = () => salirDeLaMesa();
 
   /**
    * PONER UN DESCUENTO a la cuenta.
@@ -1276,21 +1291,16 @@ export function BillingDashboard() {
     // (responsable) ANTES de abrir la cuenta.
     const existing = findOpenBillForSpot(id, bills);
     if (existing) { setSelectedSpotId(id); return; }
-    if (!pidePinMesero) {
-      /* Sin PIN: la cuenta se abre a nombre de quien está usando el sistema,
-         que es el dato que de verdad se tiene. */
-      const spotRef: SpotRef = { id: item.id, kind: item.kind as CobrableKind };
-      const quien = nombreDeQuienAtiende();
-      setBills(prev => [...prev, {
-        ...billingService.create(spotRef, prev),
-        responsible_name: quien, waiter_name: quien,
-      }]);
-      setSelectedSpotId(id);
-      return;
-    }
-    setPinForSpot(id);
+    /* Se abre de una. Sin teclado en el medio. */
+    const spotRef: SpotRef = { id: item.id, kind: item.kind as CobrableKind };
+    const quien = nombreDeQuienAtiende();
+    setBills(prev => [...prev, {
+      ...billingService.create(spotRef, prev),
+      responsible_name: quien, waiter_name: quien,
+    }]);
+    setSelectedSpotId(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [spotsById, addingSpot, activeBill, bills, pidePinMesero, user]);
+  }, [spotsById, addingSpot, activeBill, bills, user]);
 
   /**
    * MUDAR LA CUENTA a otra mesa.
@@ -1308,9 +1318,17 @@ export function BillingDashboard() {
     if (!activeBill) return;
     const item = spotsById.get(destinoId);
     if (!item || !isCobrable(item)) return;
-    if (findOpenBillForSpot(destinoId, bills)) {
-      alert('Esa mesa ya tiene una cuenta abierta. Cobrala o cerrala primero.');
+    const enDestino = findOpenBillForSpot(destinoId, bills);
+    if (enDestino && enDestino.items.length > 0) {
+      alert('Esa mesa ya tiene una cuenta con pedido. Cobrala o cerrala primero.');
       return;
+    }
+    /* Si en el destino hay una cuenta VACÍA —alguien la tocó y no pidió nada—
+       no estorba: se descarta y la mudanza sigue. Esa mesa se ve libre en el
+       mapa, así que trabar la mudanza ahí no se entendería. */
+    if (enDestino) {
+      setBills(prev => prev.filter(b => b.id !== enDestino.id));
+      void billingService.remove(enDestino.id).catch(() => { /* ya no estaba */ });
     }
     const destino: SpotRef = { id: item.id, kind: item.kind as CobrableKind };
     setBills(prev => prev.map(b => b.id === activeBill.id ? { ...b, spots: [destino] } : b));
@@ -1356,10 +1374,21 @@ export function BillingDashboard() {
     return { x: x1, y: y1, w, h };
   }, [itemsDelPlano, zonaActiva]);
 
-  /** Las mesas a las que se puede mudar: cobrables y sin cuenta abierta. */
-  const mesasLibres = useMemo(() => mapItems
-    .filter(it => isCobrable(it) && !findOpenBillForSpot(it.id, bills))
-    .map(it => ({ id: it.id, label: (it as any).label ?? 'Mesa' })), [mapItems, bills]);
+  /**
+   * Las mesas a las que se puede mudar: cobrables y SIN PEDIDO.
+   *
+   * Una mesa con la cuenta abierta pero vacía está disponible (ver
+   * `conPedido`), así que también sirve de destino. Si no, una mesa que alguien
+   * tocó sin pedir nada bloqueaba la mudanza sin que nada en el mapa —donde se
+   * ve libre— lo explicara.
+   */
+  const mesasLibres = useMemo(() => {
+    const conAlgo = new Set(bills.filter(conPedido).flatMap(b => b.spots.map(sp => sp.id)));
+    return mapItems
+      .filter(it => isCobrable(it) && !conAlgo.has(it.id))
+      .map(it => ({ id: it.id, label: (it as any).label ?? 'Mesa' }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapItems, bills]);
 
   /**
    * Entrar a la mesa que llamó, desde la barra de avisos.
@@ -1379,20 +1408,12 @@ export function BillingDashboard() {
     handleSpotClick(it.id);
   }, [mapItems, handleSpotClick, zonas, zonaSel]);
 
-  // Abre la cuenta de la mesa con el mesero identificado por PIN como responsable.
-  const openBillWithWaiter = (spotId: string, meseroName: string) => {
-    const item = spotsById.get(spotId);
-    if (!item || !isCobrable(item)) { setPinForSpot(null); return; }
-    const spotRef: SpotRef = { id: item.id, kind: item.kind as CobrableKind };
-    setBills(prev => [...prev, { ...billingService.create(spotRef, prev), responsible_name: meseroName, waiter_name: meseroName }]);
-    setSelectedSpotId(spotId);
-    setPinForSpot(null);
-  };
 
   // ── Stats ────────────────────────────────────────────────────────────
 
   const stats = useMemo(() => {
-    const open = bills.filter(b => b.status === 'open');
+    /* Las vacías no cuentan: ver `conPedido`. */
+    const open = bills.filter(conPedido);
     /**
      * Lo que hay en el salón, con el 10% y los adicionales incluidos.
      *
@@ -1731,7 +1752,7 @@ export function BillingDashboard() {
       <div className="fixed inset-0 z-40 bg-white flex flex-col">
         {/* Header */}
         <div className="bg-slate-900 text-white px-4 py-2.5 flex items-center gap-3 shrink-0">
-          <button onClick={() => setSelectedSpotId(null)}
+          <button onClick={salirDeLaMesa}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-sm font-bold transition">
             <GridIcon size={15} /> Mapa
           </button>
@@ -1792,9 +1813,7 @@ export function BillingDashboard() {
             onMudar={() => setMudando(true)}
             onMudarA={mudarA}
             onCancelarMudanza={() => setMudando(false)}
-            /* Sin PIN de mesero no hay a quién pasarle la cuenta por PIN: el
-               botón abriría un teclado que ningún número abre. */
-            onCambiarMesero={pidePinMesero ? () => setCambiandoMesero(true) : undefined}
+            onCambiarMesero={() => setCambiandoMesero(true)}
             guardando={guardando}
             pendientes={itemsSinMandar(activeBill).length}
             aviso={aviso}
@@ -2159,7 +2178,7 @@ export function BillingDashboard() {
           onMudar={() => setMudando(true)}
           onMudarA={mudarA}
           onCancelarMudanza={() => setMudando(false)}
-          onCambiarMesero={pidePinMesero ? () => setCambiandoMesero(true) : undefined}
+          onCambiarMesero={() => setCambiandoMesero(true)}
           abiertas={bills.filter(b => b.status === 'open')}
           onPickBill={b => setSelectedSpotId(b.spots[0]?.id ?? null)}
           guardando={guardando}
@@ -2227,13 +2246,6 @@ export function BillingDashboard() {
 
       {modalCambioMesero}
 
-      {/* PIN del mesero antes de abrir la cuenta */}
-      {pinForSpot && (
-        <MeseroPinModal
-          onClose={() => setPinForSpot(null)}
-          onOk={(name) => openBillWithWaiter(pinForSpot, name)}
-        />
-      )}
 
       {modales}
     </div>
