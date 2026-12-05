@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Receipt, Grid as GridIcon, ArrowLeft, Printer, Ban, Lock, Unlock, CalendarClock, Zap, Pencil, Inbox } from 'lucide-react';
+import { Receipt, Grid as GridIcon, ArrowLeft, Printer, Ban, Lock, Unlock, CalendarClock, Zap, Pencil, Inbox, ArrowDownToLine, ArrowUpFromLine } from 'lucide-react';
 import { useTenantId } from '@/hooks/useTenant';
 import { useAuth } from '@/context/AuthContext';
 import { MapItemShape } from '@/modules/tables/MapShapes';
@@ -33,6 +33,7 @@ import { estimarPromosDeCuenta } from '@/services/promotions/promotionsService';
 import { BarraLlamadas } from './BarraLlamadas';
 import { zonasDeMapa } from './zonasDelSalon';
 import { posPrinterService } from '@/services/pos/posPrinterService';
+import { CashMovementModal } from '@/modules/pos/cashManagement/CashMovementModal';
 
 const MAP_KEY    = (tenantId: string) => `novapos_tables_map_${tenantId}`;
 const CANVAS_W = 1600;
@@ -453,6 +454,21 @@ export function BillingDashboard() {
    * para mandarle bytes crudos a la impresora, así que el botón no podría hacer
    * nada y prometerlo es peor que no tenerlo.
    */
+  /**
+   * ENTRADAS Y SALIDAS DE EFECTIVO, EN EL SALÓN.
+   *
+   * Los botones vivían SOLO en la cabecera del punto de venta, así que en un
+   * restaurante que cobra por mesas no había forma de registrar que se pagó al
+   * proveedor de la carne o que se retiró efectivo: había que irse a Vender,
+   * que es otro módulo. Y desde que el cajero tiene el rol limitado al salón,
+   * ya no puede ni llegar ahí: la plata entraba y salía de la gaveta sin quedar
+   * anotada en ninguna parte, y el cierre aparecía descuadrado sin explicación.
+   *
+   * Es el mismo patrón que el botón del cajón y el sincronizador de ventas: el
+   * salón dependía de algo que solo existía en el punto de venta.
+   */
+  const [movimiento, setMovimiento] = useState<'in' | 'out' | null>(null);
+
   const [abriendoCajon, setAbriendoCajon] = useState(false);
   const [tipoImpresora, setTipoImpresora] = useState<string>('');
   useEffect(() => {
@@ -2140,6 +2156,23 @@ export function BillingDashboard() {
       )}
 
       {/* Reimprimir una factura ya cobrada, sin salir del salón. */}
+      {/* El modal de entrada/salida. Pide el PIN del dueño por su cuenta si el
+          negocio lo tiene encendido (ver `cashMovementPin`). */}
+      {movimiento && currentSession?.id && tenantId && (
+        <CashMovementModal
+          sessionId={currentSession.id}
+          tenantId={tenantId}
+          initialType={movimiento}
+          onCancel={() => setMovimiento(null)}
+          onSuccess={() => {
+            setMovimiento(null);
+            /* La caja se vuelve a leer: el arqueo del cierre tiene que contar
+               con este movimiento desde ya. */
+            void refetchSession();
+          }}
+        />
+      )}
+
       {reimprimirFactura && (
         <ReprintInvoiceModal
           onClose={() => setReimprimirFactura(false)}
@@ -2379,6 +2412,24 @@ export function BillingDashboard() {
           title="Volver a imprimir una factura ya cobrada">
           <Printer size={15} /> Reimprimir
         </button>
+        {/* ENTRADAS Y SALIDAS de la gaveta. Ver `movimiento`: no existían en el
+            salón, así que lo que entraba y salía sin ser una venta no quedaba
+            anotado y el cierre salía descuadrado sin explicación.
+            Necesitan caja abierta: un movimiento sin caja no tiene dónde entrar. */}
+        {currentSession?.status === 'open' && (
+          <>
+            <button onClick={() => setMovimiento('in')}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-emerald-200 hover:bg-emerald-50 text-emerald-700 text-sm font-bold transition"
+              title="Registrar dinero que ENTRA a la gaveta (fondo, préstamo, cambio recibido)">
+              <ArrowDownToLine size={15} /> Entrada
+            </button>
+            <button onClick={() => setMovimiento('out')}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-red-200 hover:bg-red-50 text-red-700 text-sm font-bold transition"
+              title="Registrar dinero que SALE de la gaveta (pago a proveedor, retiro, gasto)">
+              <ArrowUpFromLine size={15} /> Salida
+            </button>
+          </>
+        )}
         {/* EL CAJÓN, a mano. Ver `abrirCajon`: el cajón se abre solo al cobrar,
             pero dar cambio de un billete o sacar el efectivo antes de cerrar no
             son ventas. */}
