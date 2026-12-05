@@ -1061,8 +1061,33 @@ export function BillingDashboard() {
    * cuenta se descarta. No se «cancela» —eso deja un registro de algo que no
    * pasó—: se borra, porque nunca existió.
    */
+  /**
+   * LAS CUENTAS, EN UNA REFERENCIA. Acá se borró plata por no tenerla.
+   *
+   * El efecto de abajo reacciona SOLO al cambio de mesa —no puede reaccionar a
+   * `bills`, o borraría la cuenta en el momento en que se le quita la última
+   * línea estando adentro—. Pero al dejar `bills` fuera de las dependencias,
+   * el efecto se quedaba con la lista del ÚLTIMO cambio de mesa: la de cuando
+   * la cuenta recién se había abierto y estaba vacía.
+   *
+   * Resultado: el mesero abría la mesa, digitaba cuatro platos y salía por
+   * cualquier lado que no fuera el botón «Mapa» —la pestaña de otra zona, el
+   * fondo del mapa, el botón de atrás— y la cuenta se borraba. El efecto creía
+   * que seguía vacía porque estaba mirando una foto vieja.
+   *
+   * La referencia se actualiza en cada render, así que el efecto siempre lee
+   * las cuentas de AHORA sin volver a ejecutarse por ellas.
+   */
+  const billsRef = useRef<Bill[]>(bills);
+  billsRef.current = bills;
+
   const salirDeLaMesa = useCallback(() => {
-    const vacia = activeBill && activeBill.items.length === 0 ? activeBill : null;
+    /* Se busca en la lista de AHORA y no en `activeBill` del cierre: el mismo
+       cuidado que en el efecto de abajo, por lo mismo. */
+    const actual = selectedSpotId
+      ? billsRef.current.find(b => b.status === 'open' && b.spots.some(sp => sp.id === selectedSpotId))
+      : null;
+    const vacia = actual && actual.items.length === 0 ? actual : null;
     if (vacia) {
       setBills(prev => prev.filter(b => b.id !== vacia.id));
       /* Por si alguien le dio «Guardar» estando vacía: se borra también en la
@@ -1091,15 +1116,11 @@ export function BillingDashboard() {
     const previa = mesaAnterior.current;
     mesaAnterior.current = selectedSpotId;
     if (!previa || previa === selectedSpotId) return;
-    const vacia = bills.find(b =>
+    const vacia = billsRef.current.find(b =>
       b.status === 'open' && b.items.length === 0 && b.spots.some(sp => sp.id === previa));
     if (!vacia) return;
     setBills(prev => prev.filter(b => b.id !== vacia.id));
     void billingService.remove(vacia.id).catch(() => { /* nunca se subió */ });
-    // `bills` a propósito fuera: esto reacciona al CAMBIO DE MESA, no a que se
-    // agregue un plato. Con `bills` dentro, se borraría la cuenta en el momento
-    // en que se le quita la última línea estando adentro.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedSpotId]);
 
   /**

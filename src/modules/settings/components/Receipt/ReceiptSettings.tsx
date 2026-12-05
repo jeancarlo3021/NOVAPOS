@@ -112,6 +112,10 @@ export const ReceiptSettings: React.FC = () => {
   const guardarAhora = async () => {
     if (saveTimeoutRef.current) { clearTimeout(saveTimeoutRef.current); saveTimeoutRef.current = null; }
     if (!pendienteRef.current) return;
+    /* Nada se guarda antes de que la configuración del negocio haya llegado:
+       un guardado con la pantalla a medio cargar escribe los valores por
+       omisión encima de los del negocio. */
+    if (!settings) return;
     pendienteRef.current = false;
     const actual = configRef.current;
     setSaveStatus('saving'); setSaveError('');
@@ -131,7 +135,8 @@ export const ReceiptSettings: React.FC = () => {
        * negocio» y es lo que evita que un equipo nuevo caiga al diálogo del
        * navegador. Lo que se queda en el aparato es su identidad física.
        */
-      await updateSettings(posPrinterService.sinImpresorasDelAparato(actual as any) as any);
+      await updateSettings(
+        posPrinterService.sinImpresorasDelAparato(actual as any, tenantId ?? undefined) as any);
       // Si se editó algo mientras viajaba, ese cambio ya programó otro guardado.
       if (!pendienteRef.current) {
         setSaveStatus('saved');

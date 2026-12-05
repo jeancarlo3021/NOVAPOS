@@ -656,8 +656,23 @@ export class POSPrinterService {
    */
   static DEVICE_ONLY_FIELDS: (keyof ReceiptConfig)[] = ['printers', 'printerName'];
 
-  /** La config lista para guardar en el NEGOCIO: sin las impresoras del aparato. */
-  sinImpresorasDelAparato(cfg: ReceiptConfig): ReceiptConfig {
+  /**
+   * La config lista para guardar en el NEGOCIO: sin las impresoras del aparato.
+   *
+   * CON UNA CONDICIÓN, y es la que faltaba: solo se quitan si este aparato
+   * tiene su propia lista CON ALGO. Si no, la del negocio es lo único que
+   * queda, y borrarla deja a todo el mundo sin impresora.
+   *
+   * Pasó en producción: un guardado desde la pantalla de ajustes dejó
+   * `printers: null` en el negocio y la caja se quedó sin imprimir. El camino
+   * era este —la pantalla guarda su copia local y después limpia la del
+   * negocio— y basta con que la copia local salga vacía (una pantalla a medio
+   * cargar, un guardado automático temprano) para borrar lo único que había.
+   */
+  sinImpresorasDelAparato(cfg: ReceiptConfig, tenantId?: string): ReceiptConfig {
+    const propias = tenantId ? (this.getLocalPrinterConfig(tenantId) as any) : null;
+    const tieneAlgo = Array.isArray(propias?.printers) && propias.printers.length > 0;
+    if (!tieneAlgo) return { ...cfg };
     const copy: any = { ...cfg };
     for (const k of POSPrinterService.DEVICE_ONLY_FIELDS) delete copy[k];
     return copy;
