@@ -1,0 +1,7 @@
+/** Entrada SOLO para el banco de pruebas. Se borra al terminar. */
+export { cobrarCuenta, mesasPorCerrar, reintentarMesasPorCerrar } from '@/services/pos/cobrarCuenta';
+export { posPrinterService } from '@/services/pos/posPrinterService';
+export { formatComanda } from '@/services/pos/comandaFormatter';
+export { detallesOrdenados } from '@/services/pos/detallesComanda';
+export { billItemTotal } from '@/modules/billing/types';
+export { posOfflineService } from '@/services/pos/posOfflineService';

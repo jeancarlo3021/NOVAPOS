@@ -254,7 +254,24 @@ export async function cobrarCuenta(p: ParamsCobro): Promise<ResultadoCobro> {
    */
   const cerrarMesa = async (invoiceId: string | null) => {
     if (!tableOrderId) return undefined;
-    const { tableOrdersService } = await import('@/services/tables/tableOrdersService');
+    /**
+     * El `import()` va DENTRO del try, no afuera.
+     *
+     * Es una llamada a la red como cualquier otra: el trozo de código se baja
+     * cuando se usa. Después de un despliegue el archivo viejo deja de existir
+     * y el navegador contesta «Failed to fetch dynamically imported module».
+     * Afuera del try, eso tumbaba a `cerrarMesa` entera —y como el mensaje
+     * dice «failed to fetch», el catch de afuera lo tomaba por un corte de red
+     * y encolaba una venta que ya estaba facturada.
+     */
+    let tableOrdersService: any;
+    try {
+      ({ tableOrdersService } = await import('@/services/tables/tableOrdersService'));
+    } catch (e) {
+      console.warn('[cobro] no se pudo cargar el cierre de mesa:', e);
+      apuntarMesaPorCerrar(tableOrderId, invoiceId);
+      return 'La venta se cobró. La mesa se está liberando: si sigue en rojo en un minuto, avisá.';
+    }
     for (const intento of [1, 2]) {
       try {
         await tableOrdersService.close(tableOrderId, invoiceId);
@@ -303,6 +320,26 @@ export async function cobrarCuenta(p: ParamsCobro): Promise<ResultadoCobro> {
 
   if (!navigator.onLine) return cobrarEnCola();
 
+  /**
+   * ¿LA FACTURA YA EXISTE EN EL SERVIDOR? Entonces no se encola NUNCA MÁS.
+   *
+   * ── El doble cobro que esto cierra ─────────────────────────────────────────
+   * El `catch` de abajo encola la venta cuando el error parece de red, y eso es
+   * lo correcto… si la factura no llegó a crearse. El problema es que
+   * `createInvoice` hace DOS llamadas: crea la factura y después registra el
+   * movimiento de caja. Si la primera entra y la segunda no —el wifi de la
+   * tablet se cae en ese segundo, que es lo más común que hay—, `createInvoice`
+   * tira un error de red con la factura YA HECHA. El catch la encolaba, y al
+   * volver la conexión se subía otra vez: la misma venta cobrada dos veces.
+   *
+   * Y no la salva el guardia de ventas gemelas del servidor: ese mira los
+   * últimos 8 segundos, y la cola sube minutos u horas después.
+   *
+   * Reproducido en el banco de pruebas: factura en el servidor 1, en la cola 1.
+   * Con esta marca, la venta existe una sola vez y el aviso dice qué revisar.
+   */
+  let yaFacturada: { numero: string; invoice: any } | null = null;
+
   try {
     const invNum = generateInvoiceNumber();
     const invoice = await invoicesService.createInvoice(
@@ -324,6 +361,7 @@ export async function cobrarCuenta(p: ParamsCobro): Promise<ResultadoCobro> {
     );
 
     const numero = (invoice as any)?.invoice_number ?? invNum;
+    yaFacturada = { numero, invoice };
 
     /**
      * EMITIR A HACIENDA. Esto NO estaba y es lo que faltaba.
@@ -396,9 +434,15 @@ export async function cobrarCuenta(p: ParamsCobro): Promise<ResultadoCobro> {
     const avisoCxc = (invoice as any)?.cxc_warning
       ? String((invoice as any).cxc_warning) : undefined;
 
+    /* El efectivo que no llegó a la caja. Ver `cash_warning` en
+       `createInvoice`: la venta está, el movimiento no, y el cierre lo va a
+       notar. Callarlo es lo que hace que un cierre no cuadre sin explicación. */
+    const avisoCaja = (invoice as any)?.cash_warning
+      ? String((invoice as any).cash_warning) : undefined;
+
     return {
       invoiceNumber: numero, invoice, offline: false,
-      aviso: [avisoPapel, avisoFe, avisoCxc, avisoMesa].filter(Boolean).join(' ') || undefined,
+      aviso: [avisoPapel, avisoFe, avisoCxc, avisoCaja, avisoMesa].filter(Boolean).join(' ') || undefined,
     };
   } catch (e) {
     /**
@@ -408,6 +452,25 @@ export async function cobrarCuenta(p: ParamsCobro): Promise<ResultadoCobro> {
      * Hacienda rechazando el documento) sí tiene que subir: encolar eso sería
      * esconder un problema que se va a repetir igual al reconectar.
      */
+    /**
+     * La factura ya estaba hecha: se devuelve como cobrada, con el aviso.
+     *
+     * Encolarla sería cobrarla dos veces, y tirar el error haría que el cajero
+     * lea «no se cobró» y vuelva a cobrar: las dos salidas terminan en una
+     * venta duplicada. La venta ESTÁ hecha; lo que falló es algo de después.
+     */
+    if (yaFacturada) {
+      console.warn('[cobro] la factura ya estaba creada y algo posterior falló:', e);
+      return {
+        invoiceNumber: yaFacturada.numero,
+        invoice: yaFacturada.invoice,
+        offline: false,
+        aviso: `La venta se cobró (factura ${yaFacturada.numero}), pero algo quedó a medias: `
+          + `${e instanceof Error ? e.message : 'error'}. `
+          + 'NO la vuelvas a cobrar. Revisá que la mesa se haya liberado y que el '
+          + 'efectivo esté en el cierre.',
+      };
+    }
     if (esDeRed(e)) return cobrarEnCola();
     throw e;
   }

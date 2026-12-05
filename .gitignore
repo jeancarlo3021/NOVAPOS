@@ -29,3 +29,6 @@ dist-ssr
 /playwright/.cache/
 /blob-report/
 
+
+# banco de pruebas: salida del empaquetado
+.tmp-pruebas/

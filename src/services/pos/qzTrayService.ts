@@ -119,7 +119,33 @@ async function wsResponde(puerto: number, host = 'localhost'): Promise<{ ok: boo
   });
 }
 
-// Load QZ Tray script dynamically
+/**
+ * CARGAR EL CLIENTE DE QZ, CON PLAZO. Sin el plazo, el cobro se congelaba.
+ *
+ * ── Qué pasaba ─────────────────────────────────────────────────────────────
+ * Esto se resolvía SOLO cuando el navegador avisaba «cargó» o «falló». Hay un
+ * caso en que no avisa ni una cosa ni la otra: la petición se queda colgada.
+ * Pasa con el wifi del local detrás de un portal cautivo, con una conexión que
+ * figura activa pero no enruta, o con un DNS que no contesta. Ahí
+ * `navigator.onLine` dice que SÍ hay internet, así que el cobro no se va por el
+ * camino de sin conexión: se queda esperando un aviso que no va a llegar.
+ *
+ * Y esto lo llama `qzIsAvailable()`, que corre al PRINCIPIO de cada impresión.
+ * O sea: la pantalla del cobro se quedaba congelada para siempre, sin error y
+ * sin forma de salir, con la mesa sin liberar. Es el «se queda pegado» de
+ * siempre.
+ *
+ * Más abajo ya había un plazo de 8 segundos (`conPlazo`) para el paso
+ * SIGUIENTE —conectar el socket—, pero este, que va antes, se había quedado
+ * afuera. Encontrado con el banco de pruebas del restaurante: el cobro no
+ * volvía en 25 segundos.
+ *
+ * Seis segundos: si el archivo sale del propio servidor de la app, llega en
+ * milisegundos; si en seis segundos no llegó, no va a llegar. Y se recuerda que
+ * QZ no está, para que la venta siguiente no vuelva a pagar la espera.
+ */
+const PLAZO_SCRIPT_MS = 6000;
+
 function loadQZTrayScript(): Promise<void> {
   return new Promise((resolve, reject) => {
     if ((window as any).qz) {
@@ -127,11 +153,25 @@ function loadQZTrayScript(): Promise<void> {
       return;
     }
 
+    let listo = false;
+    const plazo = setTimeout(() => {
+      if (listo) return;
+      listo = true;
+      sinQzHasta = Date.now() + MEMORIA_SIN_QZ_MS;
+      reject(new Error(
+        `El cliente de QZ Tray no cargó en ${Math.round(PLAZO_SCRIPT_MS / 1000)} segundos. `
+        + 'Puede ser la conexión del local: revisá el internet o imprimí por Bluetooth.'));
+    }, PLAZO_SCRIPT_MS);
+
     const script = document.createElement('script');
     script.src = QZ_SCRIPT_URL;
     script.async = true;
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error('No se pudo cargar QZ Tray script'));
+    script.onload = () => { if (listo) return; listo = true; clearTimeout(plazo); resolve(); };
+    script.onerror = () => {
+      if (listo) return;
+      listo = true; clearTimeout(plazo);
+      reject(new Error('No se pudo cargar QZ Tray script'));
+    };
     document.head.appendChild(script);
   });
 }

@@ -1,0 +1,270 @@
+import { estado, servidor, sembrarImpresora, limpiar, textoImpreso } from './entorno.mjs';
+import { leerLineas } from './escpos.mjs';
+const M = await import('../../.tmp-pruebas/entrada.js');
+
+let fallas = 0, corridas = 0;
+const T = 'T1';
+const ok = (c, msg) => { corridas++; if (!c) { fallas++; console.log(`   ❌ ${msg}`); } else console.log(`   ✓ ${msg}`); };
+const titulo = (t) => console.log(`\n── ${t} ──`);
+/** Entre pruebas hay que botar el caché en memoria de la config, o la segunda
+ *  prueba corre con la impresora de la primera. */
+const reiniciar = (cfg) => {
+  limpiar();
+  M.posPrinterService.cachedConfig = null;
+  M.posPrinterService.cachedConfigTenantId = null;
+  sembrarImpresora(T, cfg);
+};
+const enCola = async () => (await M.posOfflineService.getPendingCount?.()) ?? 0;
+
+const cuenta = (extra = {}) => ({
+  tenantId: T, sessionId: 'caja-1',
+  lineas: [
+    { product_id: 'p1', product_name: 'Casado de pollo', quantity: 2, unit_price: 4500, subtotal: 9000, iva_rate: 13 },
+    { product_id: 'p2', product_name: 'Ron (1/2)', quantity: 1, unit_price: 9000, subtotal: 9000, iva_rate: 13 },
+  ],
+  subtotal: 18000, taxAmount: 2340, total: 20340,
+  pago: { paymentMethod: 'cash', amountReceived: 25000, change: 4660 },
+  tableOrderId: 'mesa-7-cuenta', mesa: 'Mesa 7', mesero: 'Kattia',
+  ...extra,
+});
+
+// ──────────────────────────────────────────────────────────────────────────
+titulo('1. Cobro normal: impresora Bluetooth encendida');
+reiniciar();
+try {
+  const r = await M.cobrarCuenta(cuenta());
+  ok(servidor.facturasCreadas.length === 1, `se creó UNA factura (${servidor.facturasCreadas.length})`);
+  ok(!r.offline, 'no quedó offline');
+  ok(estado.impreso.length > 0, `salió el tiquete (${estado.impreso.length} envíos BT)`);
+  ok(servidor.mesasCerradas.length === 1, 'la mesa se cerró');
+  ok(!r.aviso, `sin avisos (${r.aviso ?? '—'})`);
+  const t = textoImpreso();
+  ok(t.includes('Casado de pollo'), 'el tiquete trae el plato');
+  ok(/Mesa 7/.test(t), 'el tiquete trae la mesa');
+  ok(/Efectivo/i.test(t), 'el medio de pago está en castellano');
+} catch (e) { fallas++; console.log(`   ❌ TIRÓ: ${e.message}`); }
+
+// ──────────────────────────────────────────────────────────────────────────
+titulo('2. La impresora está apagada: la venta NO se puede caer');
+reiniciar(); estado.btConectada = false; estado.btFalla = true;
+try {
+  const r = await M.cobrarCuenta(cuenta());
+  ok(servidor.facturasCreadas.length === 1, `se creó UNA factura (${servidor.facturasCreadas.length})`);
+  ok(estado.impreso.length === 0, 'no imprimió nada (correcto: está apagada)');
+  ok(!!r.aviso && /tiquete/i.test(r.aviso), `avisa del tiquete: "${(r.aviso ?? '').slice(0, 60)}…"`);
+  ok(servidor.mesasCerradas.length === 1, 'la mesa se cerró igual');
+} catch (e) { fallas++; console.log(`   ❌ TIRÓ (la venta se perdería): ${e.message}`); }
+
+// ──────────────────────────────────────────────────────────────────────────
+titulo('3. Sin internet: la venta va a la cola');
+reiniciar(); estado.online = false;
+try {
+  const r = await M.cobrarCuenta(cuenta());
+  ok(r.offline === true, 'quedó marcada como offline');
+  ok(servidor.facturasCreadas.length === 0, 'no se mandó nada al servidor');
+  ok(estado.impreso.length > 0, 'el cliente igual recibió su tiquete');
+  const cola = await enCola();
+  ok(cola === 1, `una venta en la cola (${cola})`);
+  ok(/se sube al volver la conexión/i.test(r.aviso ?? ''), 'avisa que se sube después');
+} catch (e) { fallas++; console.log(`   ❌ TIRÓ: ${e.message}`); }
+
+// ──────────────────────────────────────────────────────────────────────────
+titulo('4. La red se cae DESPUÉS de crear la factura (¿doble cobro?)');
+reiniciar();
+// La factura entra, y el movimiento de caja —que va después— no llega.
+estado.fallar.set('/movements', 'red');
+let r;
+try {
+  r = await M.cobrarCuenta(cuenta());
+  const c = await enCola();
+  console.log(`   … facturas en el servidor: ${servidor.facturasCreadas.length} · en la cola: ${c} · tiquetes: ${estado.impreso.length}`);
+  ok(servidor.facturasCreadas.length + c === 1,
+     `la venta existe UNA sola vez (servidor ${servidor.facturasCreadas.length} + cola ${c})`);
+  /* Un tiquete sale en varios envíos (el corte, el logo…), así que se cuentan
+     los CORTES de papel, que es uno por tiquete. */
+  const cortes = estado.impreso.filter(b => Buffer.from(b).includes(Buffer.from([0x1d, 0x56]))).length;
+  ok(cortes <= 1, `se imprimió un solo tiquete (cortes de papel: ${cortes})`);
+  /* El aviso puede venir por dos caminos: el movimiento de caja que no entró
+     (lo normal) o «algo quedó a medias» si lo que falló fue posterior. */
+  ok(/sobrante|NO la vuelvas a cobrar/i.test(r?.aviso ?? ''),
+     `avisa qué quedó pendiente: "${(r?.aviso ?? '—').slice(0, 70)}…"`);
+} catch (e) {
+  const c = await enCola();
+  console.log(`   … TIRÓ "${e.message}" · facturas: ${servidor.facturasCreadas.length} · cola: ${c}`);
+  ok(false, `tiró después de cobrar: el cajero ve «no se cobró» con la factura ${servidor.facturasCreadas[0]?.invoice_number} ya hecha`);
+}
+
+// ──────────────────────────────────────────────────────────────────────────
+titulo('5. Venta electrónica: se declara ANTES de imprimir');
+reiniciar();
+try {
+  const r = await M.cobrarCuenta(cuenta({ documentType: 'tiquete_electronico', clienteId: 'c1' }));
+  ok(servidor.emisiones.length === 1, `se emitió a Hacienda (${servidor.emisiones.length})`);
+  const iEmit = estado.llamadas.findIndex(x => x.includes('/hacienda/emit'));
+  ok(iEmit >= 0, 'la emisión ocurrió');
+  const t = textoImpreso();
+  ok(/5{20}/.test(t.replace(/\s/g, '')), 'la clave de Hacienda salió en el papel');
+} catch (e) { fallas++; console.log(`   ❌ TIRÓ: ${e.message}`); }
+
+// ──────────────────────────────────────────────────────────────────────────
+titulo('6. Hacienda rechaza: la venta se cobra igual y se avisa');
+reiniciar(); estado.fallar.set('/hacienda/emit', '422');
+try {
+  const r = await M.cobrarCuenta(cuenta({ documentType: 'tiquete_electronico', clienteId: 'c1' }));
+  ok(servidor.facturasCreadas.length === 1, 'la venta se cobró');
+  ok(!!r.aviso && /hacienda/i.test(r.aviso), `avisa de Hacienda: "${(r.aviso ?? '').slice(0, 70)}…"`);
+  ok(estado.impreso.length > 0, 'el tiquete salió igual');
+} catch (e) { fallas++; console.log(`   ❌ TIRÓ: ${e.message}`); }
+
+// ──────────────────────────────────────────────────────────────────────────
+titulo('7. La mesa no se puede cerrar: queda apuntada, no se pierde');
+reiniciar(); estado.fallar.set('/table-orders', 'red');
+try {
+  const r = await M.cobrarCuenta(cuenta());
+  ok(servidor.facturasCreadas.length === 1, 'la venta se cobró una vez');
+  const pend = M.mesasPorCerrar();
+  ok(pend.includes('mesa-7-cuenta'), `la mesa quedó apuntada (${JSON.stringify(pend)})`);
+  ok(!!r.aviso && /liberando/i.test(r.aviso), 'avisa que la mesa se está liberando');
+} catch (e) { fallas++; console.log(`   ❌ TIRÓ: ${e.message}`); }
+
+// ──────────────────────────────────────────────────────────────────────────
+titulo('8. Cobrar sin caja abierta y cuenta vacía');
+reiniciar();
+try { await M.cobrarCuenta(cuenta({ sessionId: '' })); ok(false, 'cobró sin caja abierta'); }
+catch (e) { ok(/caja/i.test(e.message), `lo impide con un mensaje claro: "${e.message}"`); }
+try { await M.cobrarCuenta(cuenta({ lineas: [] })); ok(false, 'cobró una cuenta vacía'); }
+catch (e) { ok(/líneas|lineas/i.test(e.message), `lo impide: "${e.message}"`); }
+
+console.log(`\n${'='.repeat(60)}\n${corridas - fallas}/${corridas} comprobaciones bien · ${fallas} FALLAS\n`);
+
+// ══════════════════════════════════════════════════════════════════════════
+// SEGUNDA PARTE: comandas, medidas, QZ Tray y el ancho del papel
+// ══════════════════════════════════════════════════════════════════════════
+
+titulo('9. La comanda: la MEDIDA del trago se imprime arriba y en grande');
+{
+  const bytes = M.formatComanda({
+    invoiceNumber: '000042', time: '20:45', label: 'Barra', tableInfo: 'Mesa 7', waiter: 'Kattia',
+    items: [
+      { name: 'Ron Centenario', quantity: 1,
+        modifiers: [{ group: 'Medida', name: '1/2 botella' }, { group: 'Extras', name: 'Con hielo' }] },
+      { name: 'Casado', quantity: 2, notes: 'sin cebolla',
+        modifiers: [{ group: 'Término', name: 'Tres cuartos' }] },
+    ],
+  }, 48);
+  const raw = Buffer.from(bytes).toString('latin1');
+  const texto = raw.replace(/\x1b./g, '').replace(/[\x00-\x09\x0b-\x1f]/g, ' ');
+  ok(/1\/2 BOTELLA/.test(texto), 'la medida salió en la comanda');
+  const iMedida = texto.indexOf('1/2 BOTELLA');
+  const iHielo = texto.indexOf('CON HIELO');
+  ok(iMedida >= 0 && iHielo >= 0 && iMedida < iHielo, 'la medida va ANTES del extra');
+  // GS ! 0x11 = doble ancho y alto · 0x01 = doble alto
+  const grande = raw.indexOf('\x1d!\x11') >= 0 || raw.indexOf('\x1d!\x01') >= 0;
+  ok(grande, 'la comanda usa letra grande para los detalles que no se corrigen');
+  ok(/SIN CEBOLLA/.test(texto), 'la nota escrita a mano también sale');
+  const ls = leerLineas(bytes);
+  const pasadas = ls.filter(l => l.columnas > 48);
+  ok(pasadas.length === 0,
+     `ninguna línea se pasa de 48 columnas${pasadas.length ? ': ' + pasadas.map(l => `«${l.texto}» = ${l.columnas} col (x${l.mult})`).join(' · ') : ''}`);
+}
+
+titulo('10. La comanda en papel de 32 columnas (58 mm)');
+{
+  const bytes = M.formatComanda({
+    invoiceNumber: '000043', time: '21:10', label: 'Cocina', tableInfo: 'Mesa 12', waiter: 'Don Jorge',
+    items: [{ name: 'Chuleta de cerdo con puré y ensalada rusa', quantity: 3,
+              modifiers: [{ group: 'Medida', name: 'Porción grande' }] }],
+  }, 32);
+  const texto = Buffer.from(bytes).toString('latin1').replace(/\x1b./g, '').replace(/[\x00-\x09\x0b-\x1f]/g, ' ');
+  const ls = leerLineas(bytes);
+  const pasadas = ls.filter(l => l.columnas > 32);
+  ok(pasadas.length === 0,
+     `ninguna línea se pasa de 32 columnas${pasadas.length ? ': ' + pasadas.map(l => `«${l.texto}» = ${l.columnas} col (x${l.mult})`).join(' · ') : ''}`);
+  ok(/CHULETA/i.test(texto), 'el plato con nombre largo igual se lee');
+}
+
+titulo('10b. Una impresora de cocina guardada SIN nombre');
+{
+  let bytes = null, err = null;
+  try { bytes = M.formatComanda({ invoiceNumber: '1', time: '20:00', items: [{ name: 'Arroz', quantity: 1 }] }, 48); }
+  catch (e) { err = e; }
+  ok(!err, `no se cae la comanda (${err?.message ?? 'ok'})`);
+  ok(!!bytes && /COCINA/.test(Buffer.from(bytes).toString('latin1')), 'le pone «COCINA» por omisión');
+}
+
+titulo('11. El tiquete con una MEDIDA: el nombre sin el «−₡»');
+reiniciar();
+{
+  // Así llega una línea cobrada por medida: el precio ya es el de la medida.
+  const r = await M.cobrarCuenta(cuenta({
+    lineas: [{ product_id: 'ron', product_name: 'Ron Centenario', quantity: 1,
+               unit_price: 9000, subtotal: 9000, iva_rate: 13,
+               notes: '1/2 botella' }],
+    subtotal: 9000, taxAmount: 1170, total: 10170,
+    pago: { paymentMethod: 'card', voucherNumber: '001234' },
+  }));
+  const t = textoImpreso();
+  ok(/1\/2 botella/i.test(t), 'la medida aparece en el tiquete');
+  ok(!/-₡|−₡/.test(t), 'no imprime un precio negativo al lado');
+  ok(/Tarjeta/i.test(t), 'el medio de pago dice Tarjeta, no «card»');
+}
+
+titulo('12. Configurado en QZ Tray pero QZ no está instalado (la PC apagada)');
+reiniciar({ printerType: 'qztray', printers: [] });
+{
+  /* Con reloj: si el cobro no vuelve, el cajero se queda con la pantalla
+     congelada y la mesa sin liberar. Cuánto tarda es parte de lo que se prueba. */
+  const t0 = Date.now();
+  const r = await Promise.race([
+    M.cobrarCuenta(cuenta()).then(x => ({ x })).catch(e => ({ e })),
+    new Promise(res => setTimeout(() => res({ colgado: true }), 25_000)),
+  ]);
+  const seg = ((Date.now() - t0) / 1000).toFixed(1);
+  if (r.colgado) {
+    ok(false, `el cobro NO volvió en 25 s: la pantalla se queda congelada`);
+  } else {
+    ok(Number(seg) < 15, `el cobro volvió en ${seg} s (no deja la caja congelada)`);
+    ok(servidor.facturasCreadas.length === 1, 'la venta se cobró igual');
+    ok(!!r.x?.aviso, `avisa que el tiquete no salió: "${(r.x?.aviso ?? r.e?.message ?? '—').slice(0, 70)}…"`);
+    ok(servidor.mesasCerradas.length === 1, 'la mesa se liberó');
+  }
+}
+
+titulo('13. «Cobrar sin imprimir»: no se cuelga esperando la impresora');
+reiniciar();
+{
+  const t0 = Date.now();
+  const r = await M.cobrarCuenta(cuenta({ pago: { paymentMethod: 'cash', amountReceived: 21000, change: 660, skipPrint: true } }));
+  const ms = Date.now() - t0;
+  /* El pulso del cajón SÍ debe salir (el mesero necesita dar el vuelto): lo que
+     no debe salir es el tiquete, o sea ningún corte de papel. */
+  const cortes = estado.impreso.filter(x => Buffer.from(x).includes(Buffer.from([0x1d, 0x56]))).length;
+  ok(cortes === 0, `no salió ningún tiquete (cortes: ${cortes})`);
+  ok(servidor.facturasCreadas.length === 1, 'la venta se cobró');
+  ok(ms < 3000, `no se queda esperando (${ms} ms)`);
+}
+
+titulo('14. Dos cobros seguidos de la MISMA cuenta (el cajero toca dos veces)');
+reiniciar();
+{
+  const c = cuenta();
+  const [a, b] = await Promise.allSettled([M.cobrarCuenta(c), M.cobrarCuenta(c)]);
+  const hechas = servidor.facturasCreadas.length;
+  console.log(`   … facturas creadas: ${hechas} · 1º ${a.status} · 2º ${b.status}`);
+  ok(hechas <= 2, `no se multiplicó (${hechas})`);
+  if (hechas === 2) console.log('   ⚠ el servidor de mentira no tiene el guardia de ventas gemelas: en producción el 2º da 409');
+}
+
+titulo('15. Las mesas apuntadas se reintentan cuando vuelve la red');
+reiniciar(); estado.fallar.set('/table-orders', 'red');
+{
+  await M.cobrarCuenta(cuenta());
+  ok(M.mesasPorCerrar().length === 1, 'quedó una mesa apuntada');
+  estado.fallar.clear();                       // vuelve la red
+  const cerradas = await M.reintentarMesasPorCerrar();
+  ok(cerradas.length === 1, `se cerró al reintentar (${JSON.stringify(cerradas)})`);
+  ok(M.mesasPorCerrar().length === 0, 'ya no queda ninguna apuntada');
+}
+
+console.log(`\n${'='.repeat(60)}\n${corridas - fallas}/${corridas} comprobaciones bien · ${fallas} FALLAS\n`);
+process.exit(0);

@@ -227,14 +227,37 @@ export const invoicesService = {
       // el efectivo de esa venta nunca entraba a la caja: al cerrar, el sistema
       // decía menos plata de la que había en la gaveta.
       const provisional = String((invoice as any)?.status ?? '') === 'pending';
-      await cashMovementsService.createMovement(
-        sessionId,
-        invoice.tenant_id || tenantId,
-        'sale',
-        cashAmount,
-        `Venta ${invoice.invoice_number ?? invoiceNumber ?? '(sin conexión)'}`,
-        provisional ? undefined : invoice.id
-      );
+      /**
+       * EL MOVIMIENTO DE CAJA NO PUEDE TUMBAR UNA VENTA YA FACTURADA.
+       *
+       * Son DOS llamadas: primero se crea la factura, después se registra el
+       * efectivo. Si la primera entra y la segunda no —el wifi de la tablet se
+       * cae en ese segundo—, esto tiraba un error de red con la factura YA
+       * HECHA. Quien llama lo leía como «se cayó la red» y encolaba la venta
+       * para subirla luego: la misma venta cobrada dos veces. Reproducido en el
+       * banco de pruebas del restaurante.
+       *
+       * Así que el error se atrapa y se devuelve como AVISO pegado a la
+       * factura. No se calla: sin el movimiento, el cierre va a mostrar menos
+       * efectivo del que hay en la gaveta, y eso el cajero tiene que saberlo
+       * ahora —no a las once de la noche cuando no cuadre—.
+       */
+      try {
+        await cashMovementsService.createMovement(
+          sessionId,
+          invoice.tenant_id || tenantId,
+          'sale',
+          cashAmount,
+          `Venta ${invoice.invoice_number ?? invoiceNumber ?? '(sin conexión)'}`,
+          provisional ? undefined : invoice.id
+        );
+      } catch (e) {
+        console.warn('[factura] la venta entró pero el movimiento de caja no:', e);
+        (invoice as any).cash_warning =
+          `El efectivo de esta venta (₡${Math.round(cashAmount).toLocaleString('es-CR')}) no se `
+          + 'pudo registrar en la caja: al cerrar va a aparecer un SOBRANTE por ese monto. '
+          + 'Anotalo y agregalo como entrada de efectivo.';
+      }
     }
 
     return invoice;

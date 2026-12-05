@@ -188,7 +188,10 @@ export function formatComanda(data: ComandaData, charWidth = 42): Uint8Array {
   // ── Header ──
   sep('=');
   align('center');
-  destacado(data.label.toUpperCase());
+  /* Sin red, una impresora guardada sin nombre tumbaba la comanda entera con
+     un TypeError: el pedido no llegaba a la cocina y nadie sabía por qué. En
+     todos los demás lugares el nombre ya se leía con `|| 'cocina'`; acá no. */
+  destacado(String(data.label ?? '').toUpperCase() || 'COCINA');
 
   // ── Identificador GRANDE ──
   // Lo primero que busca cocina al levantar el papel. En la ventanita es el
