@@ -53,6 +53,7 @@ import { marcarOcupado } from '@/utils/appBusy';
 import { POSPinLockModal } from './POSPinLockModal';
 import { POSDesktopBar } from './POSDesktopBar';
 import { CashMovementModal } from './cashManagement/CashMovementModal';
+import { AutorizacionPinModal } from '@/components/AutorizacionPinModal';
 import { POSProductsPanel } from './POSProducts';
 import { POSCartPanel } from './POSCart';
 import { RepartoControl, type RepartoElegido } from './delivery/RepartoControl';
@@ -618,6 +619,9 @@ export const POSMain = () => {
   // Bump cuando se completa un cobro, para que POSDesktopBar re-lea el peek.
   const [invoiceCounterKey, setInvoiceCounterKey] = useState(0);
   const [cashMovement, setCashMovement] = useState<'in' | 'out' | null>(null);
+  /** Abrir la gaveta a mano pide PIN (mismo interruptor que las entradas/salidas). */
+  const [pidePinCajon, setPidePinCajon] = useState(false);
+  const [pidiendoPinCajon, setPidiendoPinCajon] = useState(false);
   const [showDisplayTest, setShowDisplayTest] = useState(false);
 
   // Load tax settings — with offline cache fallback
@@ -635,6 +639,11 @@ export const POSMain = () => {
       }
       // Apertura/cierre de caja — default activo; solo false si está explícito.
       setCashEnabled(cfg.cashManagementEnabled !== false);
+      /* Abrir la gaveta a mano pide el PIN del dueño en los negocios que
+         encendieron «Entradas y salidas con PIN»: es la misma decisión —acá la
+         gaveta la maneja el dueño— y sin esto el control tenía un botón al lado
+         que la abría sin pedir nada. Ver `handleOpenDrawer`. */
+      setPidePinCajon(cfg.cashMovementPin === true);
       if (typeof cfg.taxPercentage === 'number' && cfg.taxPercentage >= 0)
         setTaxRate(cfg.taxPercentage / 100);
       // Precios con IVA en pantalla. Solo presentación: activo salvo que se
@@ -2303,7 +2312,9 @@ export const POSMain = () => {
           ? () => setApartarCarrito(true) : undefined}
         onCashIn={currentSession?.status === 'open' ? () => setCashMovement('in') : undefined}
         onCashOut={currentSession?.status === 'open' ? () => setCashMovement('out') : undefined}
-        onOpenDrawer={(canOpenDrawer && currentSession?.status === 'open') ? handleOpenDrawer : undefined}
+        onOpenDrawer={(canOpenDrawer && currentSession?.status === 'open')
+          ? () => { if (pidePinCajon) setPidiendoPinCajon(true); else void handleOpenDrawer(); }
+          : undefined}
         onSync={isOnline ? syncOfflineInvoices : undefined}
       />
 
@@ -2765,6 +2776,15 @@ export const POSMain = () => {
               undefined, undefined, undefined, subs);
             setKitPendiente(null);
           }}
+        />
+      )}
+
+      {pidiendoPinCajon && (
+        <AutorizacionPinModal
+          titulo="Autorizar abrir el cajón"
+          detalle="Abrir la gaveta sin cobrar nada"
+          onCancel={() => setPidiendoPinCajon(false)}
+          onAuthorize={() => { setPidiendoPinCajon(false); void handleOpenDrawer(); }}
         />
       )}
 

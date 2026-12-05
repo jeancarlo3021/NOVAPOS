@@ -502,6 +502,27 @@ export function BillingDashboard() {
   const [verStock, setVerStock] = useState(false);
   const puedeVerStock = canAccess('inventory');
 
+  /**
+   * ABRIR LA GAVETA A MANO TAMBIÉN PIDE EL PIN.
+   *
+   * Era el hueco del control: se le pide el PIN del dueño a las entradas y
+   * salidas para que la plata no se mueva sin autorización, y al lado había un
+   * botón que abría la gaveta sin pedir nada.
+   *
+   * Va con el MISMO interruptor que las entradas y salidas
+   * (`cashMovementPin`), no con uno nuevo: es la misma decisión del negocio
+   * —«acá la gaveta la maneja el dueño»— y un ajuste más que mantener no
+   * aporta. Los negocios que no lo encendieron siguen abriendo el cajón como
+   * siempre.
+   *
+   * Lo que esto NO es: una traba a prueba de todo. El pulso de la gaveta se
+   * manda desde el aparato, así que quien sepa usar las herramientas del
+   * navegador puede dispararlo. El control de verdad sigue siendo el
+   * movimiento REGISTRADO, que es lo que el cierre compara.
+   */
+  const [pidePinCajon, setPidePinCajon] = useState(false);
+  const [pidiendoPinCajon, setPidiendoPinCajon] = useState(false);
+
   const [abriendoCajon, setAbriendoCajon] = useState(false);
   const [tipoImpresora, setTipoImpresora] = useState<string>('');
   useEffect(() => {
@@ -553,6 +574,10 @@ export function BillingDashboard() {
         if (!vivo || r == null) return;
         const cfg = r?.config ?? r;
         setSvcCfg(serviceCfgDe(cfg));
+        /* El mismo interruptor de las entradas y salidas cubre abrir la gaveta
+           a mano: ver `abrirCajon`. Se lee de acá para no pedir los ajustes
+           dos veces. */
+        setPidePinCajon((cfg as any)?.cashMovementPin === true);
         /* Mismo key y misma forma que `useSettings('general')`, que es de donde
            lo leen el tiquete impreso y las otras pantallas. */
         try {
@@ -2235,6 +2260,15 @@ export function BillingDashboard() {
       )}
 
       {/* Reimprimir una factura ya cobrada, sin salir del salón. */}
+      {pidiendoPinCajon && (
+        <AutorizacionPinModal
+          titulo="Autorizar abrir el cajón"
+          detalle="Abrir la gaveta sin cobrar nada"
+          onCancel={() => setPidiendoPinCajon(false)}
+          onAuthorize={() => { setPidiendoPinCajon(false); void abrirCajon(); }}
+        />
+      )}
+
       {verStock && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3"
           onClick={() => setVerStock(false)}>
@@ -2543,7 +2577,10 @@ export function BillingDashboard() {
             pero dar cambio de un billete o sacar el efectivo antes de cerrar no
             son ventas. */}
         {puedeAbrirCajon && (
-          <button onClick={() => { void abrirCajon(); }}
+          <button onClick={() => {
+            if (pidePinCajon) { setPidiendoPinCajon(true); return; }
+            void abrirCajon();
+          }}
             disabled={abriendoCajon}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-gray-200 hover:bg-gray-50 text-gray-600 text-sm font-bold transition disabled:opacity-50"
             title="Abrir el cajón de dinero sin cobrar nada">
