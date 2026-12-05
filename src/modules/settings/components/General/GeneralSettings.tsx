@@ -51,6 +51,17 @@ const DEFAULTS = {
    * quien la autorizó.
    */
   cashMovementPin: false,
+  /**
+   * ¿Se pide el PIN del mesero para abrir la cuenta de una mesa?
+   *
+   * Encendido por omisión porque es lo que hacía hasta hoy: en los
+   * restaurantes donde cada mesero tiene su PIN, es lo que deja la cuenta con
+   * un responsable y el ticket con su nombre.
+   *
+   * Pero donde nadie tiene PIN —o atiende una sola persona— era una tranca sin
+   * utilidad: no hay ningún PIN que sirva, así que la mesa no se podía abrir.
+   */
+  meseroPinEnabled: true,
   close_report_emails: '',
   // Régimen simplificado: imprime "Autorizado mediante oficio 1197" al pie.
   // Solo aplica si NO se emite Facturación Electrónica.
@@ -342,6 +353,38 @@ export const GeneralSettings: React.FC = () => {
                 />
               </button>
             </div>
+            {/* EL PIN DEL MESERO. Va acá porque es cosa del salón. */}
+            <div className="flex items-center justify-between border-t border-gray-100 pt-3">
+              <div className="pr-3">
+                <p className="text-sm font-semibold text-gray-800">PIN del mesero</p>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  {formData.meseroPinEnabled !== false
+                    ? 'Al abrir una mesa se pide el PIN de quien se hace cargo'
+                    : 'Apagado — la mesa se abre a nombre de quien está usando el sistema'}
+                </p>
+                <p className="text-[11px] text-blue-600 mt-1">
+                  ℹ Sirve donde cada mesero tiene su PIN: deja la cuenta con un responsable y
+                  el ticket con su nombre. Si nadie tiene PIN puesto, no se pide aunque esté
+                  encendido —no habría ningún PIN que sirva y la mesa no podría abrirse—.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFormData(prev => ({
+                  ...prev, meseroPinEnabled: prev.meseroPinEnabled === false,
+                }))}
+                className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none ${
+                  formData.meseroPinEnabled !== false ? 'bg-emerald-500' : 'bg-gray-300'
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-6 w-6 rounded-full bg-white shadow-md transform transition-transform duration-200 ${
+                    formData.meseroPinEnabled !== false ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
             {formData.serviceChargeEnabled !== false && (
               <div>
                 <label className="block text-xs font-semibold text-gray-600 mb-1">Porcentaje del servicio</label>

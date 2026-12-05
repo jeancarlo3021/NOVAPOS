@@ -360,6 +360,47 @@ export function BillingDashboard() {
     return (taxCfg.enabled && impuesto > 0) ? { [pct]: impuesto } : {};
   };
 
+  /**
+   * ¿SE PIDE EL PIN DEL MESERO AL ABRIR UNA MESA?
+   *
+   * Era obligatorio y sin interruptor. En un restaurante donde cada mesero
+   * tiene su PIN eso es lo que deja la cuenta con un responsable; pero donde
+   * atiende una sola persona —o donde nadie tiene PIN puesto— es una tranca
+   * sin utilidad: NO HAY NINGÚN PIN QUE SIRVA, así que la mesa no se podía
+   * abrir y el salón quedaba inservible.
+   *
+   * Dos condiciones, las dos necesarias:
+   *  · que el negocio lo tenga encendido (Configuración → General), y
+   *  · que exista al menos un usuario con PIN.
+   *
+   * La segunda no es un adorno: es la que evita dejar a alguien encerrado
+   * afuera de su propio salón por un interruptor que viene encendido.
+   */
+  const [pidePinMesero, setPidePinMesero] = useState(false);
+  useEffect(() => {
+    if (!tenantId) return;
+    let vivo = true;
+    let encendido = true;
+    try {
+      const cached = cacheGet<any>(cacheKey(tenantId, 'settings_general'))
+                  ?? cacheGet<any>(cacheKey(tenantId, 'general_settings'));
+      const g = cached?.config ?? cached;
+      encendido = g?.meseroPinEnabled !== false;
+    } catch { /* sin copia local se asume encendido */ }
+    if (!encendido) { setPidePinMesero(false); return; }
+    void import('@/lib/api')
+      .then(({ apiFetch }) => apiFetch<{ hay_pin?: boolean }>('/users/pin-authorizers'))
+      .then(r => { if (vivo) setPidePinMesero(!!r?.hay_pin); })
+      /* Si no se sabe, NO se pide: quedarse sin poder abrir una mesa por una
+         consulta que falló es peor que abrirla sin identificar al mesero. */
+      .catch(() => { if (vivo) setPidePinMesero(false); });
+    return () => { vivo = false; };
+  }, [tenantId]);
+
+  /** Quién abre la cuenta cuando no se pide PIN: el que está adentro. */
+  const nombreDeQuienAtiende = () =>
+    String((user as any)?.ticket_alias || user?.full_name || user?.email || 'Mesero');
+
   const svcCfg = useMemo(() => {
     if (!tenantId) return serviceCfgDe(null);
     try {
@@ -1235,8 +1276,21 @@ export function BillingDashboard() {
     // (responsable) ANTES de abrir la cuenta.
     const existing = findOpenBillForSpot(id, bills);
     if (existing) { setSelectedSpotId(id); return; }
+    if (!pidePinMesero) {
+      /* Sin PIN: la cuenta se abre a nombre de quien está usando el sistema,
+         que es el dato que de verdad se tiene. */
+      const spotRef: SpotRef = { id: item.id, kind: item.kind as CobrableKind };
+      const quien = nombreDeQuienAtiende();
+      setBills(prev => [...prev, {
+        ...billingService.create(spotRef, prev),
+        responsible_name: quien, waiter_name: quien,
+      }]);
+      setSelectedSpotId(id);
+      return;
+    }
     setPinForSpot(id);
-  }, [spotsById, addingSpot, activeBill, bills]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spotsById, addingSpot, activeBill, bills, pidePinMesero, user]);
 
   /**
    * MUDAR LA CUENTA a otra mesa.
@@ -1738,7 +1792,9 @@ export function BillingDashboard() {
             onMudar={() => setMudando(true)}
             onMudarA={mudarA}
             onCancelarMudanza={() => setMudando(false)}
-            onCambiarMesero={() => setCambiandoMesero(true)}
+            /* Sin PIN de mesero no hay a quién pasarle la cuenta por PIN: el
+               botón abriría un teclado que ningún número abre. */
+            onCambiarMesero={pidePinMesero ? () => setCambiandoMesero(true) : undefined}
             guardando={guardando}
             pendientes={itemsSinMandar(activeBill).length}
             aviso={aviso}
@@ -2103,7 +2159,7 @@ export function BillingDashboard() {
           onMudar={() => setMudando(true)}
           onMudarA={mudarA}
           onCancelarMudanza={() => setMudando(false)}
-          onCambiarMesero={() => setCambiandoMesero(true)}
+          onCambiarMesero={pidePinMesero ? () => setCambiandoMesero(true) : undefined}
           abiertas={bills.filter(b => b.status === 'open')}
           onPickBill={b => setSelectedSpotId(b.spots[0]?.id ?? null)}
           guardando={guardando}
