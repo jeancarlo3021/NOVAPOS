@@ -30,6 +30,12 @@ const cleanName = (s: any): string => {
 type Action = 'update' | 'create' | 'skip';
 interface Row {
   detail: string; quantity: number; unit_price: number; total: number;
+  /** Base gravable de la línea, SIN impuesto (del XML). */
+  subtotal?: number;
+  /** Impuesto de la línea en colones (del XML). */
+  iva_amount?: number;
+  /** Tarifa del impuesto en porcentaje: 13, 4, 2, 1, 0. */
+  iva_rate?: number;
   cabys?: string | null; code?: string | null; product_id: string | null; product_name: string | null; exists: boolean;
   matched_by?: 'cabys' | 'sku' | 'name' | null;
   /** El producto que coincidió NO lleva control de stock (infinito). Lo informa el backend. */
@@ -42,6 +48,26 @@ interface Row {
   sku2?: string;
   action: Action;
 }
+
+/**
+ * ¿EL COSTO LLEVA EL IVA ADENTRO?
+ *
+ * Depende del negocio y no del comprobante: quien recupera el IVA de sus
+ * compras tiene como costo el NETO; quien no lo recupera —régimen simplificado,
+ * o simplemente quien paga la factura y listo— tiene como costo lo que pagó, o
+ * sea neto más impuesto. Poner uno de los dos por omisión le falsea el margen
+ * al otro, así que se elige, se recuerda en el aparato y se ve en pantalla.
+ *
+ * Antes esto no se elegía: se heredaba de un redondeo. `effUnit` comparaba
+ * `precio × cantidad` contra el total CON impuesto, no cuadraba por el 13 %, y
+ * se caía a `total ÷ cantidad` —el precio con IVA— pero solo en las líneas
+ * gravadas. En el mismo comprobante, unos productos entraban netos y otros con
+ * impuesto, y el margen salía distinto sin que nada lo explicara.
+ */
+const IVA_EN_COSTO_KEY = 'novapos_reception_iva_en_costo';
+const loadIvaEnCosto = (): boolean => {
+  try { return localStorage.getItem(IVA_EN_COSTO_KEY) === 'si'; } catch { return false; }
+};
 
 /** Margen general de la última recepción: casi siempre se repite. */
 const MARGIN_KEY = 'novapos_reception_margin';
@@ -84,6 +110,7 @@ export const PurchaseMatchModal: React.FC<Props> = ({ receivedId, onClose, onDon
   // propio. Sin esto los productos nuevos entraban con precio de venta IGUAL al
   // costo y había que corregirlos uno por uno después de cada compra.
   const [margin, setMargin] = useState<number>(loadMargin);
+  const [ivaEnCosto, setIvaEnCosto] = useState<boolean>(loadIvaEnCosto);
   // Recalcular también el precio de los productos que YA existen. Va apagado a
   // propósito: al conciliar una compra, reescribir de una los precios de venta
   // del catálogo es demasiado destructivo para que pase sin pedirlo.
@@ -147,11 +174,58 @@ export const PurchaseMatchModal: React.FC<Props> = ({ receivedId, onClose, onDon
   const createCount = rows.filter(r => r.action === 'create').length;
   // Precio unitario CONFIABLE: el XML a veces trae un PrecioUnitario que no cuadra
   // con el total de la línea (o con muchos decimales). Si no cuadra, usamos total÷cant.
-  const effUnit = (r: Row) => {
-    const consistent = r.unit_price > 0 && r.total > 0 && Math.abs(r.unit_price * r.quantity - r.total) <= Math.max(1, r.total * 0.02);
-    const v = consistent ? r.unit_price : (r.total > 0 && r.quantity > 0 ? r.total / r.quantity : r.unit_price);
-    return Math.round(v * 100) / 100;
+  const redondear = (v: number) => Math.round(v * 100) / 100;
+
+  /**
+   * EL PRECIO NETO POR UNIDAD, sin impuesto.
+   *
+   * Se prefiere el `SubTotal` de la línea: es la base gravable ya con los
+   * descuentos aplicados, que es exactamente el costo. Si el comprobante no lo
+   * trae —los guardados antes de hoy no lo tienen— se cae al precio unitario
+   * cuando cuadra con el subtotal, y en último caso se despeja del total
+   * quitándole el impuesto.
+   */
+  const netoUnit = (r: Row) => {
+    const q = Number(r.quantity) || 0;
+    const sub = Number(r.subtotal) || 0;
+    if (sub > 0 && q > 0) return redondear(sub / q);
+    const totalLinea = Number(r.total) || 0;
+    const iva = Number(r.iva_amount) || 0;
+    if (totalLinea > 0 && q > 0) {
+      /* El total de línea lleva el impuesto adentro: se le resta para no
+         confundir el precio de venta del proveedor con su base. */
+      const neto = iva > 0 ? totalLinea - iva
+        : (r.iva_rate ? totalLinea / (1 + (Number(r.iva_rate) || 0) / 100) : totalLinea);
+      const porUnidad = neto / q;
+      /* Si el precio unitario del XML cuadra con eso, se usa el del XML: trae
+         los decimales del proveedor y es el número que él reconoce. */
+      if (r.unit_price > 0 && Math.abs(r.unit_price - porUnidad) <= Math.max(0.5, porUnidad * 0.02)) {
+        return redondear(r.unit_price);
+      }
+      return redondear(porUnidad);
+    }
+    return redondear(r.unit_price);
   };
+
+  /** El impuesto por unidad, para poder sumarlo al costo si así se pidió. */
+  const ivaUnit = (r: Row) => {
+    const q = Number(r.quantity) || 0;
+    const monto = Number(r.iva_amount) || 0;
+    if (monto > 0 && q > 0) return redondear(monto / q);
+    const tarifa = Number(r.iva_rate) || 0;
+    if (tarifa > 0) return redondear(netoUnit(r) * tarifa / 100);
+    /* Sin datos de impuesto: lo que sobra entre el total y la base. En los
+       comprobantes viejos es lo único que hay. */
+    const totalLinea = Number(r.total) || 0;
+    const sub = Number(r.subtotal) || 0;
+    if (totalLinea > 0 && sub > 0 && totalLinea > sub && q > 0) {
+      return redondear((totalLinea - sub) / q);
+    }
+    return 0;
+  };
+
+  /** EL COSTO que se le pone al producto: neto, o neto + IVA si se pidió. */
+  const effUnit = (r: Row) => redondear(netoUnit(r) + (ivaEnCosto ? ivaUnit(r) : 0));
   // Total a registrar = suma de los TOTALES de línea del XML (no qty×precio).
   // Cuentan TODAS las líneas, incluidas las que no crean producto: el dinero se
   // gastó igual y tiene que quedar en la orden de compra.
@@ -433,6 +507,34 @@ export const PurchaseMatchModal: React.FC<Props> = ({ receivedId, onClose, onDon
                 <input type="checkbox" checked={noInventory} onChange={e => setNoInventory(e.target.checked)} className="w-4 h-4 rounded" />
                 <span className="text-sm font-bold text-gray-700">No añadir al inventario</span>
                 <span className="text-xs text-gray-400">(los productos no afectan el stock)</span>
+              </label>
+
+              {/* EL IVA EN EL COSTO. Va arriba del margen porque el margen se
+                  calcula SOBRE el costo: elegir mal acá desplaza todos los
+                  precios de venta del comprobante. */}
+              <label className="flex items-start gap-2 mb-3 cursor-pointer bg-blue-50/60 border border-blue-100 rounded-lg px-3 py-2">
+                <input type="checkbox" checked={ivaEnCosto}
+                  onChange={e => {
+                    setIvaEnCosto(e.target.checked);
+                    try { localStorage.setItem(IVA_EN_COSTO_KEY, e.target.checked ? 'si' : 'no'); }
+                    catch { /* modo privado */ }
+                  }}
+                  className="w-4 h-4 rounded mt-0.5" />
+                <span className="min-w-0">
+                  <span className="block text-sm font-bold text-gray-700">
+                    Sumar el IVA al costo del producto
+                  </span>
+                  <span className="block text-xs text-gray-500">
+                    {ivaEnCosto
+                      ? 'El costo es lo que se le pagó al proveedor: base + impuesto.'
+                      : 'El costo es la base sin impuesto, como viene en el comprobante.'}
+                  </span>
+                  <span className="block text-[11px] text-blue-700 mt-0.5">
+                    ℹ Encendelo si el negocio NO recupera el IVA de sus compras: ahí el impuesto
+                    es parte de lo que costó el producto y el margen tiene que calcularse sobre
+                    eso. Si lo recupera, dejalo apagado.
+                  </span>
+                </span>
               </label>
 
               {/* Margen de venta general. Sin esto los productos nuevos entraban
