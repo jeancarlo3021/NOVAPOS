@@ -4066,8 +4066,30 @@ ${isA4 ? '' : `<script>
       push(0x1B, 0x45, 0x01);        // negrita ON
       centerText(receiptData.feTipoLabel ?? 'COMPROBANTE ELECTRONICO');
       push(0x1B, 0x45, 0x00);        // negrita OFF
-      if (receiptData.feConsecutivo) centerText(`Consecutivo: ${receiptData.feConsecutivo}`);
-      text('Clave:'); nl(); text(receiptData.feClave); nl();
+      /**
+       * EL CONSECUTIVO Y LA CLAVE, QUE NO QUEPAN NO ES UNA OPCIÓN.
+       *
+       * «Consecutivo: » más 20 dígitos son 33 caracteres, y un rollo de 58 mm
+       * tiene 32: la impresora lo partía sola y dejaba el último dígito solo en
+       * el renglón de abajo, pegado a la izquierda. La clave son 50 dígitos de
+       * corrido y se partía igual, por donde cayera.
+       *
+       * Eso importa más que estético: son los dos números con los que alguien
+       * verifica el comprobante en el sitio de Hacienda, y un dígito suelto en
+       * otro renglón se teclea mal o se lee como parte de otra cosa.
+       *
+       * El consecutivo va con su etiqueta arriba y el número abajo, completo.
+       * La clave va en grupos de diez: tres grupos son 32 caracteres justos en
+       * papel angosto, así que parte donde uno la lee y no por la mitad de un
+       * número.
+       */
+      if (receiptData.feConsecutivo) {
+        const unaLinea = `Consecutivo: ${receiptData.feConsecutivo}`;
+        if (unaLinea.length <= charWidth) centerText(unaLinea);
+        else { centerText('Consecutivo:'); centerText(receiptData.feConsecutivo); }
+      }
+      text('Clave:'); nl();
+      centrarBloque(String(receiptData.feClave).replace(/(.{10})/g, '$1 ').trim());
     }
     if (ver.fecha) { centerText(`${receiptData.date} ${receiptData.time}`); }
     sep();
@@ -4092,7 +4114,20 @@ ${isA4 ? '' : `<script>
       for (const t of (receiptData.storePhonesExtra ?? [])) centerText(t);
     }
     // El correo del negocio: con él el cliente pide después su comprobante.
-    if (ver.correo && receiptData.storeEmail) { centerText(receiptData.storeEmail); }
+    if (ver.correo && receiptData.storeEmail) {
+      /* Un correo largo no cabe en 58 mm y se partía por donde cayera, a veces
+         dejando «.com» solo. Si no cabe, se parte en la arroba, que es por
+         donde se lee: el nombre arriba y el dominio abajo. */
+      const correo = String(receiptData.storeEmail);
+      if (correo.length <= charWidth) centerText(correo);
+      else {
+        const i = correo.lastIndexOf('@');
+        if (i > 0 && i <= charWidth && correo.length - i <= charWidth) {
+          centerText(correo.slice(0, i));
+          centerText(correo.slice(i));
+        } else centrarBloque(correo);
+      }
+    }
 
     // Customer
     if (ver.cliente

@@ -24,6 +24,7 @@
  */
 import { invoicesService } from '@/services/invoice/invoiceService';
 import { posOfflineService, generateInvoiceNumber } from '@/services/pos/posOfflineService';
+import { etiquetaMedioPago } from '@/utils/mediosDePago';
 import { posPrinterService } from '@/services/pos/posPrinterService';
 /* El `CartItem` de `Types_POS` y no el de `Pos.types`: hay dos en el proyecto y
    este es el que pide `createInvoice` —el que lleva `notes` y `modifiers`—. */
@@ -171,8 +172,11 @@ export async function cobrarCuenta(p: ParamsCobro): Promise<ResultadoCobro> {
     changeCurrency: pago.changeCurrency,
   };
 
+  /** Lo que Hacienda devuelve y tiene que salir en el papel. */
+  type DatosFe = { clave?: string; consecutivo?: string; tipoLabel?: string };
+
   /** El tiquete. Va después de registrar: se imprime lo que ya existe. */
-  const imprimir = async (invoiceNumber: string) => {
+  const imprimir = async (invoiceNumber: string, fe?: DatosFe) => {
     /**
      * LA GAVETA SE ABRE AUNQUE NO SE IMPRIMA.
      *
@@ -206,12 +210,31 @@ export async function cobrarCuenta(p: ParamsCobro): Promise<ResultadoCobro> {
       discount: descuento > 0 ? descuento : undefined,
       discountLabel: descuento > 0 ? descuentoLabel : undefined,
       notes: notaFinal,
-      paymentMethod: pago.paymentMethod,
+      /**
+       * EL MEDIO DE PAGO, EN CASTELLANO.
+       *
+       * Iba el código crudo, así que el tiquete de una mesa salía con «PAGO:
+       * cash» —y «card», y «sinpe»— mientras el del punto de venta decía
+       * «Efectivo», porque ahí sí se traducía. El mismo negocio daba dos
+       * papeles distintos según desde dónde se cobrara.
+       *
+       * La traducción va SOLO en el papel: la factura y la cola de ventas
+       * siguen guardando `cash`, que es con lo que se agrupa en el cierre y lo
+       * que se mapea al código de Hacienda.
+       */
+      paymentMethod: etiquetaMedioPago(pago.paymentMethod),
       amountReceived: pago.amountReceived,
       change: pago.change,
       currency: pago.currency,
       exchangeRate: pago.exchangeRate,
       changeCurrency: pago.changeCurrency,
+      /* La clave y el consecutivo de Hacienda, si el comprobante se emitió.
+         Sin esto el papel de una venta electrónica salía como un tiquete
+         interno: sin clave, sin consecutivo y sin la leyenda de la
+         resolución, o sea sin nada con qué verificarlo. */
+      feClave: fe?.clave,
+      feConsecutivo: fe?.consecutivo,
+      feTipoLabel: fe?.tipoLabel,
     } as any, tenantId);
   };
 
@@ -284,7 +307,50 @@ export async function cobrarCuenta(p: ParamsCobro): Promise<ResultadoCobro> {
     );
 
     const numero = (invoice as any)?.invoice_number ?? invNum;
-    await imprimir(numero);
+
+    /**
+     * EMITIR A HACIENDA. Esto NO estaba y es lo que faltaba.
+     *
+     * El cobro del salón marcaba la factura como `tiquete_electronico` o
+     * `factura_electronica` y ahí terminaba: nunca llamaba a Hacienda. La
+     * venta quedaba con el tipo de documento electrónico, sin clave, sin
+     * consecutivo y sin error —`fe_status` en nulo—, o sea declarada de menos
+     * y sin nada que lo delatara. El punto de venta sí emitía, así que el
+     * mismo negocio declaraba o no según desde qué pantalla cobrara.
+     *
+     * Va ANTES de imprimir, porque la clave tiene que salir en el papel.
+     *
+     * Y si la emisión falla, la venta NO se deshace —ya se cobró— pero se
+     * avisa: el silencio era el problema.
+     */
+    let fe: DatosFe | undefined;
+    let avisoFe: string | undefined;
+    if (esElectronico) {
+      try {
+        const { haciendaService } = await import('@/services/hacienda/haciendaService');
+        const res: any = await haciendaService.emit((invoice as any)?.id);
+        if (res?.clave) {
+          const esFactura = (res.tipo ?? (documentType === 'factura_electronica' ? '01' : '04')) === '01';
+          /* El consecutivo va embebido en la clave (posiciones 21-41) cuando el
+             proveedor no lo devuelve aparte. */
+          const deLaClave = typeof res.clave === 'string' && res.clave.length === 50
+            ? res.clave.slice(21, 41) : undefined;
+          fe = {
+            clave: res.clave,
+            consecutivo: res.consecutivo ?? deLaClave,
+            tipoLabel: esFactura ? 'FACTURA ELECTRONICA' : 'TIQUETE ELECTRONICO',
+          };
+          if (res?.warning) avisoFe = String(res.warning);
+        } else {
+          avisoFe = 'El comprobante quedó EN PROCESO en Hacienda: revisá Facturas electrónicas.';
+        }
+      } catch (e) {
+        avisoFe = 'La venta se cobró, pero el comprobante NO se envió a Hacienda: '
+          + `${e instanceof Error ? e.message : 'error'}. Reintentalo desde Facturas electrónicas.`;
+      }
+    }
+
+    await imprimir(numero, fe);
     const avisoMesa = await cerrarMesa((invoice as any)?.id ?? null);
 
     /* Una venta a crédito sin su cuenta por cobrar es una deuda que no existe
@@ -295,7 +361,7 @@ export async function cobrarCuenta(p: ParamsCobro): Promise<ResultadoCobro> {
 
     return {
       invoiceNumber: numero, invoice, offline: false,
-      aviso: [avisoCxc, avisoMesa].filter(Boolean).join(' ') || undefined,
+      aviso: [avisoFe, avisoCxc, avisoMesa].filter(Boolean).join(' ') || undefined,
     };
   } catch (e) {
     /**
