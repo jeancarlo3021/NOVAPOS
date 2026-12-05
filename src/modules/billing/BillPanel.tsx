@@ -125,6 +125,14 @@ interface Props {
    * nuevas y seguir tomando el pedido. Si no se pasa, cae en `onSendKitchen`.
    */
   onComandaDirecta?: () => void;
+  /**
+   * ¿El negocio imprime comandas?
+   *
+   * `false` = no hay impresora de cocina, así que el botón no promete papel:
+   * dice GUARDAR y guarda. Un botón que dice COMANDA y solo guarda es un botón
+   * que miente, y en el salón eso se paga con una mesa esperando.
+   */
+  hayComandas?: boolean;
 }
 
 function spotLabel(item: MapItem | undefined): string {
@@ -148,6 +156,7 @@ export function BillPanel({
   apilado = false,
   plegable = false,
   onComandaDirecta,
+  hayComandas = true,
 }: Props) {
   /**
    * El panel RUEDA y el pie queda PEGADO ABAJO.
@@ -395,13 +404,21 @@ export function BillPanel({
         {(onComandaDirecta ?? onSendKitchen) && pendientes > 0 && (
           <button type="button" onClick={onComandaDirecta ?? onSendKitchen}
             disabled={guardando === 'mandando'}
-            title={`Mandar ${pendientes} línea(s) a cocina`}
-            className="relative w-16 h-16 rounded-full bg-orange-500 hover:bg-orange-600 active:bg-orange-700
-                       disabled:opacity-60 text-white shadow-xl flex flex-col items-center justify-center">
+            title={hayComandas
+              ? `Mandar ${pendientes} línea(s) a cocina`
+              : `Guardar ${pendientes} línea(s) nuevas`}
+            className={`relative w-16 h-16 rounded-full text-white shadow-xl
+                        disabled:opacity-60 flex flex-col items-center justify-center ${
+              hayComandas
+                ? 'bg-orange-500 hover:bg-orange-600 active:bg-orange-700'
+                : 'bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800'
+            }`}>
             {guardando === 'mandando'
               ? <Loader2 size={20} className="animate-spin" />
-              : <ChefHat size={22} />}
-            <span className="text-[9px] font-black leading-none mt-0.5">COMANDA</span>
+              : hayComandas ? <ChefHat size={22} /> : <Save size={20} />}
+            <span className="text-[9px] font-black leading-none mt-0.5">
+              {hayComandas ? 'COMANDA' : 'GUARDAR'}
+            </span>
             <span className="absolute -top-1 -right-1 bg-white text-orange-600 text-[11px] font-black
                              rounded-full min-w-5 h-5 px-1 flex items-center justify-center shadow">
               {pendientes}
@@ -900,16 +917,22 @@ export function BillPanel({
           <button onClick={onSendKitchen}
             disabled={bill.items.length === 0 || ocupado}
             title={pendientes > 0
-              ? `Guardar y mandar las ${pendientes} línea(s) nuevas, o reimprimir una comanda`
-              : 'Guardar y volver, o reimprimir una comanda'}
+              ? (hayComandas
+                ? `Guardar y mandar las ${pendientes} línea(s) nuevas, o reimprimir una comanda`
+                : `Guardar las ${pendientes} línea(s) nuevas`)
+              : (hayComandas ? 'Guardar y volver, o reimprimir una comanda' : 'Guardar y volver')}
             className={`w-full flex items-center justify-center gap-2 px-3 py-3 rounded-xl text-white text-sm font-black transition disabled:bg-gray-200 disabled:text-gray-400 ${
               pendientes > 0 ? 'bg-orange-500 hover:bg-orange-600' : 'bg-slate-600 hover:bg-slate-700'
             }`}>
             {guardando === 'mandando'
               ? <><Loader2 size={16} className="animate-spin" /> Guardando…</>
-              : pendientes > 0
+              : pendientes > 0 && hayComandas
                 ? <><ChefHat size={16} /> Guardar y mandar · {pendientes} <MoreHorizontal size={14} className="opacity-70" /></>
-                : <><Save size={16} /> Guardar <MoreHorizontal size={14} className="opacity-70" /></>}
+                : pendientes > 0
+                  /* Sin impresora de cocina no hay nada que mandar ni menú que
+                     abrir: dice lo que hace. */
+                  ? <><Save size={16} /> Guardar · {pendientes}</>
+                  : <><Save size={16} /> Guardar {hayComandas && <MoreHorizontal size={14} className="opacity-70" />}</>}
           </button>
         )}
         {/* El botón ya trae el número: este renglón solo agrega contexto, y en

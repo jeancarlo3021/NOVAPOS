@@ -226,6 +226,23 @@ export function BillingDashboard() {
   const [tipoDoc, setTipoDoc] = useState<'ticket' | 'tiquete_electronico' | 'factura_electronica'>('ticket');
   /** El menú que abre «Guardar». */
   const [menuGuardar, setMenuGuardar] = useState(false);
+  /**
+   * ¿Hay impresora de comandas en este negocio?
+   *
+   * Si no hay, el botón no dice COMANDA ni abre el menú de reimprimir: el
+   * pedido solo se GUARDA. Ofrecer «mandar a cocina» donde no hay cocina a la
+   * que mandar deja al mesero tocando un botón que no hace lo que dice.
+   */
+  const [hayComandas, setHayComandas] = useState(true);
+  useEffect(() => {
+    if (!tenantId) return;
+    let vivo = true;
+    import('@/services/pos/posPrinterService')
+      .then(m => m.posPrinterService.comandasConfiguradas(tenantId))
+      .then(r => { if (vivo) setHayComandas(r); })
+      .catch(() => { /* si no se sabe, se deja como estaba */ });
+    return () => { vivo = false; };
+  }, [tenantId]);
   /** Reimprimir una factura ya cobrada. */
   const [reimprimirFactura, setReimprimirFactura] = useState(false);
   /**
@@ -1695,6 +1712,7 @@ export function BillingDashboard() {
           <BillPanel
             plegable
             onComandaDirecta={() => { void guardarYMandar(); }}
+            hayComandas={hayComandas}
             bill={activeBill}
             spotsById={spotsById}
             addingSpot={addingSpot}
@@ -1714,7 +1732,7 @@ export function BillingDashboard() {
             feDisponible={!!(planFeatures as any)?.electronic_invoice}
             onUpdate={updateBill}
             onSplit={() => setShowSplit(true)}
-            onSendKitchen={() => setMenuGuardar(true)}
+            onSendKitchen={hayComandas ? () => setMenuGuardar(true) : () => { void guardarYMandar(); }}
             mudando={mudando}
             destinos={mesasLibres}
             onMudar={() => setMudando(true)}
@@ -2076,7 +2094,9 @@ export function BillingDashboard() {
           onUpdate={updateBill}
           onOpenCatalog={() => setShowCatalog(true)}
           onSplit={() => setShowSplit(true)}
-          onSendKitchen={activeBill ? () => setMenuGuardar(true) : undefined}
+          onSendKitchen={activeBill
+            ? (hayComandas ? () => setMenuGuardar(true) : () => { void guardarYMandar(); })
+            : undefined}
           apilado
           mudando={mudando}
           destinos={mesasLibres}

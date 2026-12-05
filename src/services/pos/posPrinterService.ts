@@ -747,6 +747,20 @@ export class POSPrinterService {
     } catch { return { configured: false, connected: true }; }
   }
 
+  /**
+   * ¿Este negocio imprime comandas?
+   *
+   * Lo pregunta el salón para no ofrecer «mandar a cocina» donde no hay cocina
+   * a la que mandar: un botón que dice COMANDA y solo guarda es un botón que
+   * miente. Cuenta las inactivas, porque ahí la intención de imprimir existe.
+   */
+  async comandasConfiguradas(tenantId: string): Promise<boolean> {
+    try {
+      const cfg = await this.loadReceiptConfig(tenantId);
+      return (cfg.printers ?? []).some((p: any) => p.type === 'comanda');
+    } catch { return false; }
+  }
+
   async reconnectBluetooth(tenantId: string): Promise<void> {
     try {
       const cfg = await this.loadReceiptConfig(tenantId);
@@ -2913,12 +2927,23 @@ export class POSPrinterService {
        * qué gritarle al mesero por una impresora que ese negocio no usa.
        */
       const enPantalla = await this.enviarAPantallaCocina(items, context).catch(() => false);
-      if (context?.exigirImpresora && !enPantalla) {
-        const hayInactivas = (cfg.printers ?? []).some(p => p.type === 'comanda');
-        throw new Error(hayInactivas
-          ? 'La impresora de cocina está INACTIVA. Activala en Configuración → Factura.'
-          : 'Este negocio no tiene ninguna impresora de cocina configurada. '
-            + 'Agregala en Configuración → Factura (tipo «comanda»).');
+      const hayInactivas = (cfg.printers ?? []).some(p => p.type === 'comanda');
+      /**
+       * NINGUNA IMPRESORA DE COMANDA = este negocio no usa comandas.
+       *
+       * Antes era un error, y el error paraba el salón: el mesero tocaba
+       * «mandar», la cuenta quedaba guardada pero saltaba un aviso diciendo que
+       * la comanda no salió y las líneas se quedaban pendientes para siempre.
+       * En un negocio que no tiene cocina aparte —una soda de mostrador, un bar
+       * donde el mismo que cobra prepara— eso es gritarle por algo que nunca va
+       * a pasar. Ahí el pedido solo se GUARDA, que es lo correcto.
+       *
+       * La impresora INACTIVA sigue siendo un error, y a propósito: alguien la
+       * configuró y después la apagó, así que en ese negocio sí se espera papel
+       * y el silencio dejaría a la mesa esperando comida.
+       */
+      if (context?.exigirImpresora && !enPantalla && hayInactivas) {
+        throw new Error('La impresora de cocina está INACTIVA. Activala en Configuración → Factura.');
       }
       return;
     }
