@@ -12,6 +12,8 @@ export function BluetoothReconnectButton() {
   const [disconnected, setDisconnected] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [state, setState] = useState<'idle' | 'connecting' | 'ok'>('idle');
+  /** Ya se intentó a mano y no se pudo: el aviso se vuelve más discreto. */
+  const [fallo, setFallo] = useState(false);
   // ¿Alguna vez estuvo conectada en ESTA sesión? Web Bluetooth no reconecta solo
   // al cargar la página, así que en el arranque en frío siempre está desconectada.
   // Solo avisamos si hubo una caída real (estuvo conectada y se perdió), no al iniciar.
@@ -83,10 +85,10 @@ export function BluetoothReconnectButton() {
 
   /** Cerrar = callar dos minutos, no callar hasta mañana. */
   const callar = useCallback(() => {
-    calladaHasta.current = Date.now() + 2 * 60_000;
+    calladaHasta.current = Date.now() + (fallo ? 10 : 2) * 60_000;
     setDismissed(true);
     setDisconnected(false);
-  }, []);
+  }, [fallo]);
 
   const reconnect = async () => {
     if (!tenantId) return;
@@ -97,49 +99,77 @@ export function BluetoothReconnectButton() {
       const s = await svc.bluetoothStatus(tenantId);
       if (s.connected) {
         setState('ok');
+        setFallo(false);
         intentoAuto.current = false;
         setTimeout(() => { setDisconnected(false); setState('idle'); }, 1800);
       } else {
+        /* No enganchó. Se calla DIEZ minutos, no dos: si ya se intentó a mano y
+           no se pudo, la impresora está apagada, lejos o sin emparejar, y
+           volver a preguntar cada dos minutos es hostigar al cajero mientras
+           cobra. */
         setState('idle');
+        setFallo(true);
       }
     } catch {
       setState('idle');
+      setFallo(true);
     }
   };
 
   if (!disconnected || dismissed) return null;
 
   const ok = state === 'ok';
+  /**
+   * UN AVISO, NO UN MODAL. Era lo que trababa la caja.
+   *
+   * Esto era un cuadro a pantalla completa con fondo oscuro: si la impresora no
+   * reconectaba —apagada, lejos, o sin emparejar en este aparato— el cuadro no
+   * se iba, y con él encima no se podía ni cobrar. Cerrarlo lo callaba dos
+   * minutos y volvía. O sea que una impresora apagada dejaba el punto de venta
+   * inservible, que es muchísimo peor que el problema que avisa.
+   *
+   * Ahora es una tarjeta en la esquina: dice lo mismo, ofrece reconectar, y se
+   * puede seguir vendiendo con ella ahí. Un tiquete que no sale se reimprime;
+   * una venta que no se puede hacer se pierde.
+   */
   return (
-    /* Sin cierre al tocar fuera: en una tablet eso es un accidente, y el
-       accidente dejaba al cajero imprimiendo al aire. Se cierra con el botón. */
-    <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-[9999] p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-xs overflow-hidden" onClick={e => e.stopPropagation()}>
-        <div className={`px-5 py-6 text-center text-white ${ok ? 'bg-emerald-500' : 'bg-cyan-500'}`}>
-          {state === 'connecting' && <Loader2 size={40} className="mx-auto animate-spin" />}
-          {ok && <CheckCircle2 size={40} className="mx-auto" />}
-          {state === 'idle' && <AlertTriangle size={40} className="mx-auto" />}
-          <p className="font-black text-lg mt-2">
-            {ok ? 'Impresora reconectada' : state === 'connecting' ? 'Conectando…' : 'Impresora desconectada'}
-          </p>
-          {!ok && <p className="text-white/90 text-sm">Se perdió la conexión Bluetooth</p>}
-        </div>
-        {!ok && (
-          <div className="p-4 space-y-2">
-            <p className="text-center text-xs text-gray-500">Encendé la impresora y tocá volver a conectar.</p>
-            <button onClick={reconnect} disabled={state === 'connecting'}
-              className="w-full flex items-center justify-center gap-1.5 bg-cyan-600 hover:bg-cyan-700 disabled:bg-gray-200 text-white font-bold py-2.5 rounded-xl text-sm">
-              {state === 'connecting' ? <Loader2 size={15} className="animate-spin" /> : <Bluetooth size={15} />} Volver a conectar
-            </button>
-            <button onClick={callar}
-              className="w-full flex items-center justify-center gap-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold py-2.5 rounded-xl text-sm">
-              <X size={15} /> Seguir sin imprimir
-            </button>
-            <p className="text-center text-[10px] text-gray-400">
-              Si sigue desconectada, vuelve a avisar en 2 minutos.
+    <div className="fixed bottom-4 right-4 z-[60] max-w-xs animate-in slide-in-from-bottom-2">
+      <div className={`rounded-xl shadow-2xl text-white px-4 py-3 ${ok ? 'bg-emerald-600' : 'bg-cyan-700'}`}>
+        <div className="flex items-start gap-2.5">
+          <span className="shrink-0 mt-0.5">
+            {state === 'connecting' ? <Loader2 size={18} className="animate-spin" />
+              : ok ? <CheckCircle2 size={18} />
+                : <AlertTriangle size={18} />}
+          </span>
+          <div className="flex-1 min-w-0">
+            <p className="font-black text-sm">
+              {ok ? 'Impresora reconectada'
+                : state === 'connecting' ? 'Conectando…'
+                  : 'Impresora desconectada'}
             </p>
+            {!ok && state !== 'connecting' && (
+              <p className="text-white/90 text-[11px] leading-snug mt-0.5">
+                {fallo
+                  ? 'No engancha. Revisá que esté encendida y cerca; si nunca se emparejó en '
+                    + 'este aparato, hacelo en Configuración → Factura → Impresoras.'
+                  : 'Se puede seguir cobrando: el tiquete se reimprime después.'}
+              </p>
+            )}
+            {!ok && (
+              <div className="flex gap-1.5 mt-2">
+                <button onClick={reconnect} disabled={state === 'connecting'}
+                  className="flex-1 flex items-center justify-center gap-1.5 bg-white/20 hover:bg-white/30
+                             disabled:opacity-60 rounded-lg py-1.5 text-xs font-black">
+                  <Bluetooth size={13} /> Reconectar
+                </button>
+                <button onClick={callar}
+                  className="px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold">
+                  <X size={14} />
+                </button>
+              </div>
+            )}
           </div>
-        )}
+        </div>
       </div>
     </div>
   );
