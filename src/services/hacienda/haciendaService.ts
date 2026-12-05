@@ -225,6 +225,19 @@ export const haciendaService = {
   registerReceived: (body: { clave: string; issuer_id?: string; issuer_name?: string; total?: number; tax?: number; doc_date?: string }) =>
     apiFetch<ReceivedDoc>('/hacienda/received', { method: 'POST', body: JSON.stringify(body) }),
   /** Registra un comprobante subiendo el XML del proveedor (se parsea en el backend). */
+  /**
+   * LEER EL CORREO AHORA. Devuelve cuántos miró y cuántos quedaron.
+   *
+   * `restantes` es el dato importante: con él la pantalla sabe que hay que
+   * volver a llamar en vez de dejar facturas sin cargar hasta la próxima
+   * corrida del cron, quince minutos después.
+   */
+  receiveEmails: () => apiFetch<{
+    scanned: number; processed: number; duplicates: number;
+    noTenant: number; skipped: number; errors: number;
+    cortado_por_tiempo?: boolean; restantes?: number; ya_vistos?: number;
+  }>('/hacienda/receive-emails', { method: 'POST' }),
+
   uploadReceivedXml: (xml: string) =>
     apiFetch<ReceivedDoc>('/hacienda/received/upload', { method: 'POST', body: JSON.stringify({ xml }) }),
   /** Envía el Mensaje Receptor: '1' aceptación total, '3' rechazo. */

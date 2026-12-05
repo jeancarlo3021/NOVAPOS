@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Receipt, Grid as GridIcon, ArrowLeft, Printer, Ban, Lock, Unlock, CalendarClock, Zap } from 'lucide-react';
+import { Receipt, Grid as GridIcon, ArrowLeft, Printer, Ban, Lock, Unlock, CalendarClock, Zap, Pencil } from 'lucide-react';
 import { useTenantId } from '@/hooks/useTenant';
 import { useAuth } from '@/context/AuthContext';
 import { MapItemShape } from '@/modules/tables/MapShapes';
@@ -604,7 +604,14 @@ export function BillingDashboard() {
     });
     return itemsDelPlano.map(it => {
       if (isCobrable(it) && inBill.has(it.id)) {
-        return { ...it, status: 'occupied' as const };
+        /* EL APODO DE LA CUENTA, también en el mapa. El mesero que le puso
+           «Juan» a la mesa 4 busca «Juan» en el plano; si el mapa siguiera
+           diciendo «Mesa 4», el apodo solo existiría en una pantalla. Al
+           cobrar, la cuenta se va y el mapa vuelve a su nombre. */
+        const apodo = (billByspot.get(it.id)?.table_label ?? '').trim();
+        const conApodo = apodo && (it.kind === 'table' || it.kind === 'freeTable')
+          ? { ...it, label: apodo } : it;
+        return { ...conApodo, status: 'occupied' as const };
       }
       // Spots cobrables sin bill = libres por defecto en esta vista.
       if (isCobrable(it)) {
@@ -1257,7 +1264,9 @@ export function BillingDashboard() {
       activeBill.customer_name ?? undefined,
       {
         // En el salón lo que cocina busca es la MESA, no el consecutivo.
-        tableInfo: activeSpotLabel || refDeCuenta(activeBill, activeSpotLabel),
+        /* Para la COCINA, el apodo con la mesa de verdad entre paréntesis: con
+           el apodo solo, el que lleva el plato no sabe a qué mesa ir. */
+        tableInfo: etiquetaParaCocina || refDeCuenta(activeBill, activeSpotLabel),
         // Una cuenta marcada para llevar se empaca, aunque venga del salón.
         serviceMode: activeBill.is_delivery ? 'llevar' : 'mesa',
         // Quién la tomó y qué tanda es: cocina reclama por las dos cosas.
@@ -1642,15 +1651,55 @@ export function BillingDashboard() {
   }, [bills, itemsDelPlano]);
 
   // Etiqueta de la mesa/spot del bill activo (para el header full-screen)
-  const activeSpotLabel = useMemo(() => {
-    if (!activeBill) return '';
-    const first = activeBill.spots[0];
+  /** El nombre REAL del sitio en el mapa, sin el apodo de la cuenta. */
+  const nombreDelMapa = useCallback((bill: Bill | null): string => {
+    if (!bill) return '';
+    const first = bill.spots[0];
     const it = first ? spotsById.get(first.id) : null;
     if (!it) return 'Mesa';
     if (it.kind === 'table' || it.kind === 'freeTable') return it.label;
     if (it.kind === 'seat') return 'Silla';
     return 'Mesa';
-  }, [activeBill, spotsById]);
+  }, [spotsById]);
+
+  /**
+   * CÓMO SE LLAMA LA MESA MIENTRAS ESTA CUENTA ESTÁ ABIERTA.
+   *
+   * El apodo de la cuenta manda sobre el nombre del mapa. Al cobrar o anular,
+   * la cuenta desaparece y la mesa vuelve a llamarse como se llama: no hay nada
+   * que deshacer, que es la razón de guardarlo en la cuenta y no en el mapa.
+   */
+  const activeSpotLabel = useMemo(
+    () => (activeBill?.table_label ?? '').trim() || nombreDelMapa(activeBill),
+    [activeBill, nombreDelMapa],
+  );
+
+  /**
+   * EL NOMBRE PARA LA COCINA: el apodo Y la mesa de verdad.
+   *
+   * Con el apodo solo, la comanda diría «Los de la despedida» y el que lleva el
+   * plato no sabe a qué mesa ir. Y con la mesa sola, el mesero no reconoce su
+   * cuenta. Van los dos: «Los de la despedida (Mesa 4)».
+   */
+  const etiquetaParaCocina = useMemo(() => {
+    const real = nombreDelMapa(activeBill);
+    const apodo = (activeBill?.table_label ?? '').trim();
+    if (!apodo || apodo === real) return real;
+    return `${apodo} (${real})`;
+  }, [activeBill, nombreDelMapa]);
+
+  /** Ponerle o quitarle el apodo a la cuenta abierta. */
+  const [renombrando, setRenombrando] = useState(false);
+  const renombrarMesa = (nombre: string) => {
+    if (!activeBill) return;
+    const limpio = nombre.trim().slice(0, 40);
+    updateBill({ table_label: limpio || null });
+    setRenombrando(false);
+    setAviso(limpio
+      ? `Esta cuenta se llama «${limpio}». ${nombreDelMapa(activeBill)} vuelve a su nombre al cobrarla.`
+      : `La cuenta vuelve a llamarse ${nombreDelMapa(activeBill)}.`);
+    setTimeout(() => setAviso(''), 6000);
+  };
 
   /**
    * El teclado del PIN para pasar la cuenta a otro mesero.
@@ -1976,11 +2025,45 @@ export function BillingDashboard() {
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-sm font-bold transition">
             <GridIcon size={15} /> Mapa
           </button>
-          <h1 className="font-black text-lg flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full" style={{ background: activeBill.color }} />
-            {activeSpotLabel}
+          <h1 className="font-black text-lg flex items-center gap-2 min-w-0">
+            <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: activeBill.color }} />
+            {renombrando ? (
+              /* El apodo de ESTA cuenta. Se escribe acá mismo, en el nombre que
+                 ya está a la vista: mandar al mesero a otra pantalla para
+                 ponerle «Juan» a la mesa 4 es más trabajo que el apodo. */
+              <input
+                autoFocus
+                defaultValue={(activeBill.table_label ?? '').trim()}
+                placeholder={nombreDelMapa(activeBill)}
+                maxLength={40}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') renombrarMesa((e.target as HTMLInputElement).value);
+                  if (e.key === 'Escape') setRenombrando(false);
+                }}
+                onBlur={e => renombrarMesa(e.target.value)}
+                className="min-w-0 w-40 sm:w-56 px-2 py-1 rounded-lg bg-white/15 text-white placeholder-white/40
+                           text-base font-black outline-none border border-white/30 focus:border-white"
+              />
+            ) : (
+              <>
+                <span className="truncate">{activeSpotLabel}</span>
+                {/* Si tiene apodo, la mesa de verdad al lado y chiquita: el
+                    mesero tiene que poder volver a ubicarla en el salón. */}
+                {(activeBill.table_label ?? '').trim()
+                  && (activeBill.table_label ?? '').trim() !== nombreDelMapa(activeBill) && (
+                  <span className="text-xs font-normal text-white/60 shrink-0">
+                    {nombreDelMapa(activeBill)}
+                  </span>
+                )}
+                <button type="button" onClick={() => setRenombrando(true)}
+                  title="Ponerle un nombre a esta cuenta (vuelve al original al cobrarla)"
+                  className="shrink-0 p-1 rounded-lg text-white/60 hover:text-white hover:bg-white/15">
+                  <Pencil size={13} />
+                </button>
+              </>
+            )}
             {activeBill.spots.length > 1 && (
-              <span className="text-xs font-normal text-white/60">+{activeBill.spots.length - 1} sitios</span>
+              <span className="text-xs font-normal text-white/60 shrink-0">+{activeBill.spots.length - 1} sitios</span>
             )}
           </h1>
         </div>

@@ -79,6 +79,19 @@ export interface Bill {
   waiter_name?: string;
   // Delivery/para llevar → SIN el 10% de servicio (por defecto es mesa, con 10%).
   is_delivery?: boolean;
+  /**
+   * EL NOMBRE QUE ESTA CUENTA LE PONE A LA MESA, mientras está abierta.
+   *
+   * Pasa todas las noches: la mesa 4 es «los de la despedida», o «Juan», o
+   * «terraza 2» porque juntaron sillas. Antes había que renombrar la mesa en el
+   * Diseño del salón —que es permanente y lo ve todo el mundo— y después
+   * acordarse de devolverle el nombre, que nadie hace.
+   *
+   * Vive en la CUENTA, no en el mapa. Por eso al cobrarla o anularla la mesa
+   * vuelve a llamarse como se llama, sin que nadie tenga que deshacer nada: la
+   * cuenta desaparece y con ella el apodo.
+   */
+  table_label?: string | null;
   // Color asignado para destacar los spots de esta cuenta en el mapa.
   color: string;
 }
