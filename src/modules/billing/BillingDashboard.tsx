@@ -19,6 +19,7 @@ import { useCashSession } from '@/hooks/useCashSession';
 import { useExchangeRate } from '@/hooks/useExchangeRate';
 import { PaymentConfirmationModal, type PaymentData } from '@/modules/pos/cashManagement/PaymentConfirmationModal';
 import { cobrarCuenta, type LineaCobro } from '@/services/pos/cobrarCuenta';
+import { armarCobroDeCuenta } from './cobroDeCuenta';
 import { AutorizacionPinModal } from '@/components/AutorizacionPinModal';
 import { POSCustomerSearch } from '@/modules/pos/POSCustomerSearch';
 import { ReprintInvoiceModal } from '@/modules/pos/ReprintInvoiceModal';
@@ -747,68 +748,23 @@ export function BillingDashboard() {
    * faltaba era pasársela.
    */
   /**
-   * ARMA EL COBRO de un conjunto de líneas de la cuenta.
-   *
-   * Lo usa el cobro de la cuenta entera y el de cada parte cuando se divide:
-   * los totales, el 10 % y las promociones salen de la MISMA función, así una
-   * parte no se calcula distinto que la cuenta completa. Lo que cambia es qué
-   * líneas entran.
-   *
-   * El SERVICIO se calcula sobre las líneas de esta parte, que es lo correcto:
-   * si se cobrara entero en cada parte, tres partes pagarían el 30 %.
+   * El cobro de una cuenta o de una parte. La aritmética vive en
+   * `cobroDeCuenta.ts`, aparte, porque es lo que se prueba.
    */
-  const armarCobro = (bill: Bill, items: BillItem[], parte?: { n: number; de: number }) => {
-    const sub = items.reduce((t, it) => t + billItemTotal(it), 0);
-    const promosParte = estimarPromosDeCuenta(
-      items.map(it => ({
-        product_id: it.product_id ?? '',
-        category_id: it.category_id ?? null,
-        unit_price: it.quantity ? billItemTotal(it) / it.quantity : 0,
-        quantity: it.quantity,
-        iva_pct: taxCfg.enabled ? Math.round(taxCfg.rate * 100) : 0,
-        suelta: !it.product_id,
-      })),
-      promociones,
-    );
-    const t = totalesDeCuenta({
-      subtotal: sub,
-      descuentoPromos: promosParte.descuento,
+  const armarCobro = (bill: Bill, items: BillItem[], parte?: { n: number; de: number }) => ({
+    ...armarCobroDeCuenta({
+      items,
       descuentoPct: descuentos[bill.id] ?? 0,
       isDelivery: bill.is_delivery,
       svc: svcCfg,
       sinServicio: !!sinServicio[bill.id],
       taxEnabled: taxCfg.enabled,
       taxRate: taxCfg.rate,
-    });
-    const lineas: Array<Record<string, unknown>> = items.map(it => ({
-      product_id: it.product_id ?? null,
-      product_name: it.name,
-      quantity: it.quantity,
-      unit_price: billItemTotal(it) / (it.quantity || 1),
-      subtotal: billItemTotal(it),
-      notes: [it.notes, (it.modifiers ?? []).map(m => m.name).join(', ')]
-        .filter(Boolean).join(' · ') || null,
-    }));
-    if (t.servicio > 0) {
-      lineas.push({
-        product_id: null, is_adhoc: true,
-        iva_rate: taxCfg.enabled ? Math.round(taxCfg.rate * 100) : 0,
-        product_name: `Servicio ${Math.round(svcCfg.rate * 100)}%`,
-        quantity: 1, unit_price: t.servicio, subtotal: t.servicio, notes: null,
-      });
-    }
-    return {
-      lineas: lineas as any,
-      subtotal: t.subtotal + t.servicio,
-      subtotalMostrado: t.neto + t.servicio,
-      descuento: t.descuento,
-      taxAmount: t.impuesto,
-      taxBreakdown: desgloseIva(t.impuesto),
-      total: t.total,
-      items,
-      parte,
-    };
-  };
+      promociones,
+    }),
+    items,
+    parte,
+  });
 
   const charge = async () => {
     if (!activeBill || activeBill.items.length === 0 || !tenantId) return;

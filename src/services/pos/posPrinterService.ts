@@ -366,6 +366,25 @@ export function verEnTicket(cfg: Partial<ReceiptConfig>) {
   };
 }
 
+/**
+ * LA CANTIDAD, COMO SE LEE EN EL PAPEL.
+ *
+ * Se imprimía el número crudo, y mientras todas las cantidades eran enteras eso
+ * no se notó. Con las cuentas divididas en partes iguales aparecen fracciones
+ * —tres personas se reparten dos casados— y el renglón salía
+ * «0.6666666666666666 x 3.100»: catorce dígitos de basura en un papel de 32
+ * columnas.
+ *
+ * Entero se imprime entero («2»), y la fracción con hasta tres decimales y la
+ * coma de acá («0,667»).
+ */
+export function cantidadImpresa(n: unknown): string {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return String(n ?? '');
+  if (Number.isInteger(v)) return String(v);
+  return v.toLocaleString('es-CR', { maximumFractionDigits: 3 });
+}
+
 /** Leyenda obligatoria al pie del comprobante electrónico (resolución DGT 4.4). */
 export const FE_RESOLUTION_FOOTER =
   'Autorizada mediante resolución MH-DGT-RES-0027-2024 del 13 de noviembre del 2024 de la DGTD. Version 4.4';
@@ -2825,7 +2844,7 @@ export class POSPrinterService {
       const name = it.product_name.substring(0, charWidth - price.length - 1);
       const spaces = charWidth - name.length - price.length;
       text(name + ' '.repeat(Math.max(1, spaces)) + price); nl();
-      text(`  ${it.quantity} x ${fmt(it.unit_price)}`); nl();
+      text(`  ${cantidadImpresa(it.quantity)} x ${fmt(it.unit_price)}`); nl();
     }
 
     sep();
@@ -3552,11 +3571,11 @@ export class POSPrinterService {
     const itemsHTML = receiptData.items.map(item => `
       <tr>
         <td class="item-name">${item.name}</td>
-        <td class="item-qty">${item.quantity}</td>
+        <td class="item-qty">${cantidadImpresa(item.quantity)}</td>
         <td class="item-price">₡${fmt(wTax(item.subtotal))}</td>
       </tr>
       <tr class="item-detail">
-        <td colspan="3">&nbsp;&nbsp;${item.quantity} × ₡${fmt(wTax(item.unitPrice))}</td>
+        <td colspan="3">&nbsp;&nbsp;${cantidadImpresa(item.quantity)} × ₡${fmt(wTax(item.unitPrice))}</td>
       </tr>
       ${(() => {
         // Lo rebajado en esta línea (ver descuentoDeLinea).
@@ -4239,7 +4258,7 @@ ${isA4 ? '' : `<script>
       const name = item.name.substring(0, charWidth - price.length - 1);
       const spaces = charWidth - name.length - price.length;
       text(name + ' '.repeat(Math.max(1, spaces)) + price); nl();
-      text(`  ${item.quantity} x ${withTax(item.unitPrice).toLocaleString('es-CR')}`); nl();
+      text(`  ${cantidadImpresa(item.quantity)} x ${withTax(item.unitPrice).toLocaleString('es-CR')}`); nl();
       // Lo rebajado en ESTA línea: sin esto, el precio de arriba y el total de la
       // línea no cuadran y no hay forma de explicarlo.
       const desc = descuentoDeLinea(item);

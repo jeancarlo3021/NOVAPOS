@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { X, Users, UtensilsCrossed, Equal, Check } from 'lucide-react';
 import type { Bill, BillItem } from './types';
 import { billSubtotal, billItemTotal } from './types';
+import { partesIguales } from './cobroDeCuenta';
 
 const fmt = (n: number) => `₡${Math.round(n).toLocaleString('es-CR')}`;
 
@@ -40,12 +41,9 @@ export function SplitBillModal({ bill, taxEnabled, taxRate, onClose, onConfirm }
 
   const buildParts = (): BillItem[][] => {
     if (mode === 'equal') {
-      // División equitativa: no separa items, crea N "partes" con el mismo
-      // contenido proporcional. Para tickets simples, ponemos todos los items
-      // en la parte 1 pero el dashboard sabe el monto/persona. Mejor: una sola
-      // factura con nota de cuántas personas. Para simplicidad: parte única
-      // con todos los items (el cobro equitativo se muestra abajo).
-      return [bill.items];
+      /* En partes iguales, cada parte lleva TODOS los productos con su
+         cantidad entre N: ver `partesIguales`. */
+      return partesIguales(bill.items, nPeople);
     }
     // by_item / by_person: agrupar unidades por persona asignada
     const groups: Record<number, BillItem[]> = {};
@@ -68,23 +66,18 @@ export function SplitBillModal({ bill, taxEnabled, taxRate, onClose, onConfirm }
   const equalPerPerson = withTax(subtotal) / Math.max(1, nPeople);
 
   const confirm = () => {
-    if (mode === 'equal') {
-      // Para equitativo generamos N partes idénticas en monto: el dashboard
-      // imprime N tickets con el monto/persona. Replicamos el total dividido
-      // como un único item "Parte X/N".
-      const perPerson = subtotal / Math.max(1, nPeople);
-      const parts: BillItem[][] = [];
-      for (let i = 0; i < nPeople; i++) {
-        parts.push([{
-          id: `${bill.id}_eq_${i}`,
-          name: `Parte ${i + 1}/${nPeople} (cuenta dividida)`,
-          unit_price: Math.round(perPerson),
-          quantity: 1,
-        }]);
-      }
-      onConfirm(parts);
-      return;
-    }
+    /**
+     * PARTES IGUALES: con los productos, no con una línea que diga «Parte 1/3».
+     *
+     * Antes cada parte era UNA línea suelta —«Parte 1/3 (cuenta dividida)»— sin
+     * un solo plato. Servía mientras dividir solo imprimía papeles; desde que
+     * cada parte es una FACTURA, un comprobante sin el detalle de lo consumido
+     * no le sirve ni al cliente, que mira el tiquete para ver si lo que paga es
+     * lo que se comió, ni a Hacienda.
+     *
+     * Ahora las dos formas de dividir pasan por el mismo camino y las dos
+     * imprimen los productos.
+     */
     const parts = buildParts().filter(p => p.length > 0);
     if (parts.length === 0) return;
     onConfirm(parts);
