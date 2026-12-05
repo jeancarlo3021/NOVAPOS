@@ -1183,6 +1183,24 @@ async function conCanalVivo(fn: (q: any) => Promise<void>): Promise<void> {
 let listaCache: { nombres: string[]; cuando: number } | null = null;
 const LISTA_TTL = 15_000;
 
+/**
+ * NOMBRES QUE YA FUNCIONARON. Es para que QZ no pida permiso de más.
+ *
+ * Sin firma, QZ Tray pide permiso en CADA llamada privilegiada, y listar las
+ * impresoras (`printers.find`) es una de ellas. O sea que cada impresión eran
+ * DOS avisos: uno para preguntar qué impresoras hay y otro para imprimir. Y
+ * como la lista se recuerda 15 segundos, a la venta siguiente volvían los dos.
+ *
+ * Un nombre que ya imprimió bien no hay que volver a buscarlo: se usa directo
+ * y se ahorra el aviso. Si algún día deja de existir —se reinstaló el driver,
+ * se cambió de computadora— la impresión falla, el nombre se olvida y ahí sí
+ * se busca en la lista, que es cuando buscar sirve de algo.
+ */
+const nombresBuenos = new Set<string>();
+
+/** Olvida un nombre que dejó de funcionar, para que se vuelva a resolver. */
+function olvidarNombreBueno(n: string): void { nombresBuenos.delete(n); }
+
 async function nombresDeImpresoras(): Promise<string[]> {
   if (listaCache && Date.now() - listaCache.cuando < LISTA_TTL) return listaCache.nombres;
   const nombres = await qzGetPrinters();
@@ -1191,27 +1209,29 @@ async function nombresDeImpresoras(): Promise<string[]> {
 }
 
 /** Olvida la lista: se llama cuando una impresión falla por nombre. */
-export function qzOlvidarImpresoras(): void { listaCache = null; }
+export function qzOlvidarImpresoras(): void { listaCache = null; nombresBuenos.clear(); }
 
 async function resolverNombre(pedido: string): Promise<string> {
   const limpio = String(pedido ?? '').trim();
   if (!limpio) throw new Error('No se indicó la impresora.');
+  /* Ya imprimió por acá: no se le pregunta otra vez a QZ (ver `nombresBuenos`). */
+  if (nombresBuenos.has(limpio)) return limpio;
   let nombres: string[] = [];
   try { nombres = await nombresDeImpresoras(); } catch { /* sin lista, se intenta igual */ }
   if (nombres.length === 0) return limpio;
 
   const exacto = nombres.find(n => n === limpio);
-  if (exacto) return exacto;
+  if (exacto) { nombresBuenos.add(exacto); return exacto; }
   const plano = (x: string) => x.trim().toLowerCase().replace(/\s+/g, ' ');
   const parecido = nombres.find(n => plano(n) === plano(limpio));
-  if (parecido) return parecido;
+  if (parecido) { nombresBuenos.add(parecido); return parecido; }
 
   /* Antes de rendirse: la lista pudo quedar vieja (se instaló la impresora
      hace un minuto). Se vuelve a pedir una vez. */
   listaCache = null;
   const frescos = await nombresDeImpresoras().catch(() => nombres);
   const deNuevo = frescos.find(n => n === limpio) ?? frescos.find(n => plano(n) === plano(limpio));
-  if (deNuevo) return deNuevo;
+  if (deNuevo) { nombresBuenos.add(deNuevo); return deNuevo; }
 
   throw new Error(
     `QZ Tray no encuentra la impresora «${limpio}». `
@@ -1220,11 +1240,27 @@ async function resolverNombre(pedido: string): Promise<string> {
       : 'No hay ninguna impresora instalada en esta computadora.'));
 }
 
-export async function qzPrintUSB(printerName: string, data: Uint8Array): Promise<void> {
+export async function qzPrintUSB(printerName: string, data: Uint8Array, copias = 1): Promise<void> {
   await conCanalVivo(async (q) => {
     const nombre = await resolverNombre(printerName);
-    const config = q.configs.create(nombre);
-    await q.print(config, [{ type: 'raw', format: 'base64', data: uint8ToBase64(data) }]);
+    /**
+     * LAS COPIAS, EN UN SOLO TRABAJO.
+     *
+     * Antes se llamaba a imprimir una vez por copia, y sin firma cada llamada
+     * es un aviso de permiso de QZ: con el tiquete en dos copias, el cajero
+     * tenía que dar permiso dos veces por venta. QZ sabe repetir el trabajo él
+     * solo con `copies`, y eso es UN permiso.
+     */
+    const n = Math.max(1, Math.min(5, Math.round(copias)));
+    const config = q.configs.create(nombre, n > 1 ? { copies: n } : undefined);
+    try {
+      await q.print(config, [{ type: 'raw', format: 'base64', data: uint8ToBase64(data) }]);
+    } catch (e) {
+      /* Si falló, el nombre puede ya no existir: se olvida para que la próxima
+         vuelva a resolverlo contra la lista real. */
+      olvidarNombreBueno(nombre);
+      throw e;
+    }
   });
 }
 
@@ -1232,9 +1268,12 @@ export async function qzPrintUSB(printerName: string, data: Uint8Array): Promise
  * Print raw ESC/POS bytes directly to a network printer via TCP socket.
  * Most thermal printers listen on port 9100.
  */
-export async function qzPrintNetwork(ip: string, port: number, data: Uint8Array): Promise<void> {
+export async function qzPrintNetwork(
+  ip: string, port: number, data: Uint8Array, copias = 1,
+): Promise<void> {
   await conCanalVivo(async (q) => {
-    const config = q.configs.create({ host: ip, port });
+    const n = Math.max(1, Math.min(5, Math.round(copias)));
+    const config = q.configs.create({ host: ip, port }, n > 1 ? { copies: n } : undefined);
     await q.print(config, [{ type: 'raw', format: 'base64', data: uint8ToBase64(data) }]);
   });
 }
@@ -1404,12 +1443,14 @@ export async function qzCalibrateGap(
   await qzSendTSPL(printerName, cmd);
 }
 
-export async function qzPrintToPrinter(printer: PrinterEntry, data: Uint8Array): Promise<void> {
+export async function qzPrintToPrinter(
+  printer: PrinterEntry, data: Uint8Array, copias = 1,
+): Promise<void> {
   if (printer.connection === 'network') {
     if (!printer.ip) throw new Error(`Impresora "${printer.label}": IP no configurada`);
-    await qzPrintNetwork(printer.ip, printer.port ?? 9100, data);
+    await qzPrintNetwork(printer.ip, printer.port ?? 9100, data, copias);
   } else {
     if (!printer.printer_name) throw new Error(`Impresora "${printer.label}": nombre de impresora no configurado`);
-    await qzPrintUSB(printer.printer_name, data);
+    await qzPrintUSB(printer.printer_name, data, copias);
   }
 }

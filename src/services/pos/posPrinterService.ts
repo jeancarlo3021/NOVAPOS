@@ -1052,7 +1052,10 @@ export class POSPrinterService {
     // Bluetooth vieja en la config NO se desvía al flujo Bluetooth (bug: aparecía
     // el mensaje de Bluetooth y no imprimía en cuentas de QZ).
     if (cfg.printerType === 'qztray' || cfg.printerType === 'thermal') {
-      for (let i = 0; i < copies; i++) await this.printQZTray(receiptData, cfg);
+      /* Las copias van en UNA sola impresión: sin firma, QZ pide permiso por
+         cada llamada, así que un tiquete en dos copias pedía permiso dos veces
+         por venta. QZ repite el trabajo él solo. */
+      await this.printQZTray(receiptData, cfg, copies);
       return;
     }
 
@@ -1175,7 +1178,7 @@ export class POSPrinterService {
 
   // ─── QZ Tray ─────────────────────────────────────────────────────────────────
 
-  async printQZTray(receiptData: ReceiptData, cfg?: ReceiptConfig): Promise<void> {
+  async printQZTray(receiptData: ReceiptData, cfg?: ReceiptConfig, copias = 1): Promise<void> {
     const config = cfg ?? this.getDefaultConfig();
     if (!(await qzIsAvailable())) throw new Error('QZ Tray no está instalado o no está corriendo');
 
@@ -1206,7 +1209,7 @@ export class POSPrinterService {
       if (nombre) {
         /* El alto va en 0: QZ lo resuelve con el contenido. Declararle un alto
            fijo a un tiquete de largo variable lo corta o deja papel en blanco. */
-        await qzPrintHTML(nombre, html, { widthMm: anchoMM, heightMm: 0 });
+        await qzPrintHTML(nombre, html, { widthMm: anchoMM, heightMm: 0, copies: copias });
         return;
       }
       /* Sin impresora nombrada no se puede rasterizar a una en particular: se
@@ -1250,7 +1253,7 @@ export class POSPrinterService {
       const fallos: string[] = [];
       for (const printer of receiptPrinters) {
         try {
-          await qzPrintToPrinter(printer, escposBytes);
+          await qzPrintToPrinter(printer, escposBytes, copias);
         } catch (e: any) {
           /* El nombre que el negocio le puso a la estación («Caja»,
              «Cocina»). Decía `name`, que esta configuración no tiene, así que

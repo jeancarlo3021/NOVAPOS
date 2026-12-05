@@ -377,6 +377,28 @@ export const PrinterSettings: React.FC<Props> = ({ config, setConfig }) => {
 
                 {showCertPanel && (
                   <div className="px-5 pb-5 space-y-4 border-t border-slate-100">
+                    {/* POR QUÉ QZ PIDE PERMISO A CADA RATO. Es la queja más
+                        común de esta pantalla y la respuesta no estaba acá: sin
+                        firma, QZ pregunta en cada trabajo, y nadie relaciona
+                        eso con un certificado que parece cosa de técnicos. */}
+                    {!(config.qz_certificate && privateKey) && (
+                      <div className="mt-3 bg-amber-50 border border-amber-200 rounded-xl p-3 text-[11px] text-amber-900 space-y-1.5">
+                        <p className="font-bold">¿QZ pide permiso cada vez que imprime?</p>
+                        <p>
+                          Es porque no está firmado. Sin certificado, QZ Tray pregunta en
+                          <b> cada</b> trabajo de impresión. Dos salidas:
+                        </p>
+                        <p>
+                          <b>1. Rápida:</b> en el aviso de QZ marcá <b>«Remember this decision»</b>
+                          {' '}(recordar esta decisión) y después <b>Allow</b>. Deja de preguntar en
+                          esa computadora.
+                        </p>
+                        <p>
+                          <b>2. Definitiva:</b> pegá acá abajo la llave y el certificado. Firmado,
+                          no pregunta nunca más, en ninguna computadora.
+                        </p>
+                      </div>
+                    )}
                     <details className="mt-3">
                       <summary className="flex items-center gap-1.5 text-xs font-semibold text-indigo-600 cursor-pointer list-none">
                         <Info size={12} /> ¿Cómo generar el certificado?
