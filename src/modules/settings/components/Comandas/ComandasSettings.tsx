@@ -53,11 +53,17 @@ export const ComandasSettings: React.FC = () => {
     if (!settings) return;
     const c: any = settings;
     setGrupos(Array.isArray(c.comandaGroups) ? c.comandaGroups : []);
-    setPrinters(Array.isArray(c.printers) ? c.printers : []);
-    setCaja(String(c.defaultReceiptPrinterId ?? ''));
+    /* La lista del APARATO manda: la del negocio puede traer las impresoras de
+       otro equipo (ver `guardarTodo`). */
+    const propias = tenantId ? (posPrinterService.getLocalPrinterConfig(tenantId) as any) : {};
+    const lista = Array.isArray(propias?.printers) ? propias.printers
+      : (Array.isArray(c.printers) ? c.printers : []);
+    setPrinters(lista);
+    setCaja(String(propias?.defaultReceiptPrinterId ?? c.defaultReceiptPrinterId ?? ''));
     setVia((c.comandaTransport ?? 'auto') as Transporte);
     setSucio(false);
-  }, [settings]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings, tenantId]);
 
   useEffect(() => {
     if (!tenantId) return;
@@ -102,16 +108,37 @@ export const ComandasSettings: React.FC = () => {
     const limpios = grupos
       .map(g => ({ ...g, name: g.name.trim() }))
       .filter(g => g.name || g.categories.length > 0);
+    await guardarTodo(limpios);
+    setGrupos(limpios);
+    setSucio(false);
+  };
+
+  /**
+   * LAS IMPRESORAS, EN EL APARATO. Lo demás, en el negocio.
+   *
+   * Esta pantalla guardaba `printers` dentro de la configuración del NEGOCIO, y
+   * con eso le mandaba a todos los demás equipos las impresoras de este —con
+   * sus emparejamientos Bluetooth, que en otra máquina no existen—. El reparto
+   * de categorías sí es del negocio: qué va a cocina y qué a la barra no cambia
+   * porque se abra en otra tablet.
+   *
+   * El reparto vive DENTRO de cada impresora (`categories`, `groups`,
+   * `stations`), así que al quedarse la lista en el aparato, el reparto se
+   * guarda con ella. Los GRUPOS —que son los nombres y sus categorías— siguen
+   * en el negocio, que es lo que permite que dos equipos usen el mismo criterio.
+   */
+  const guardarTodo = async (gruposLimpios: Grupo[]) => {
+    if (tenantId) {
+      posPrinterService.saveLocalPrinterConfig(tenantId, {
+        printers, defaultReceiptPrinterId: caja || undefined,
+      } as any);
+    }
     await updateSettings({
       ...(settings ?? {}),
-      comandaGroups: limpios,
-      printers,
-      defaultReceiptPrinterId: caja || undefined,
+      comandaGroups: gruposLimpios,
       comandaTransport: via,
     });
     posPrinterService.clearConfigCache();
-    setGrupos(limpios);
-    setSucio(false);
   };
 
   const guardar = async () => {
@@ -122,14 +149,7 @@ export const ComandasSettings: React.FC = () => {
       const limpios = grupos
         .map(g => ({ ...g, name: g.name.trim() }))
         .filter(g => g.name || g.categories.length > 0);
-      await updateSettings({
-        ...(settings ?? {}),
-        comandaGroups: limpios,
-        printers,
-        defaultReceiptPrinterId: caja || undefined,
-        comandaTransport: via,
-      });
-      posPrinterService.clearConfigCache();
+      await guardarTodo(limpios);
       setGrupos(limpios);
       setSucio(false);
       setMsg({ ok: true, text: 'Guardado. Las próximas comandas salen con esta asignación.' });

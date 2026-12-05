@@ -118,9 +118,20 @@ export const ReceiptSettings: React.FC = () => {
     try {
       // La config de IMPRESORA se guarda LOCAL por dispositivo (se sobrepone).
       if (tenantId) posPrinterService.saveLocalPrinterConfig(tenantId, actual as any);
-      // Al tenant se guarda TODO (incluida la impresora) para que los dispositivos
-      // sin config local tengan un printerType válido (no caer al diálogo de Chrome).
-      await updateSettings(actual as any);
+      /**
+       * Al negocio va TODO MENOS las impresoras del aparato.
+       *
+       * Antes iba la lista completa, «para que un equipo sin configurar tenga
+       * algo». El efecto era el contrario: esta tablet le escribía al negocio
+       * SUS impresoras —con sus emparejamientos Bluetooth—, y la computadora
+       * del mostrador abría los ajustes y veía estaciones que no existen ahí.
+       * Nadie entiende de dónde salieron, así que agrega más.
+       *
+       * `printerType` sí se queda en el negocio: es «cómo imprime este
+       * negocio» y es lo que evita que un equipo nuevo caiga al diálogo del
+       * navegador. Lo que se queda en el aparato es su identidad física.
+       */
+      await updateSettings(posPrinterService.sinImpresorasDelAparato(actual as any) as any);
       // Si se editó algo mientras viajaba, ese cambio ya programó otro guardado.
       if (!pendienteRef.current) {
         setSaveStatus('saved');

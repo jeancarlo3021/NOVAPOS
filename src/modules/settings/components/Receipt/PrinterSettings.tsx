@@ -888,6 +888,22 @@ function BluetoothStations({ config, setConfig, tenantId }: {
         </div>
       )}
 
+      {/* DE QUIÉN SON ESTAS IMPRESORAS. Antes la lista era del negocio y cada
+          aparato le escribía las suyas: uno abría los ajustes en la
+          computadora y veía las de la tablet. Decirlo evita la pregunta y,
+          sobre todo, evita que alguien borre la impresora de otro equipo
+          creyendo que está limpiando la suya. */}
+      <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-[11px] text-slate-600 flex items-start gap-2">
+        <Printer size={13} className="shrink-0 mt-0.5 text-slate-400" />
+        <span>
+          <b>Estas impresoras son de ESTE dispositivo.</b> Cada tablet y cada computadora
+          tiene las suyas, porque un emparejamiento Bluetooth o el nombre de una impresora
+          USB solo existen en el equipo donde se hicieron. Lo que sí es del negocio —el
+          ancho del papel, el logo, el mensaje del pie y el reparto de las comandas por
+          categoría— se comparte.
+        </span>
+      </div>
+
       {avisoAgregar && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5 text-xs text-amber-800 flex items-start gap-2">
           <span className="flex-1">{avisoAgregar}</span>

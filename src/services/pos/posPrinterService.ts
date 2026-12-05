@@ -618,6 +618,62 @@ export class POSPrinterService {
     return copy;
   }
 
+  /**
+   * LAS IMPRESORAS SON DEL APARATO, Y NO VIAJAN AL NEGOCIO.
+   *
+   * La pantalla de ajustes guardaba la lista de impresoras TAMBIÉN en la
+   * configuración del negocio, «para que un equipo sin configurar tenga algo».
+   * El efecto era el contrario: cada aparato le escribía al negocio SUS
+   * impresoras físicas, y el siguiente que abría los ajustes veía las del otro
+   * —incluidas conexiones Bluetooth emparejadas en una tablet que en esa
+   * computadora no existen—. De ahí salían las listas con impresoras repetidas
+   * y vacías: uno veía estaciones que no había creado, no entendía, y agregaba
+   * más.
+   *
+   * Lo que SÍ queda en el negocio es `printerType` —cómo imprime este
+   * negocio—, que es lo que evita que un equipo nuevo caiga al diálogo del
+   * navegador. La identidad del aparato (`printers`, `printerName`) se queda en
+   * el aparato.
+   */
+  static DEVICE_ONLY_FIELDS: (keyof ReceiptConfig)[] = ['printers', 'printerName'];
+
+  /** La config lista para guardar en el NEGOCIO: sin las impresoras del aparato. */
+  sinImpresorasDelAparato(cfg: ReceiptConfig): ReceiptConfig {
+    const copy: any = { ...cfg };
+    for (const k of POSPrinterService.DEVICE_ONLY_FIELDS) delete copy[k];
+    return copy;
+  }
+
+  /** ¿Este aparato ya tiene su propia configuración de impresoras? */
+  tieneImpresorasPropias(tenantId: string): boolean {
+    try { return !!localStorage.getItem(this.localPrinterKey(tenantId)); }
+    catch { return false; }
+  }
+
+  /**
+   * UN APARATO QUE NUNCA SE CONFIGURÓ ADOPTA LO QUE YA ESTABA USANDO.
+   *
+   * Al pasar las impresoras a ser del aparato, los negocios que hoy funcionan
+   * tienen su lista en el NEGOCIO y ningún aparato la tiene propia. Si se
+   * dejara así, el primer guardado desde cualquier pantalla la dejaría sin
+   * impresoras y el tiquete pararía de salir.
+   *
+   * Entonces, la primera vez que un aparato lee la configuración, si no tiene
+   * lista propia y el negocio sí, la copia a este aparato: queda igual que
+   * estaba, y de ahí en adelante es suya. Una sola vez, sin que nadie toque
+   * nada.
+   */
+  adoptarImpresorasDelNegocio(tenantId: string, cfgDelNegocio: Partial<ReceiptConfig>): void {
+    try {
+      if (!tenantId || this.tieneImpresorasPropias(tenantId)) return;
+      const hayAlgo = Array.isArray((cfgDelNegocio as any)?.printers)
+        && (cfgDelNegocio as any).printers.length > 0;
+      if (!hayAlgo && !(cfgDelNegocio as any)?.printerName) return;
+      this.saveLocalPrinterConfig(tenantId, cfgDelNegocio);
+      console.info('[print] este aparato adoptó las impresoras que el negocio tenía guardadas');
+    } catch { /* sin localStorage: se sigue usando la del negocio */ }
+  }
+
   async loadReceiptConfig(tenantId: string): Promise<ReceiptConfig> {
     // Cache en memoria — evita API call en cada cobro
     if (this.cachedConfig && this.cachedConfigTenantId === tenantId) {
@@ -652,6 +708,9 @@ export class POSPrinterService {
         apiFetch<ReceiptConfig>('/settings/receipt')
           .then(config => {
             if (config) {
+              /* Una sola vez: si este aparato no tiene lista propia, adopta la
+                 que el negocio tenía (ver `adoptarImpresorasDelNegocio`). */
+              this.adoptarImpresorasDelNegocio(tenantId, config as any);
               const merged = this.applyLocalPrinter({ ...this.getDefaultConfig(), ...config }, tenantId);
               this.cachedConfig = merged;
               localStorage.setItem(`receipt_cfg_${tenantId}`, JSON.stringify({ ...this.getDefaultConfig(), ...config }));
@@ -664,6 +723,7 @@ export class POSPrinterService {
 
     try {
       const config = await apiFetch<ReceiptConfig>('/settings/receipt');
+      if (config) this.adoptarImpresorasDelNegocio(tenantId, config as any);
       const base = config ? { ...this.getDefaultConfig(), ...config } : this.getDefaultConfig();
       const merged = this.applyLocalPrinter(base, tenantId);
       this.cachedConfig = merged;
