@@ -24,7 +24,20 @@ node pruebas/restaurante/pruebas.mjs                    # corre
 de verdad ocupan**: contar caracteres no sirve, porque una línea en doble ancho
 gasta el doble de papel.
 
-## Las tres fallas que encontró
+## QZ Tray
+
+`qz.mjs` es su propia batería, con un **QZ Tray de mentira** que permite mover lo
+único que no se puede probar con la impresora de verdad en el mostrador: que sin
+firma QZ pide permiso con un cuadro en pantalla, y que ese permiso **lo da una
+persona, que tarda**.
+
+```bash
+node pruebas/restaurante/qz.mjs
+```
+
+Ahí se reprodujo el «dice reconectado y no imprime»: ver la cuarta falla abajo.
+
+## Las cuatro fallas que encontró
 
 1. **Doble cobro cuando la red se cae después de crear la factura.**
    `createInvoice` hace dos llamadas (la factura y el movimiento de caja). Si la
@@ -37,3 +50,12 @@ gasta el doble de papel.
    ni «cargó» ni «falló», y la pantalla del cobro no vuelve nunca. Prueba 12.
 3. **Una impresora de cocina sin nombre tumbaba la comanda** con un TypeError.
    Prueba 10b.
+4. **«Dice reconectado y no imprime» con QZ Tray.** Sin firma, QZ pide permiso
+   en pantalla y lo concede una persona, que tarda más de los 8 segundos de
+   plazo. El intento quedaba huérfano: el cajero tocaba «Permitir», el canal se
+   abría, la pantalla decía CONECTADO, y la venta siguiente abría OTRO intento
+   que cerraba el socket recién autorizado — mientras el plazo había marcado «acá
+   no hay QZ» por 20 segundos, así que contestaba «QZ Tray no está instalado» sin
+   intentarlo. Con todo prendido y el permiso ya dado. `qz.mjs` prueba B: antes
+   la primera venta fallaba a los 8 s y la segunda al instante; ahora la segunda
+   imprime.

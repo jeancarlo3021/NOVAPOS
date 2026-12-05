@@ -454,6 +454,30 @@ function certificadoDelCache(): string | null {
   return null;
 }
 
+/**
+ * EL INTENTO DE CONEXIÓN QUE SIGUE VIVO AUNQUE SE AGOTE EL PLAZO.
+ *
+ * Sin firma, QZ Tray pide permiso con un cuadro EN LA PANTALLA, y ese permiso
+ * lo da una persona. Una persona tarda: busca el cuadro, lo lee, lo toca. Ocho
+ * segundos es poco para eso la primera vez del día.
+ *
+ * Lo que pasaba: a los 8 segundos se daba por vencido, y el intento quedaba
+ * huérfano. El cajero tocaba «Permitir» un ratito después, el canal se abría y
+ * la pantalla decía CONECTADO… pero la venta siguiente arrancaba OTRO intento,
+ * que al ver el socket a medio abrir lo cerraba para no chocar. Y encima el
+ * plazo había marcado «acá no hay QZ» por 20 segundos, así que durante ese rato
+ * ni se intentaba: contestaba «QZ Tray no está instalado» de una. Con QZ
+ * abierto, la impresora encendida y el permiso ya concedido.
+ *
+ * Eso es el «dice reconectado y no imprime», y así se reprodujo en el banco:
+ * primera venta falla a los 8 s, segunda falla al instante.
+ *
+ * Ahora el intento se guarda: si el plazo se agota, el intento sigue su camino,
+ * y la venta siguiente se engancha a ESE en vez de abrir otro y tumbar el que
+ * estaba por abrirse.
+ */
+let intentoVivo: Promise<void> | null = null;
+
 export function qzConnect(certificate?: string): Promise<void> {
   const cert = String(certificate ?? '').trim()
     || certificadoRecordado
@@ -461,7 +485,15 @@ export function qzConnect(certificate?: string): Promise<void> {
     || undefined;
   if (cert) certificadoRecordado = cert;
   if (connectInFlight) return connectInFlight;
-  connectInFlight = conPlazo(qzConnectOnce(cert)).finally(() => { connectInFlight = null; });
+
+  /* ¿Quedó uno esperando el permiso? Se le pone un plazo nuevo y se espera ESE:
+     abrir otro socket cerraría el que la persona acaba de autorizar. */
+  const intento = intentoVivo ?? qzConnectOnce(cert);
+  if (!intentoVivo) {
+    intentoVivo = intento;
+    void intento.then(() => { intentoVivo = null; }, () => { intentoVivo = null; });
+  }
+  connectInFlight = conPlazo(intento).finally(() => { connectInFlight = null; });
   return connectInFlight;
 }
 
@@ -496,16 +528,41 @@ let sinQzHasta = 0;
 /** Olvida que QZ no estaba: lo llama el botón de reconectar. */
 export function qzOlvidarQueNoEsta(): void { sinQzHasta = 0; }
 
-/** `true` si hace poco se comprobó que no hay QZ y no vale la pena reintentar. */
-export function qzSeSabeQueNoEsta(): boolean { return Date.now() < sinQzHasta; }
+/**
+ * `true` si hace poco se comprobó que no hay QZ y no vale la pena reintentar.
+ *
+ * Pero si el canal está ABIERTO, QZ obviamente sí está: la memoria quedó vieja
+ * y hay que tirarla. Sin esto, un apunte de hace quince segundos le ganaba a la
+ * conexión que está funcionando en este momento, y la impresión se negaba a
+ * intentarlo con todo prendido.
+ */
+export function qzSeSabeQueNoEsta(): boolean {
+  if (Date.now() >= sinQzHasta) return false;
+  try {
+    if (getQZ().websocket.isActive()) { sinQzHasta = 0; return false; }
+  } catch { /* sin cliente de QZ cargado: la memoria manda */ }
+  return true;
+}
 
 function conPlazo(p: Promise<void>): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     const t = setTimeout(() => {
-      sinQzHasta = Date.now() + MEMORIA_SIN_QZ_MS;
+      /**
+       * AGOTARSE EL PLAZO NO ES «QZ NO ESTÁ».
+       *
+       * Antes acá se marcaba `sinQzHasta`, o sea «no hay QZ, no preguntes por
+       * 20 segundos». Pero el caso más común de que esto tarde no es que no
+       * haya QZ: es que QZ está esperando que alguien toque «Permitir». Marcarlo
+       * dejaba al cajero sin poder imprimir justo después de dar el permiso.
+       *
+       * «No está» solo lo dice un rechazo DE VERDAD, abajo: el socket que no
+       * abre porque la computadora está apagada o QZ está cerrado.
+       */
       reject(new Error(
         `QZ Tray no contestó en ${Math.round(PLAZO_CONEXION_MS / 1000)} segundos. `
-        + 'Puede estar cerrado, o la computadora de las impresoras apagada.'));
+        + 'Si aparece un cuadro de QZ pidiendo permiso, tocá «Permitir» y volvé a '
+        + 'cobrar. Si no aparece nada, QZ puede estar cerrado o la computadora de '
+        + 'las impresoras apagada.'));
     }, PLAZO_CONEXION_MS);
     p.then(
       () => { clearTimeout(t); sinQzHasta = 0; resolve(); },
