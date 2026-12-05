@@ -150,6 +150,31 @@ export const FeLogView: React.FC<Props> = ({ owners }) => {
     } finally { setBajandoXml(null); }
   };
 
+  /**
+   * EL PDF DEL COMPROBANTE.
+   *
+   * El XML es el que vale ante Hacienda, y era lo único que se podía bajar. Pero
+   * cuando un negocio pide «mandame la factura», lo que quiere es el papel: un
+   * XML no lo sabe abrir nadie. Es el MISMO archivo que el cliente recibe
+   * adjunto en el correo, así que lo que se le manda es exactamente lo que ya
+   * tenía que haber recibido.
+   */
+  const [bajandoPdf, setBajandoPdf] = useState<string | null>(null);
+  const descargarPdf = async (r: FeRow) => {
+    setBajandoPdf(r.id);
+    try {
+      const x = await apiFetch<{ pdf: string; filename: string }>(`/admin/fe-pdf/${r.id}`, {}, 28_000);
+      const bytes = Uint8Array.from(atob(x.pdf), ch => ch.charCodeAt(0));
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+      const a = document.createElement('a');
+      a.href = url; a.download = x.filename || `${r.invoice_number || 'comprobante'}.pdf`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'No se pudo bajar el PDF');
+    } finally { setBajandoPdf(null); }
+  };
+
   const [reenvioDe, setReenvioDe] = useState<FeRow | null>(null);
   const [reenvioCorreo, setReenvioCorreo] = useState('');
   const [reenviando, setReenviando] = useState(false);
@@ -590,6 +615,19 @@ export const FeLogView: React.FC<Props> = ({ owners }) => {
                                     className="inline-flex items-center gap-1.5 text-xs font-bold text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 px-3 py-1.5 rounded-lg disabled:opacity-50">
                                     {bajandoXml === r.id ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
                                     {bajandoXml === r.id ? 'Bajando…' : 'Descargar XML'}
+                                  </button>
+                                )}
+                                {/* El PDF: la representación gráfica, para mandársela al
+                                    cliente. Necesita clave —sin comprobante emitido
+                                    no hay papel que pedirle a Alanube—. */}
+                                {r.fe_clave && (
+                                  <button
+                                    onClick={(e) => { e.stopPropagation(); void descargarPdf(r); }}
+                                    disabled={bajandoPdf === r.id}
+                                    title="Bajar el PDF del comprobante (el mismo que recibe el cliente por correo)"
+                                    className="inline-flex items-center gap-1.5 text-xs font-bold text-white bg-slate-700 hover:bg-slate-800 px-3 py-1.5 rounded-lg disabled:opacity-50">
+                                    {bajandoPdf === r.id ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
+                                    {bajandoPdf === r.id ? 'Bajando…' : 'PDF'}
                                   </button>
                                 )}
                                 {/* Reenviar: solo lo que Hacienda aceptó es un comprobante que
