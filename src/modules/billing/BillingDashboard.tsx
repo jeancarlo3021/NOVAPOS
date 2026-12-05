@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Receipt, Grid as GridIcon, ArrowLeft, Printer, Ban, Lock, Unlock, CalendarClock, Zap, Pencil, Inbox, ArrowDownToLine, ArrowUpFromLine } from 'lucide-react';
+import { Receipt, Grid as GridIcon, ArrowLeft, Printer, Ban, Lock, Unlock, CalendarClock, Zap, Pencil, Inbox, ArrowDownToLine, ArrowUpFromLine, Boxes, X as IconoX } from 'lucide-react';
 import { useTenantId } from '@/hooks/useTenant';
 import { useAuth } from '@/context/AuthContext';
 import { MapItemShape } from '@/modules/tables/MapShapes';
@@ -32,8 +32,13 @@ import { DescuentoModal } from './DescuentoModal';
 import { estimarPromosDeCuenta } from '@/services/promotions/promotionsService';
 import { BarraLlamadas } from './BarraLlamadas';
 import { zonasDeMapa } from './zonasDelSalon';
+/* Perezoso: la pantalla de existencias trae sus propias consultas y tablas, y
+   la mayoría de los turnos no la abre nunca. */
+const StockMovements = React.lazy(() => import('@/modules/inventory/stock/StockMovements')
+  .then(m => ({ default: m.StockMovements })));
 import { posPrinterService } from '@/services/pos/posPrinterService';
 import { CashMovementModal } from '@/modules/pos/cashManagement/CashMovementModal';
+import { useRolePermissions } from '@/hooks/useRolePermissions';
 
 const MAP_KEY    = (tenantId: string) => `novapos_tables_map_${tenantId}`;
 const CANVAS_W = 1600;
@@ -146,6 +151,18 @@ const COBRABLE: CobrableKind[] = ['table', 'freeTable', 'seat'];
 function isCobrable(it: MapItem): boolean {
   return (COBRABLE as string[]).includes(it.kind);
 }
+
+
+/** Alto de la burbuja de la cuenta, y cuánto baja de la mesa. */
+const BURBUJA_ALTO = 22;
+const BURBUJA_SEPARACION = 4;
+
+/** Ancho de la burbuja para un total dado. Lo usan el dibujo y el recorte. */
+function anchoBurbuja(total: number): number {
+  const texto = `₡${Math.round(total).toLocaleString('es-CR')}`;
+  return Math.max(64, texto.length * 9 + 26);
+}
+
 
 export function BillingDashboard() {
   const { tenantId } = useTenantId();
@@ -469,6 +486,22 @@ export function BillingDashboard() {
    */
   const [movimiento, setMovimiento] = useState<'in' | 'out' | null>(null);
 
+  /**
+   * LAS EXISTENCIAS, DESDE EL SALÓN.
+   *
+   * La venta en mesa descuenta inventario como cualquier otra, así que es en el
+   * salón donde se nota primero que algo se acabó —y donde alguien pregunta
+   * «¿cuánta carne queda?»—. Para verlo había que salir a Inventario, que es
+   * otro módulo.
+   *
+   * Solo lo ve quien tenga permitido el inventario: a un cajero con el rol
+   * limitado al salón no se le abre una puerta lateral a las existencias y los
+   * costos del negocio. Por eso se pregunta por el permiso y no por el plan.
+   */
+  const { canAccess } = useRolePermissions();
+  const [verStock, setVerStock] = useState(false);
+  const puedeVerStock = canAccess('inventory');
+
   const [abriendoCajon, setAbriendoCajon] = useState(false);
   const [tipoImpresora, setTipoImpresora] = useState<string>('');
   useEffect(() => {
@@ -730,6 +763,17 @@ export function BillingDashboard() {
    * digitando.
    */
   const conPedido = (b: Bill) => b.status === 'open' && b.items.length > 0;
+
+/**
+ * EL TAMAÑO DE LA BURBUJA DE LA CUENTA, en un solo lugar.
+ *
+ * Lo calculaban dos sitios por separado —el que la dibuja y el que decide qué
+ * parte del plano se ve— y por eso el recorte no la tenía en cuenta: la
+ * burbuja cae DEBAJO de la mesa y es más ancha que ella, así que en las mesas
+ * del borde quedaba cortada por la mitad. Con la fórmula compartida, lo que se
+ * dibuja y lo que se mide no se pueden separar.
+ */
+
 
   const cuentaPorSpot = useMemo(() => {
     const m = new Map<string, Bill>();
@@ -1786,26 +1830,61 @@ export function BillingDashboard() {
        mesas de la terraza salen diminutas en una esquina. */
     if (zonaActiva?.caja) {
       const z = zonaActiva.caja;
-      const x1 = Math.max(0, z.x - margen);
-      const y1 = Math.max(0, z.y - margen);
-      const x2 = Math.min(CANVAS_W, z.x + z.w + margen);
-      const y2 = Math.min(CANVAS_H, z.y + z.h + margen);
+      /* El margen de abajo lleva además la burbuja: la mesa pegada al borde de
+         la zona tiene su total por fuera del rectángulo de la zona. */
+      const x1 = z.x - margen;
+      const y1 = z.y - margen;
+      const x2 = z.x + z.w + margen;
+      const y2 = z.y + z.h + margen + BURBUJA_SEPARACION + BURBUJA_ALTO;
       return { x: x1, y: y1, w: Math.max(600, x2 - x1), h: Math.max(380, y2 - y1) };
     }
     const cajas = itemsDelPlano.map(it => {
       const m = medidaDe(it);
-      return { x1: it.x, y1: it.y, x2: it.x + m.w, y2: it.y + m.h };
+      const caja = { x1: it.x, y1: it.y, x2: it.x + m.w, y2: it.y + m.h };
+      /**
+       * LA BURBUJA DE LA CUENTA CUENTA COMO PARTE DE LA MESA.
+       *
+       * Cae DEBAJO de la mesa y es más ancha que ella, así que si solo se mide
+       * la mesa, la burbuja de una mesa del borde queda fuera de lo que se ve
+       * y sale cortada por la mitad: justo el número por el que alguien mira
+       * el salón.
+       *
+       * También el globito naranja de lo que falta mandar a cocina, que
+       * sobresale por arriba y por la derecha.
+       */
+      const b = cuentaPorSpot.get(it.id);
+      if (b && b.spots[0]?.id === it.id) {
+        const sub = billSubtotal(b);
+        const ancho = anchoBurbuja(sub + billService(sub, b.is_delivery, svcCfg));
+        const cx = it.x + m.w / 2;
+        caja.x1 = Math.min(caja.x1, cx - ancho / 2);
+        caja.x2 = Math.max(caja.x2, cx + ancho / 2);
+        caja.y2 = Math.max(caja.y2, it.y + m.h + BURBUJA_SEPARACION + BURBUJA_ALTO);
+      }
+      if (b) {
+        caja.y1 = Math.min(caja.y1, it.y - 11);          // el globito de cocina
+        caja.x2 = Math.max(caja.x2, it.x + m.w + 11);
+      }
+      return caja;
     });
     if (cajas.length === 0) return { x: 0, y: 0, w: CANVAS_W, h: CANVAS_H };
-    const x1 = Math.max(0, Math.min(...cajas.map(c => c.x1)) - margen);
-    const y1 = Math.max(0, Math.min(...cajas.map(c => c.y1)) - margen);
-    const x2 = Math.min(CANVAS_W, Math.max(...cajas.map(c => c.x2)) + margen);
-    const y2 = Math.min(CANVAS_H, Math.max(...cajas.map(c => c.y2)) + margen);
+    /**
+     * El recorte puede salirse del lienzo, hasta el margen.
+     *
+     * Antes se pegaba a 0 y a CANVAS_W/H, y una mesa contra el borde del plano
+     * dejaba su burbuja del otro lado de la línea: medida bien y recortada
+     * igual. Lo que se dibuja fuera del lienzo no molesta —es espacio vacío—;
+     * lo que molesta es no ver el total.
+     */
+    const x1 = Math.min(...cajas.map(c => c.x1)) - margen;
+    const y1 = Math.min(...cajas.map(c => c.y1)) - margen;
+    const x2 = Math.max(...cajas.map(c => c.x2)) + margen;
+    const y2 = Math.max(...cajas.map(c => c.y2)) + margen;
     /* Un mínimo para que dos mesas sueltas no se vean gigantes. */
     const w = Math.max(600, x2 - x1);
     const h = Math.max(380, y2 - y1);
     return { x: x1, y: y1, w, h };
-  }, [itemsDelPlano, zonaActiva]);
+  }, [itemsDelPlano, zonaActiva, cuentaPorSpot, svcCfg]);
 
   /**
    * Las mesas a las que se puede mudar: cobrables y SIN PEDIDO.
@@ -2156,6 +2235,27 @@ export function BillingDashboard() {
       )}
 
       {/* Reimprimir una factura ya cobrada, sin salir del salón. */}
+      {verStock && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3"
+          onClick={() => setVerStock(false)}>
+          <div className="bg-gray-50 rounded-2xl shadow-2xl w-full max-w-6xl max-h-[92vh] flex flex-col overflow-hidden"
+            onClick={e => e.stopPropagation()}>
+            <div className="bg-white border-b border-gray-200 px-5 py-3 flex items-center gap-2 shrink-0">
+              <Boxes size={18} className="text-sky-600" />
+              <h2 className="font-black text-gray-900 flex-1">Existencias y movimientos</h2>
+              <button onClick={() => setVerStock(false)} className="text-gray-400 hover:text-gray-600">
+                <IconoX size={18} />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto">
+              <React.Suspense fallback={<div className="p-10 text-center text-gray-400 text-sm">Cargando existencias…</div>}>
+                <StockMovements />
+              </React.Suspense>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* El modal de entrada/salida. Pide el PIN del dueño por su cuenta si el
           negocio lo tiene encendido (ver `cashMovementPin`). */}
       {movimiento && currentSession?.id && tenantId && (
@@ -2412,6 +2512,15 @@ export function BillingDashboard() {
           title="Volver a imprimir una factura ya cobrada">
           <Printer size={15} /> Reimprimir
         </button>
+        {/* EXISTENCIAS. Ver `verStock`: la venta en mesa descuenta inventario,
+            así que acá es donde se nota que algo se acabó. */}
+        {puedeVerStock && (
+          <button onClick={() => setVerStock(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-sky-200 hover:bg-sky-50 text-sky-700 text-sm font-bold transition"
+            title="Ver existencias y movimientos de stock">
+            <Boxes size={15} /> Existencias
+          </button>
+        )}
         {/* ENTRADAS Y SALIDAS de la gaveta. Ver `movimiento`: no existían en el
             salón, así que lo que entraba y salía sin ser una venta no quedaba
             anotado y el cierre salía descuadrado sin explicación.
@@ -2550,7 +2659,11 @@ export function BillingDashboard() {
             mesa, que es lo contrario de para qué sirve un mapa. Con la caja
             proporcional y el SVG al 100 %, el salón se achica hasta caber; en
             pantalla grande no pasa de su tamaño real. */}
-        <div className="flex-1 overflow-auto bg-gray-200 p-4 flex items-center justify-center">
+        {/* `min-h-0` y `min-w-0` no son adorno: sin ellos un hijo `flex-1` NO
+            puede achicarse por debajo de su contenido, así que el plano se
+            salía del área visible y las mesas de abajo —con el total de su
+            cuenta— quedaban cortadas. Es la causa del «se ve cortada». */}
+        <div className="flex-1 min-h-0 min-w-0 overflow-hidden bg-gray-200 p-4 flex items-stretch justify-center">
           {mapItems.length === 0 ? (
             <div className="h-full flex items-center justify-center flex-col gap-2 text-gray-500">
               <GridIcon size={36} className="text-gray-300" />
@@ -2562,8 +2675,30 @@ export function BillingDashboard() {
               </button>
             </div>
           ) : (
-            <div className="bg-white rounded-2xl shadow-lg w-full mx-auto"
-              style={{ maxWidth: recorte.w, aspectRatio: `${recorte.w} / ${recorte.h}` }}>
+            /**
+              * EL PLANO SE ACHICA HASTA CABER, también de alto.
+              *
+              * Antes la tarjeta tenía `w-full` y sacaba su ALTO de la
+              * proporción del plano: o sea que el ancho mandaba y el alto era
+              * el que saliera. En una pantalla más ancha que alta —una tablet
+              * acostada, un monitor— el plano quedaba más alto que el hueco y
+              * se cortaba por abajo, justo donde está la burbuja con lo que
+              * debe la mesa. Y como el hueco tenía `overflow-auto`, el corte
+              * se veía como un plano a medias que había que arrastrar.
+              *
+              * Ahora la tarjeta ocupa el hueco y el ajuste lo hace el SVG con
+              * su `preserveAspectRatio="xMidYMid meet"`, que es exactamente
+              * para esto: mete el plano completo dentro, centrado, sin
+              * deformarlo y sin cortar nada. Lo que sobra queda en blanco a los
+              * lados, que es cómo se ve una hoja.
+              *
+              * Se hace así y no con `aspect-ratio` + tope de alto porque, con
+              * un ancho fijo al 100 %, el tope de alto aplasta la caja en vez
+              * de achicarla: la proporción solo puede achicar cuando el ancho
+              * es libre.
+              */
+            <div className="bg-white rounded-2xl shadow-lg w-full h-full"
+              style={{ maxWidth: recorte.w }}>
               <svg
                 viewBox={`${recorte.x} ${recorte.y} ${recorte.w} ${recorte.h}`}
                 width="100%" height="100%"
@@ -2673,13 +2808,14 @@ export function BillingDashboard() {
                   const texto = `₡${Math.round(totalMesa).toLocaleString('es-CR')}`;
                   /* El ancho se calcula del texto: una caja fija recorta
                      «₡127.500» y una caja al tamaño del texto más largo deja
-                     las de ₡900 nadando en blanco. */
-                  const ancho = Math.max(64, texto.length * 9 + 26);
+                     las de ₡900 nadando en blanco. Misma fórmula que usa el
+                     recorte del plano (ver `anchoBurbuja`). */
+                  const ancho = anchoBurbuja(totalMesa);
                   const cx = it.x + m.w / 2;
-                  const y = it.y + m.h + 4;
+                  const y = it.y + m.h + BURBUJA_SEPARACION;
                   return (
                     <g key={`info_${it.id}`} pointerEvents="none">
-                      <rect x={cx - ancho / 2} y={y} width={ancho} height={22} rx={11}
+                      <rect x={cx - ancho / 2} y={y} width={ancho} height={BURBUJA_ALTO} rx={11}
                         fill="#0f172a" fillOpacity={0.92} stroke="#fff" strokeWidth={1.5} />
                       <text x={cx - 7} y={y + 15} textAnchor="middle"
                         fontFamily="system-ui, -apple-system, sans-serif"
