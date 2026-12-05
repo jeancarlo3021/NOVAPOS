@@ -41,6 +41,16 @@ const DEFAULTS = {
   currency: 'CRC',
   timezone: 'America/Costa_Rica',
   void_pin: '',
+  /**
+   * ¿Las entradas y salidas de la gaveta piden el PIN del admin?
+   *
+   * Apagado por omisión: encenderlo de golpe en los negocios que ya trabajan
+   * así les trabaría la caja sin avisar. Donde se enciende, una salida de
+   * efectivo deja de poder registrarse sola —que es la forma más corta de
+   * sacar plata de la gaveta y dejarla cuadrando— y queda con el nombre de
+   * quien la autorizó.
+   */
+  cashMovementPin: false,
   close_report_emails: '',
   // Régimen simplificado: imprime "Autorizado mediante oficio 1197" al pie.
   // Solo aplica si NO se emite Facturación Electrónica.
@@ -595,6 +605,43 @@ export const GeneralSettings: React.FC = () => {
           )}
         </div>
 
+        {/* ENTRADAS Y SALIDAS CON PIN. Va al lado del PIN porque es lo mismo:
+            lo que se autoriza con el PIN del admin. */}
+        <div className="border-t border-gray-100 pt-5">
+          <div className="border border-gray-200 rounded-xl p-4">
+            <div className="flex items-center justify-between">
+              <div className="pr-3">
+                <p className="text-sm font-semibold text-gray-800">Entradas y salidas con PIN</p>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  {formData.cashMovementPin === true
+                    ? 'Cada entrada o salida de la gaveta pide el PIN del dueño o admin'
+                    : 'Apagado — el cajero registra entradas y salidas sin autorización'}
+                </p>
+                <p className="text-[11px] text-blue-600 mt-1">
+                  ℹ Es la misma puerta de las anulaciones y los descuentos: lo que se
+                  autoriza queda con el <b>nombre de quien lo autorizó</b> y sale así en el
+                  cierre. Si nadie tiene PIN puesto, no traba nada.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFormData(prev => ({
+                  ...prev, cashMovementPin: prev.cashMovementPin !== true,
+                }))}
+                className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none ${
+                  formData.cashMovementPin === true ? 'bg-emerald-500' : 'bg-gray-300'
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-6 w-6 rounded-full bg-white shadow-md transform transition-transform duration-200 ${
+                    formData.cashMovementPin === true ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+        </div>
+
         <div className="border-t border-gray-100 pt-5">
           <label className="block text-sm font-semibold text-gray-700 mb-1">
             PIN de anulación <span className="text-gray-400 font-normal">(respaldo)</span>
@@ -606,9 +653,10 @@ export const GeneralSettings: React.FC = () => {
               acaba sabiendo todo el mundo y no deja rastro de quién autorizó.
               Se mantiene porque hay negocios que ya lo tienen repartido. */}
           <p className="text-[11px] text-blue-700 bg-blue-50 rounded-lg px-2 py-1.5 mb-2 leading-snug">
-            ℹ Mejor usá el <b>PIN de cada usuario</b> en Usuarios: el del dueño, admin o
-            gerente autoriza anulaciones y descuentos, y queda registrado <b>con su
-            nombre</b>. Este PIN único sigue funcionando, pero no dice quién autorizó.
+            ℹ Mejor usá el <b>PIN de cada usuario</b> en Usuarios: el del <b>dueño o del
+            admin</b> autoriza anulaciones, descuentos y movimientos de caja, y queda
+            registrado <b>con su nombre</b>. Este PIN único sigue funcionando, pero no dice
+            quién autorizó.
           </p>
           <div className="relative">
             <input

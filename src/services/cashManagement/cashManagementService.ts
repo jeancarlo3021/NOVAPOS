@@ -192,7 +192,17 @@ export const cashMovementsService = {
     type: 'income' | 'expense' | 'sale',
     amount: number,
     description: string,
-    referenceId?: string
+    referenceId?: string,
+    /**
+     * El PIN que autorizó, cuando el negocio exige PIN para los movimientos.
+     *
+     * Viaja hasta el servidor a propósito: ahí se vuelve a comprobar. Si la
+     * autorización se diera por buena porque la pantalla dice que la hubo, la
+     * traba viviría en el navegador y se saltaría mandando este mismo POST a
+     * mano —que es exactamente lo que alguien haría para sacar plata de la
+     * gaveta sin que nadie firme.
+     */
+    pin?: string,
   ) {
     return apiFetch<CashMovement>(`/cash-sessions/${sessionId}/movements`, {
       method: 'POST',
@@ -201,6 +211,7 @@ export const cashMovementsService = {
         amount,
         description,
         reference_id: referenceId,
+        pin,
       }),
     });
   },

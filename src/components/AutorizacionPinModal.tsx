@@ -29,8 +29,17 @@ interface Props {
   /** El detalle concreto: «Descuento del 30 %», «Anular factura 000123». */
   detalle?: string;
   onCancel: () => void;
-  /** Autorizado. Llega `null` cuando el negocio no tiene PIN configurado. */
-  onAuthorize: (quien: Autorizador | null) => void;
+  /**
+   * Autorizado. Llega `null` cuando el negocio no tiene PIN configurado.
+   *
+   * El segundo argumento es el PIN que se tecleó, y lo necesita quien tenga
+   * que volver a comprobarlo EN EL SERVIDOR al hacer la operación. Verificarlo
+   * acá y mandar después «ya me autorizaron» deja la traba del lado del
+   * navegador, y eso se salta con las herramientas de desarrollo: el que
+   * registra un movimiento de caja puede mandar el id del dueño sin saber
+   * ningún PIN. Quien no lo ocupe, lo ignora.
+   */
+  onAuthorize: (quien: Autorizador | null, pin?: string) => void;
 }
 
 export type { Autorizador };
@@ -61,7 +70,8 @@ export const AutorizacionPinModal: React.FC<Props> = ({ titulo, detalle, onCance
     if (pin.trim().length < 3) { setError('Escribí el PIN'); return; }
     setVerificando(true); setError('');
     try {
-      onAuthorize(await autorizarConPin(pin));
+      const limpio = pin.trim();
+      onAuthorize(await autorizarConPin(limpio), limpio);
     } catch (e) {
       const msg = e instanceof Error ? e.message : '';
       setError(/401|no autorizado|inválido/i.test(msg)

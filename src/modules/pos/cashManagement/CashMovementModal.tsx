@@ -3,6 +3,8 @@
 import React, { useState } from 'react';
 import { ArrowDownCircle, ArrowUpCircle, X, Check } from 'lucide-react';
 import { cashMovementsService } from '@/services/cashManagement/cashManagementService';
+import { AutorizacionPinModal, type Autorizador } from '@/components/AutorizacionPinModal';
+import { useSettings } from '@/hooks/useSettings';
 
 interface Props {
   sessionId: string;
@@ -41,6 +43,23 @@ export const CashMovementModal: React.FC<Props> = ({
   const [invoiceNumber, setInvoiceNumber] = useState(''); // N° de factura del proveedor
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  /**
+   * ENTRADAS Y SALIDAS CON PIN.
+   *
+   * Una salida de efectivo es la forma más corta de sacar plata de la gaveta y
+   * que el arqueo siga cuadrando: se registra «Gasto operativo ₡20.000», el
+   * esperado baja veinte mil y la caja cierra perfecta. No hay venta, no hay
+   * factura y no hay nada que comparar.
+   *
+   * Donde el negocio lo enciende, el movimiento pasa por el PIN del dueño o
+   * del admin —la misma puerta de las anulaciones y los descuentos— y queda
+   * registrado CON EL NOMBRE de quien lo autorizó, que es lo que sirve
+   * después: un movimiento autorizado sin nombre no se le puede preguntar a
+   * nadie.
+   */
+  const { settings: general } = useSettings('general');
+  const pidePin = (general as any)?.cashMovementPin === true;
+  const [pidiendoPin, setPidiendoPin] = useState(false);
 
   const reasons = type === 'in' ? REASONS_IN : REASONS_OUT;
   const finalReason = reason === '__custom__' ? customReason : reason;
@@ -54,6 +73,14 @@ export const CashMovementModal: React.FC<Props> = ({
       setError(amountNum <= 0 ? 'Ingresa un monto válido' : 'Selecciona un motivo');
       return;
     }
+    /* El PIN se pide ANTES de guardar: autorizar algo que ya está registrado
+       no es autorizar, es enterarse. */
+    if (pidePin) { setPidiendoPin(true); return; }
+    await registrar(null);
+  };
+
+  /** Guarda el movimiento. `quien` = quién lo autorizó, si hizo falta PIN. */
+  const registrar = async (quien: Autorizador | null, pin?: string) => {
     setLoading(true);
     setError('');
     try {
@@ -63,6 +90,9 @@ export const CashMovementModal: React.FC<Props> = ({
         if (supplier.trim())       description += ` · Proveedor: ${supplier.trim()}`;
         if (invoiceNumber.trim())  description += ` · Factura: ${invoiceNumber.trim()}`;
       }
+      /* Quién autorizó, dentro de la descripción: es lo que se lee en el cierre
+         y en el reporte de fondo de caja, donde el movimiento aparece suelto. */
+      if (quien?.nombre) description += ` · Autorizó: ${quien.nombre}`;
       await cashMovementsService.createMovement(
         sessionId,
         tenantId,
@@ -72,6 +102,10 @@ export const CashMovementModal: React.FC<Props> = ({
         // El proveedor y N° de factura van dentro de la descripción (reference_id es
         // uuid en la BD, no admite un número de factura).
         description,
+        undefined,
+        /* El PIN va al servidor para que lo compruebe de nuevo: ver
+           `createMovement`. */
+        pin,
       );
       onSuccess();
     } catch (err: any) {
@@ -82,6 +116,18 @@ export const CashMovementModal: React.FC<Props> = ({
   };
 
   const accent = type === 'in' ? 'emerald' : 'red';
+
+  /* El PIN, encima de todo: hasta que no se autorice no hay movimiento. */
+  if (pidiendoPin) {
+    return (
+      <AutorizacionPinModal
+        titulo={type === 'in' ? 'Autorizar entrada de efectivo' : 'Autorizar salida de efectivo'}
+        detalle={`₡${amountNum.toLocaleString('es-CR')} · ${finalReason}`}
+        onCancel={() => setPidiendoPin(false)}
+        onAuthorize={(quien, pin) => { setPidiendoPin(false); void registrar(quien, pin); }}
+      />
+    );
+  }
 
   return (
     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-3">
@@ -272,7 +318,7 @@ export const CashMovementModal: React.FC<Props> = ({
               type === 'in' ? 'bg-emerald-500 hover:bg-emerald-600' : 'bg-red-500 hover:bg-red-600'
             }`}
           >
-            {loading ? 'Guardando...' : (<><Check size={16} /> Confirmar</>)}
+            {loading ? 'Guardando...' : (<><Check size={16} /> {pidePin ? 'Confirmar con PIN' : 'Confirmar'}</>)}
           </button>
         </div>
       </div>
