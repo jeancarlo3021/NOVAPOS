@@ -78,6 +78,20 @@ export interface ParamsCobro {
   documentType?: TipoDocumento;
   clienteNombre?: string;
   clienteId?: string | null;
+  /**
+   * LOS DATOS DEL RECEPTOR, PARA EL PAPEL.
+   *
+   * La representación impresa de una factura electrónica tiene que identificar
+   * a quien la recibe: eso es lo que la vuelve deducible para el cliente. El
+   * tiquete térmico ya sabía imprimir «Cedula: …» y el correo —está en
+   * `generateESCPOS`— pero el cobro del salón nunca se los mandaba, así que el
+   * papel salía con el nombre y nada más, mientras el XML sí llevaba la cédula.
+   * Dos versiones del mismo comprobante, y la que el cliente se lleva en la
+   * mano era la incompleta.
+   */
+  clienteCedula?: string | null;
+  clienteCorreo?: string | null;
+  clienteTelefono?: string | null;
   /** Cajero activo, cuando la tablet trabaja en modo kiosko. */
   cajeroId?: string | null;
   cajeroNombre?: string | null;
@@ -142,6 +156,7 @@ export async function cobrarCuenta(p: ParamsCobro): Promise<ResultadoCobro> {
   const {
     tenantId, sessionId, lineas, subtotal, taxAmount, total, pago,
     documentType = 'ticket', clienteNombre, clienteId, taxBreakdown,
+    clienteCedula, clienteCorreo, clienteTelefono,
     cajeroId = null, cajeroNombre = null, notas, tableOrderId, mesa, mesero,
     descuento = 0, descuentoLabel = 'Promociones',
   } = p;
@@ -199,6 +214,11 @@ export async function cobrarCuenta(p: ParamsCobro): Promise<ResultadoCobro> {
       date: new Date().toLocaleDateString('es-CR'),
       time: new Date().toLocaleTimeString('es-CR', { hour: '2-digit', minute: '2-digit' }),
       customerName: clienteNombre,
+      /* El receptor identificado. Ver `clienteCedula` arriba: sin esto el papel
+         de una factura electrónica no decía a nombre de quién iba. */
+      customerTaxId: clienteCedula || undefined,
+      customerEmail: clienteCorreo || undefined,
+      customerPhone: clienteTelefono || undefined,
       items: lineas.map(l => ({
         name: l.product_name,
         quantity: l.quantity,

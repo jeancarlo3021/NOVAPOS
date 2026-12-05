@@ -54,7 +54,11 @@ interface Props {
   descuentoPct?: number;
   onDescuento?: () => void;
   /** Cliente elegido para la factura electrónica (necesita cédula). */
-  clienteFe?: { name?: string; identification?: string | null } | null;
+  clienteFe?: {
+    name?: string; identification?: string | null;
+    /** Van al papel de la factura electrónica (ver `clienteCedula` en cobrarCuenta). */
+    email?: string | null; phone?: string | null;
+  } | null;
   onCliente?: () => void;
   /** Qué comprobante se emite al cobrar. */
   tipoDoc?: 'ticket' | 'tiquete_electronico' | 'factura_electronica';

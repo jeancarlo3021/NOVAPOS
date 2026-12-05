@@ -414,13 +414,61 @@ export function BillingDashboard() {
   const nombreDeQuienAtiende = () =>
     String((user as any)?.ticket_alias || user?.full_name || user?.email || 'Mesero');
 
-  const svcCfg = useMemo(() => {
+  /**
+   * EL 10 % DE SERVICIO: QUÉ DICE EL NEGOCIO, NO QUÉ DICE EL CACHÉ.
+   *
+   * ── El 10 % que «no se quitaba» ────────────────────────────────────────────
+   * Esto leía la configuración SOLO del caché local, y nunca la pedía al
+   * servidor. Dos formas de salir mal, y las dos pasaban:
+   *
+   *  1. Sin caché —tablet nueva, caché limpiado, caché vencido— caía en el valor
+   *     por omisión, que es el 10 % ENCENDIDO. Un negocio que lo había apagado
+   *     volvía a cobrarlo solo.
+   *  2. Con caché viejo, seguía con el valor de antes de apagarlo, para siempre:
+   *     nada en el salón vuelve a escribir ese caché.
+   *
+   * Y el único que lo escribía era la pantalla de Vender. Una tablet que trabaja
+   * por mesas y nunca abre Vender no lo escribía nunca. Es el mismo patrón del
+   * sincronizador de ventas: el salón dependía de algo que solo hacía el POS.
+   *
+   * Comprobado en producción: el negocio tenía `serviceChargeEnabled: false`
+   * desde el 2 de diciembre y la factura #000451 salió con «Servicio 10%».
+   *
+   * Ahora el caché es solo el primer pintado —para no llegar en blanco— y
+   * enseguida manda el servidor. Y se guarda en el MISMO caché que usa el resto
+   * (el tiquete impreso lo lee de ahí), así que de paso se arregla para todos.
+   */
+  const svcCfg0 = useMemo(() => {
     if (!tenantId) return serviceCfgDe(null);
     try {
       const cached = cacheGet<any>(cacheKey(tenantId, 'settings_general'))
                   ?? cacheGet<any>(cacheKey(tenantId, 'general_settings'));
       return serviceCfgDe(cached?.config ?? cached);
     } catch { return serviceCfgDe(null); }
+  }, [tenantId]);
+
+  const [svcCfg, setSvcCfg] = useState(svcCfg0);
+  useEffect(() => { setSvcCfg(svcCfg0); }, [svcCfg0]);
+
+  useEffect(() => {
+    if (!tenantId) return;
+    let vivo = true;
+    void (async () => {
+      try {
+        const { apiFetch } = await import('@/lib/api');
+        const r = await apiFetch<any>('/settings/general');
+        if (!vivo || r == null) return;
+        const cfg = r?.config ?? r;
+        setSvcCfg(serviceCfgDe(cfg));
+        /* Mismo key y misma forma que `useSettings('general')`, que es de donde
+           lo leen el tiquete impreso y las otras pantallas. */
+        try {
+          const { cacheSet } = await import('@/utils/offlineCache');
+          cacheSet(cacheKey(tenantId, 'settings_general'), cfg);
+        } catch { /* sin almacenamiento: igual quedó en memoria */ }
+      } catch { /* sin red: se queda con el caché, que es lo último que se vio */ }
+    })();
+    return () => { vivo = false; };
   }, [tenantId]);
 
   /**
@@ -571,6 +619,34 @@ export function BillingDashboard() {
     () => selectedSpotId ? findOpenBillForSpot(selectedSpotId, bills) : null,
     [selectedSpotId, bills],
   );
+
+  /**
+   * EL CLIENTE Y EL TIPO DE COMPROBANTE SON DE ESTA CUENTA, NO DEL APARATO.
+   *
+   * ── El comprobante a nombre de otro ────────────────────────────────────────
+   * Las dos cosas se guardaban en un estado suelto de la pantalla y NADIE las
+   * limpiaba: ni al cobrar, ni al salir de la mesa, ni al entrar a otra. O sea:
+   *
+   *   1. Se cobra la mesa 3 como FACTURA a nombre de una empresa.
+   *   2. Se abre la mesa 7, que es un cliente de paso, y se cobra.
+   *   3. Esa venta sale como FACTURA ELECTRÓNICA a nombre de esa empresa.
+   *
+   * Un comprobante declarado a Hacienda con el receptor equivocado, y en la
+   * contabilidad de esa empresa un gasto que no hizo. Nadie lo toca y nadie lo
+   * ve: el selector sigue mostrando lo de la mesa anterior.
+   *
+   * Se limpia al cambiar de CUENTA, no de parte: una cuenta dividida se cobra
+   * en varias vueltas contra la misma cuenta y ahí el cliente sí tiene que
+   * seguir siendo el mismo.
+   */
+  const cuentaDelComprobante = useRef<string | null>(null);
+  useEffect(() => {
+    const id = activeBill?.id ?? null;
+    if (cuentaDelComprobante.current === id) return;
+    cuentaDelComprobante.current = id;
+    setClienteFe(null);
+    setTipoDoc('ticket');
+  }, [activeBill?.id]);
 
   /**
    * LA CUENTA DE CADA MESA, para dibujarla EN el mapa.
@@ -1017,6 +1093,11 @@ export function BillingDashboard() {
         documentType: tipoDoc,
         clienteNombre: clienteFe?.name ?? activeBill.customer_name ?? undefined,
         clienteId: clienteFe?.id ?? null,
+        /* Para la representación impresa: una factura electrónica tiene que
+           decir a nombre de quién va, no solo el nombre. */
+        clienteCedula: clienteFe?.identification ?? null,
+        clienteCorreo: clienteFe?.email ?? null,
+        clienteTelefono: clienteFe?.phone ?? null,
         cajeroId: user?.id ?? null,
         cajeroNombre: user?.email ?? null,
         tableOrderId: quedanDespues > 0 ? null : activeBill.id,

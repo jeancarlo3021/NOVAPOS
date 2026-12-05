@@ -224,8 +224,17 @@ globalThis.fetch = async (url, init = {}) => {
     return respuesta({ ok: true });
   }
   if (ruta.includes('/hacienda/emit')) {
-    servidor.emisiones.push(JSON.parse(init.body || '{}'));
-    return respuesta({ clave: '5'.repeat(50), consecutivo: '0'.repeat(20), tipo: '04' });
+    const b = JSON.parse(init.body || '{}');
+    servidor.emisiones.push(b);
+    /* El tipo sale del DOCUMENTO, como en el backend de verdad
+       (`document_type === 'factura_electronica' ? '01' : '04'`). Devolver
+       siempre '04' escondería justo el error de «pido factura y sale
+       tiquete». */
+    const inv = servidor.facturasCreadas.find(x => x.id === b.invoice_id);
+    const tipo = inv?.document_type === 'factura_electronica' ? '01' : '04';
+    /* La clave de 50 dígitos lleva el tipo en las posiciones 29-30. */
+    const clave = '506' + '0'.repeat(26) + tipo + '0'.repeat(19);
+    return respuesta({ clave, consecutivo: '0'.repeat(18) + tipo, tipo });
   }
   if (ruta.includes('/settings/receipt')) return respuesta(configImpresora ?? {});
   if (ruta.includes('/settings')) return respuesta({});

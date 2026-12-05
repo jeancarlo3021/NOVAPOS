@@ -103,7 +103,10 @@ try {
   const iEmit = estado.llamadas.findIndex(x => x.includes('/hacienda/emit'));
   ok(iEmit >= 0, 'la emisión ocurrió');
   const t = textoImpreso();
-  ok(/5{20}/.test(t.replace(/\s/g, '')), 'la clave de Hacienda salió en el papel');
+  /* La clave del servidor falso lleva el tipo en las posiciones 29-30, como la
+     de verdad; se comprueba que los 50 dígitos salieron en el papel. */
+  const soloDigitos = t.replace(/\D/g, '');
+  ok(/5060{26}040{19}/.test(soloDigitos), 'la clave de 50 dígitos salió en el papel');
 } catch (e) { fallas++; console.log(`   ❌ TIRÓ: ${e.message}`); }
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -135,7 +138,6 @@ catch (e) { ok(/caja/i.test(e.message), `lo impide con un mensaje claro: "${e.me
 try { await M.cobrarCuenta(cuenta({ lineas: [] })); ok(false, 'cobró una cuenta vacía'); }
 catch (e) { ok(/líneas|lineas/i.test(e.message), `lo impide: "${e.message}"`); }
 
-console.log(`\n${'='.repeat(60)}\n${corridas - fallas}/${corridas} comprobaciones bien · ${fallas} FALLAS\n`);
 
 // ══════════════════════════════════════════════════════════════════════════
 // SEGUNDA PARTE: comandas, medidas, QZ Tray y el ancho del papel
@@ -264,6 +266,58 @@ reiniciar(); estado.fallar.set('/table-orders', 'red');
   const cerradas = await M.reintentarMesasPorCerrar();
   ok(cerradas.length === 1, `se cerró al reintentar (${JSON.stringify(cerradas)})`);
   ok(M.mesasPorCerrar().length === 0, 'ya no queda ninguna apuntada');
+}
+
+
+// ══════════════════════════════════════════════════════════════════════════
+// TERCERA PARTE: el comprobante electrónico del salón
+// ══════════════════════════════════════════════════════════════════════════
+
+titulo('16. Si el cajero elige FACTURA, sale FACTURA (no tiquete)');
+reiniciar();
+{
+  const r = await M.cobrarCuenta(cuenta({
+    documentType: 'factura_electronica',
+    clienteId: 'c-1', clienteNombre: 'Cliente de Prueba S.A.',
+    clienteCedula: '3101999999', clienteCorreo: 'pruebas@ejemplo.test',
+  }));
+  const inv = servidor.facturasCreadas[0];
+  ok(inv?.document_type === 'factura_electronica',
+     `la factura se guardó como factura_electronica (${inv?.document_type})`);
+  const clave = String(servidor.emisiones.length ? r.invoice && '' : '');
+  const t = textoImpreso();
+  ok(/FACTURA ELECTRONICA/i.test(t), 'el papel dice FACTURA ELECTRONICA, no TIQUETE');
+  ok(!/TIQUETE ELECTRONICO/i.test(t), 'y no dice tiquete en ninguna parte');
+}
+
+titulo('17. El papel de la factura trae todo lo de Hacienda');
+reiniciar();
+{
+  await M.cobrarCuenta(cuenta({
+    documentType: 'factura_electronica',
+    clienteId: 'c-1', clienteNombre: 'Cliente de Prueba S.A.',
+    clienteCedula: '3101999999', clienteCorreo: 'pruebas@ejemplo.test',
+  }));
+  const t = textoImpreso().replace(/\s+/g, ' ');
+  ok(/FACTURA ELECTRONICA/.test(t), 'el tipo de comprobante');
+  ok(/Consecutivo/i.test(t), 'el consecutivo');
+  ok(/506 ?0{10}/.test(t) || /506\s*0/.test(t), 'la clave de Hacienda');
+  ok(/Cliente de Prueba/.test(t), 'el nombre del receptor');
+  ok(/Cedula: ?3101999999/.test(t), 'LA CEDULA del receptor (lo que faltaba)');
+  ok(/pruebas@ejemplo\.test/.test(t), 'el correo al que se le manda');
+  ok(/MH-DGT-RES-0027-2024/.test(t), 'la leyenda de la resolución de Hacienda');
+  ok(/Mesa 7/.test(t), 'y la mesa, que es lo que el negocio necesita');
+}
+
+titulo('18. El tiquete electrónico (04) también trae lo suyo');
+reiniciar();
+{
+  await M.cobrarCuenta(cuenta({ documentType: 'tiquete_electronico' }));
+  const t = textoImpreso().replace(/\s+/g, ' ');
+  ok(/TIQUETE ELECTRONICO/.test(t), 'dice TIQUETE ELECTRONICO');
+  ok(/MH-DGT-RES-0027-2024/.test(t), 'con la leyenda de la resolución');
+  const inv = servidor.facturasCreadas[0];
+  ok(inv?.document_type === 'tiquete_electronico', `guardado como tiquete (${inv?.document_type})`);
 }
 
 console.log(`\n${'='.repeat(60)}\n${corridas - fallas}/${corridas} comprobaciones bien · ${fallas} FALLAS\n`);
