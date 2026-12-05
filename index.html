@@ -54,6 +54,36 @@
         font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; color: #0F766E;
       }
     </style>
+    <script>
+      /*
+       * DENTRO DE LA APP INSTALADA, DERECHO AL LOGIN.
+       *
+       * El APK ya arranca en /login (capacitor.config.ts → appStartPath), pero a
+       * la raíz se llega igual desde adentro: al cerrar sesión, al recargar, o
+       * porque el WebView se guardó la última dirección. Y la raíz es esta
+       * página, la de venta. El cajero que cierra sesión se topaba con la
+       * publicidad del sistema que ya compró.
+       *
+       * Va acá arriba y no solo en el JavaScript de la página porque abajo hay
+       * contenido de respaldo que se pinta antes de que cargue el módulo: desde
+       * el `head` el cambio ocurre sin que se vea el parpadeo.
+       *
+       * Se pregunta SOLO por el puente de Capacitor. Es tentador mirar también
+       * el «wv» del agente de usuario, que llegaría antes —pero ese «wv» lo
+       * tienen todos los navegadores incrustados de Android, incluidos los de
+       * WhatsApp y Facebook. O sea que el cliente que toca el enlace que le
+       * mandaron por WhatsApp caería en la pantalla de entrar en vez de la
+       * página que le explica qué es esto. Eso es perder la venta para ahorrar
+       * un parpadeo.
+       */
+      try {
+        if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
+          /* `replace` y no `href`: la página de venta no queda en el historial,
+             así el botón de atrás del teléfono no la trae de vuelta. */
+          window.location.replace('/login');
+        }
+      } catch (e) { /* sin puente: es un navegador normal, se sigue de largo */ }
+    </script>
   </head>
   <body>
     <div id="landing">
