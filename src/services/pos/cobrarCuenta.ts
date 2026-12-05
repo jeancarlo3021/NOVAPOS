@@ -238,17 +238,34 @@ export async function cobrarCuenta(p: ParamsCobro): Promise<ResultadoCobro> {
     } as any, tenantId);
   };
 
-  /** Cerrar la mesa. Nunca tumba el cobro: la venta ya está hecha. */
+  /**
+   * Cerrar la mesa. Nunca tumba el cobro: la venta ya está hecha.
+   *
+   * ── LO QUE PASABA CUANDO ESTO FALLABA ──────────────────────────────────────
+   * La mesa se quitaba de la pantalla y el mesero leía «Cobrado». Pero en la
+   * base la cuenta seguía ABIERTA, y el salón se refresca cada 20 segundos
+   * contra la base: la mesa volvía a pintarse roja sola, con una cuenta ya
+   * cobrada adentro. Desde el mostrador eso se ve como «la mesa no se libera».
+   *
+   * Ahora se intenta dos veces, y si tampoco, la mesa queda APUNTADA para
+   * cerrarla después: el salón reintenta en cada refresco. La venta está hecha,
+   * así que cerrar la mesa no es opcional —es algo que falta hacer, no algo que
+   * se perdió—.
+   */
   const cerrarMesa = async (invoiceId: string | null) => {
     if (!tableOrderId) return undefined;
-    try {
-      const { tableOrdersService } = await import('@/services/tables/tableOrdersService');
-      await tableOrdersService.close(tableOrderId, invoiceId);
-      return undefined;
-    } catch (e) {
-      console.warn('[cobro] no se pudo cerrar la cuenta de la mesa:', e);
-      return 'La venta se cobró, pero la mesa quedó marcada como ocupada. Liberala a mano.';
+    const { tableOrdersService } = await import('@/services/tables/tableOrdersService');
+    for (const intento of [1, 2]) {
+      try {
+        await tableOrdersService.close(tableOrderId, invoiceId);
+        return undefined;
+      } catch (e) {
+        console.warn(`[cobro] intento ${intento}: no se pudo cerrar la mesa`, e);
+        if (intento === 1) await new Promise(r => setTimeout(r, 600));
+      }
     }
+    apuntarMesaPorCerrar(tableOrderId, invoiceId);
+    return 'La venta se cobró. La mesa se está liberando: si sigue en rojo en un minuto, avisá.';
   };
 
   /** Sin conexión: la venta va a la cola y se sube al reconectar. */
@@ -374,6 +391,60 @@ export async function cobrarCuenta(p: ParamsCobro): Promise<ResultadoCobro> {
     if (esDeRed(e)) return cobrarEnCola();
     throw e;
   }
+}
+
+/**
+ * LAS MESAS QUE QUEDARON SIN CERRAR, apuntadas en el aparato.
+ *
+ * Una cuenta cobrada cuya mesa no se pudo cerrar en la base es una mesa que va
+ * a volver a pintarse roja en el próximo refresco. Se apunta acá y el salón la
+ * reintenta: ver `reintentarMesasPorCerrar`.
+ */
+const LLAVE_POR_CERRAR = 'novapos_mesas_por_cerrar';
+
+type MesaPendiente = { id: string; invoiceId: string | null; desde: string };
+
+function leerPorCerrar(): MesaPendiente[] {
+  try {
+    const raw = localStorage.getItem(LLAVE_POR_CERRAR);
+    const v = raw ? JSON.parse(raw) : [];
+    return Array.isArray(v) ? v : [];
+  } catch { return []; }
+}
+
+function escribirPorCerrar(xs: MesaPendiente[]): void {
+  try { localStorage.setItem(LLAVE_POR_CERRAR, JSON.stringify(xs)); }
+  catch { /* cuota llena */ }
+}
+
+function apuntarMesaPorCerrar(id: string, invoiceId: string | null): void {
+  const xs = leerPorCerrar().filter(x => x.id !== id);
+  xs.push({ id, invoiceId, desde: new Date().toISOString() });
+  escribirPorCerrar(xs);
+}
+
+/** Los ids de mesas cobradas que todavía no se pudieron cerrar en la base. */
+export function mesasPorCerrar(): string[] {
+  return leerPorCerrar().map(x => x.id);
+}
+
+/**
+ * Reintenta cerrar las mesas apuntadas. Devuelve los ids que ya quedaron.
+ *
+ * Lo llama el salón antes de cada refresco: es el único lugar que se entera de
+ * que hay conexión de nuevo.
+ */
+export async function reintentarMesasPorCerrar(): Promise<string[]> {
+  const xs = leerPorCerrar();
+  if (xs.length === 0) return [];
+  const { tableOrdersService } = await import('@/services/tables/tableOrdersService');
+  const listos: string[] = [];
+  for (const x of xs) {
+    try { await tableOrdersService.close(x.id, x.invoiceId); listos.push(x.id); }
+    catch { /* sigue pendiente para la próxima */ }
+  }
+  if (listos.length) escribirPorCerrar(xs.filter(x => !listos.includes(x.id)));
+  return listos;
 }
 
 export default cobrarCuenta;

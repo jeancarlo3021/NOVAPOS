@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Receipt, Grid as GridIcon, ArrowLeft, Printer, Ban, Lock, Unlock, CalendarClock, Zap } from 'lucide-react';
 import { useTenantId } from '@/hooks/useTenant';
@@ -405,7 +405,15 @@ export function BillingDashboard() {
       // Cuentas desde la BASE: es lo que ven todos los dispositivos.
       try {
         const fresh = await billingService.fetch(tenantId);
-        if (!cancelled) setBills(fresh);
+        /* Las mesas cobradas que quedaron sin cerrar en la base: se reintenta
+           cerrarlas y no se muestran, aunque la base las dé por abiertas. */
+        let cobradas: string[] = [];
+        try {
+          const { reintentarMesasPorCerrar, mesasPorCerrar } = await import('@/services/pos/cobrarCuenta');
+          await reintentarMesasPorCerrar();
+          cobradas = mesasPorCerrar();
+        } catch { /* se reintenta en el refresco */ }
+        if (!cancelled) setBills(cobradas.length ? fresh.filter(b => !cobradas.includes(b.id)) : fresh);
       } catch { /* offline: sigue con el caché */ }
     })();
     return () => { cancelled = true; };
@@ -418,7 +426,23 @@ export function BillingDashboard() {
     const iv = setInterval(async () => {
       // No pisamos lo que el usuario está editando en este momento.
       if (selectedSpotId) return;
-      try { setBills(await billingService.fetch(tenantId)); } catch { /* ignore */ }
+      /**
+       * Antes de traer las cuentas, se reintenta cerrar las mesas que se
+       * cobraron y no se pudieron cerrar en la base. Si no, el refresco las
+       * trae abiertas y la mesa se vuelve a pintar roja con una cuenta ya
+       * cobrada adentro: «la mesa no se libera».
+       */
+      let cobradas: string[] = [];
+      try {
+        const { reintentarMesasPorCerrar, mesasPorCerrar } = await import('@/services/pos/cobrarCuenta');
+        await reintentarMesasPorCerrar();
+        cobradas = mesasPorCerrar();
+      } catch { /* sin conexión: se reintenta en el próximo */ }
+      try {
+        const fresh = await billingService.fetch(tenantId);
+        /* Lo que sigue pendiente de cerrar NO se muestra: está cobrado. */
+        setBills(cobradas.length ? fresh.filter(b => !cobradas.includes(b.id)) : fresh);
+      } catch { /* ignore */ }
     }, 20_000);
     return () => clearInterval(iv);
   }, [tenantId, selectedSpotId]);
@@ -921,6 +945,34 @@ export function BillingDashboard() {
   }, [activeBill]);
 
   const volverAlMapa = () => salirDeLaMesa();
+
+  /**
+   * LA CUENTA VACÍA SE DESCARTA POR CUALQUIER SALIDA, no solo por «Mapa».
+   *
+   * El botón de volver llama a `salirDeLaMesa`, pero del salón se sale por
+   * varios lados: la pestaña de otra zona, el toque en el fondo del mapa, el
+   * botón de atrás del navegador, un aviso de otra mesa. Por ahí la cuenta
+   * vacía quedaba viva, y aunque no pinte la mesa de rojo —una mesa sin pedido
+   * sigue disponible— sí quedaba una cuenta fantasma en la lista de abiertas.
+   *
+   * Esto vigila la selección: cuando se deja de estar en una mesa, si esa mesa
+   * no tenía ni un plato, su cuenta se borra. Da igual por dónde se salió.
+   */
+  const mesaAnterior = useRef<string | null>(null);
+  useEffect(() => {
+    const previa = mesaAnterior.current;
+    mesaAnterior.current = selectedSpotId;
+    if (!previa || previa === selectedSpotId) return;
+    const vacia = bills.find(b =>
+      b.status === 'open' && b.items.length === 0 && b.spots.some(sp => sp.id === previa));
+    if (!vacia) return;
+    setBills(prev => prev.filter(b => b.id !== vacia.id));
+    void billingService.remove(vacia.id).catch(() => { /* nunca se subió */ });
+    // `bills` a propósito fuera: esto reacciona al CAMBIO DE MESA, no a que se
+    // agregue un plato. Con `bills` dentro, se borraría la cuenta en el momento
+    // en que se le quita la última línea estando adentro.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedSpotId]);
 
   /**
    * PONER UN DESCUENTO a la cuenta.
