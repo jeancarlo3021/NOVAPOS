@@ -86,11 +86,24 @@ export function BluetoothReconnectButton() {
   }, [check]);
 
   /** Cerrar = callar dos minutos, no callar hasta mañana. */
+  /**
+   * CERRARLO LO QUITA DE LA VISTA, NO LO APAGA.
+   *
+   * Antes callaba dos minutos —diez si ya había fallado—, y eso estaba pensado
+   * para no hostigar al cajero. Pero el saldo es al revés: la impresora
+   * desconectada es el problema que hay que resolver, y mientras no se
+   * resuelva, callarla deja al negocio cobrando sin que salga un papel y sin
+   * nada que lo recuerde. Treinta segundos alcanzan para terminar el cobro que
+   * se está haciendo; después vuelve.
+   *
+   * Vuelve sin trabar nada: es una tarjeta en la esquina, no un modal. Eso es
+   * lo que hace que insistir sea razonable.
+   */
   const callar = useCallback(() => {
-    calladaHasta.current = Date.now() + (fallo ? 10 : 2) * 60_000;
+    calladaHasta.current = Date.now() + 30_000;
     setDismissed(true);
     setDisconnected(false);
-  }, [fallo]);
+  }, []);
 
   const reconnect = async () => {
     if (!tenantId) return;
@@ -169,7 +182,8 @@ export function BluetoothReconnectButton() {
               <p className="text-white/90 text-[11px] leading-snug mt-0.5">
                 {fallo
                   ? (motivo || 'No engancha. Revisá que esté encendida y cerca.')
-                  : 'Se puede seguir cobrando: el tiquete se reimprime después.'}
+                  : 'Se puede seguir cobrando: el tiquete se reimprime después. '
+                    + 'Este aviso vuelve mientras siga desconectada.'}
               </p>
             )}
             {!ok && (
@@ -179,7 +193,7 @@ export function BluetoothReconnectButton() {
                              disabled:opacity-60 rounded-lg py-1.5 text-xs font-black">
                   <Bluetooth size={13} /> Reconectar
                 </button>
-                <button onClick={callar}
+                <button onClick={callar} title="Seguir sin imprimir (vuelve a avisar)"
                   className="px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold">
                   <X size={14} />
                 </button>
