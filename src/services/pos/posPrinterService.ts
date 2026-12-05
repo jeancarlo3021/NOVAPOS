@@ -622,9 +622,23 @@ export class POSPrinterService {
     this.clearConfigCache();
   }
 
-  /** Sobrepone la config de impresora LOCAL sobre la del tenant. */
+  /**
+   * Sobrepone la config de impresora LOCAL sobre la del tenant.
+   *
+   * CON UNA EXCEPCIÓN: una lista de impresoras VACÍA en el aparato no pisa la
+   * del negocio. Un equipo sin ninguna impresora configurada no tiene nada que
+   * decir, y la del negocio es mejor que nada.
+   *
+   * Sin esto, un aparato al que se le guardó `printers: []` —cosa que pasó:
+   * una pantalla a medio cargar lo escribió— quedaba sin poder imprimir
+   * AUNQUE el negocio tuviera su lista bien puesta, y no había forma de
+   * arreglarlo desde el servidor: había que ir a ese equipo. Esa es
+   * precisamente la situación en la que uno no puede ir.
+   */
   private applyLocalPrinter(cfg: ReceiptConfig, tenantId: string): ReceiptConfig {
-    const merged: ReceiptConfig = { ...cfg, ...this.getLocalPrinterConfig(tenantId) };
+    const local: any = { ...this.getLocalPrinterConfig(tenantId) };
+    if (Array.isArray(local.printers) && local.printers.length === 0) delete local.printers;
+    const merged: ReceiptConfig = { ...cfg, ...local };
     // Anchos viejos (56, 80) o sin guardar → el que realmente cabe en el papel.
     if (!formatoHoja(merged)) merged.paperWidth = anchoEnCaracteres(merged.paperWidth);
     return merged;
