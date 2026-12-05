@@ -135,10 +135,10 @@ async function wsResponde(puerto: number, host = 'localhost'): Promise<{ ok: boo
  * sin forma de salir, con la mesa sin liberar. Es el «se queda pegado» de
  * siempre.
  *
- * Más abajo ya había un plazo de 8 segundos (`conPlazo`) para el paso
- * SIGUIENTE —conectar el socket—, pero este, que va antes, se había quedado
- * afuera. Encontrado con el banco de pruebas del restaurante: el cobro no
- * volvía en 25 segundos.
+ * Este plazo es el ÚNICO que quedó, y es el que corresponde: acá no hay ninguna
+ * persona a la que esperar —es un archivo que se baja— y era el único paso que
+ * podía quedarse colgado para siempre. Encontrado con el banco de pruebas del
+ * restaurante: el cobro no volvía en 25 segundos.
  *
  * Seis segundos: si el archivo sale del propio servidor de la app, llega en
  * milisegundos; si en seis segundos no llegó, no va a llegar. Y se recuerda que
@@ -491,37 +491,69 @@ export function qzConnect(certificate?: string): Promise<void> {
   const intento = intentoVivo ?? qzConnectOnce(cert);
   if (!intentoVivo) {
     intentoVivo = intento;
-    void intento.then(() => { intentoVivo = null; }, () => { intentoVivo = null; });
+    /**
+     * Acá se apunta si QZ está o no, que es lo que de verdad ahorra la espera.
+     *
+     * Con la computadora de las impresoras apagada, el cliente de QZ se arrastra
+     * por hasta dieciséis sockets y un DNS que no responde. Pagar eso en CADA
+     * venta sería insoportable, así que un rechazo de verdad se recuerda veinte
+     * segundos y durante ese rato se contesta que no hay QZ sin volver a
+     * intentarlo. Un éxito lo borra.
+     *
+     * Ojo: lo apunta el RECHAZO, nunca un plazo que se nos agotó. Esa era la
+     * confusión que dejaba al cajero sin imprimir justo después de dar el
+     * permiso.
+     */
+    void intento.then(
+      () => { intentoVivo = null; sinQzHasta = 0; },
+      () => { intentoVivo = null; sinQzHasta = Date.now() + MEMORIA_SIN_QZ_MS; },
+    );
   }
-  connectInFlight = conPlazo(intento).finally(() => { connectInFlight = null; });
+  /**
+   * SIN PLAZO. ESPERA LO QUE HAGA FALTA, COMO ANTES.
+   *
+   * Acá había un plazo de 8 segundos que puse yo el 4 de diciembre, y fue un
+   * error: el paso que estaba cortando es el que espera a una PERSONA. Sin
+   * firma, QZ Tray saca un cuadro en pantalla pidiendo permiso, y nadie lo
+   * encuentra, lo lee y lo toca en ocho segundos la primera vez del día. Antes
+   * de ese plazo, esto esperaba sin apuro y el tiquete salía. Funcionaba.
+   *
+   * Lo que el plazo quería arreglar era otra cosa: cuando la computadora de las
+   * impresoras está APAGADA, el cliente de QZ prueba dos nombres por cuatro
+   * puertos con reintento —hasta dieciséis sockets— y `localhost.qz.io`
+   * necesita DNS, que sin internet se espera el tiempo completo del resolvedor.
+   * Eso se siente como «dura mucho en cargar».
+   *
+   * Pero cortar a los ocho segundos cambió un negocio que a veces espera por un
+   * negocio que a veces NO IMPRIME, y eso es peor: la espera molesta, el tiquete
+   * que no sale es una venta sin comprobante. Entre las dos, la espera.
+   *
+   * Lo que SÍ se queda con plazo es la carga del cliente de QZ
+   * (`PLAZO_SCRIPT_MS`), porque ahí no hay ninguna persona a la que esperar y
+   * era el único paso que podía quedarse colgado para siempre.
+   */
+  connectInFlight = intento.finally(() => { connectInFlight = null; });
   return connectInFlight;
 }
 
 /**
- * CUÁNTO SE ESPERA A QZ TRAY, Y CUÁNTO SE RECUERDA QUE NO ESTÁ.
+ * CUÁNTO SE RECUERDA QUE QZ NO ESTÁ.
  *
- * El cliente de QZ prueba, por cada intento, dos nombres («localhost» y
- * «localhost.qz.io») por cuatro puertos, con un reintento interno: hasta
- * dieciséis sockets. En HTTP además se repite todo en `ws://`. Si la
- * computadora de las impresoras está apagada —o QZ Tray no está instalado—
- * ninguno falla rápido: `localhost.qz.io` necesita DNS, y sin internet eso se
- * espera el tiempo completo del resolvedor. De ahí el «a veces dura mucho en
- * cargar»: no es que cargue lento, es que está esperando a algo que no existe.
+ * Con la computadora de las impresoras apagada, el cliente de QZ prueba dos
+ * nombres por cuatro puertos con reintento —hasta dieciséis sockets— y
+ * `localhost.qz.io` necesita DNS, que sin internet se espera el tiempo completo
+ * del resolvedor. Volver a pagar eso en cada venta sería insoportable.
  *
- * Dos cosas lo acotan:
+ * Son veinte segundos: lo suficiente para que una ronda de ventas no se trabe,
+ * y lo bastante poco para que quien acaba de encender QZ Tray no tenga que
+ * esperar un minuto. Un «Reconectar» a mano lo borra: si la persona lo tocó, es
+ * porque acaba de arreglar algo y quiere que se pruebe YA.
  *
- *  · UN PLAZO para todo el intento. Pasados los 8 segundos se contesta que no
- *    hay QZ. El socket que haya quedado a medio abrir se recoge en el intento
- *    siguiente, que ya sabe cerrarlo (ver `estadoTrabado`).
- *
- *  · MEMORIA CORTA de que no está. Sin ella, cada pantalla que pregunta y cada
- *    venta que imprime vuelven a pagar los 8 segundos completos. Son 20: lo
- *    suficiente para que una ronda de ventas no se trabe, y lo bastante poco
- *    para que quien acaba de encender QZ Tray no tenga que esperar un minuto.
- *    Un «Reconectar» a mano la borra: si la persona lo tocó, es porque acaba de
- *    arreglar algo y quiere que se pruebe YA.
+ * Acá hubo también un PLAZO de 8 segundos para la conexión. Se quitó: el paso
+ * que cortaba es el que espera a una persona tocando «Permitir» en el cuadro de
+ * QZ, y cortarlo cambiaba un sistema que a veces espera por uno que a veces no
+ * imprime. Ver `qzConnect`.
  */
-const PLAZO_CONEXION_MS = 8000;
 const MEMORIA_SIN_QZ_MS = 20000;
 let sinQzHasta = 0;
 
@@ -542,37 +574,6 @@ export function qzSeSabeQueNoEsta(): boolean {
     if (getQZ().websocket.isActive()) { sinQzHasta = 0; return false; }
   } catch { /* sin cliente de QZ cargado: la memoria manda */ }
   return true;
-}
-
-function conPlazo(p: Promise<void>): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    const t = setTimeout(() => {
-      /**
-       * AGOTARSE EL PLAZO NO ES «QZ NO ESTÁ».
-       *
-       * Antes acá se marcaba `sinQzHasta`, o sea «no hay QZ, no preguntes por
-       * 20 segundos». Pero el caso más común de que esto tarde no es que no
-       * haya QZ: es que QZ está esperando que alguien toque «Permitir». Marcarlo
-       * dejaba al cajero sin poder imprimir justo después de dar el permiso.
-       *
-       * «No está» solo lo dice un rechazo DE VERDAD, abajo: el socket que no
-       * abre porque la computadora está apagada o QZ está cerrado.
-       */
-      reject(new Error(
-        `QZ Tray no contestó en ${Math.round(PLAZO_CONEXION_MS / 1000)} segundos. `
-        + 'Si aparece un cuadro de QZ pidiendo permiso, tocá «Permitir» y volvé a '
-        + 'cobrar. Si no aparece nada, QZ puede estar cerrado o la computadora de '
-        + 'las impresoras apagada.'));
-    }, PLAZO_CONEXION_MS);
-    p.then(
-      () => { clearTimeout(t); sinQzHasta = 0; resolve(); },
-      (e) => {
-        clearTimeout(t);
-        sinQzHasta = Date.now() + MEMORIA_SIN_QZ_MS;
-        reject(e);
-      },
-    );
-  });
 }
 
 async function qzConnectOnce(certificate?: string): Promise<void> {

@@ -55,16 +55,35 @@ comoCornelio();
 titulo('B. La persona tarda 12 s en darle a «Permitir» (QZ sin firma)');
 comoCornelio(); qz.demoraConexion = 12;
 {
+  /* Lo que se exige es lo de ANTES del 4 de diciembre: espera lo que haga
+     falta y el tiquete sale. La PRIMERA venta, no la segunda. */
   const r1 = await imprimir();
-  console.log(`   1ª venta: ${r1.ok ? 'imprimió' : `falló en ${r1.seg.toFixed(1)}s → "${r1.msg}"`}`);
-  // Ya dio el permiso: el canal quedó abierto y la pantalla dice «conectado».
-  console.log(`   ¿el canal quedó vivo? ${qz._activo}  ·  ¿la app dice conectado? ${M.qzIsConnected()}`);
-  // Y ahora vuelve a intentar, como haría el cajero.
-  qz.demoraConexion = 0;
+  console.log(`   1ª venta: ${r1.ok ? `imprimió a los ${r1.seg.toFixed(1)}s` : `falló en ${r1.seg.toFixed(1)}s → "${r1.msg}"`}`);
+  ok(r1.ok, 'la PRIMERA venta imprime, aunque la persona tarde en dar el permiso');
+  ok(qz.trabajos.length === 1, `el tiquete salió (${qz.trabajos.length})`);
+  if (!r1.ok) console.log(`   ⚠ ${qz._log.join('\n     ')}`);
+}
+
+titulo('B2. La persona tarda 40 s (se fue a atender a alguien y volvió)');
+comoCornelio(); qz.demoraConexion = 40;
+{
+  const r = await imprimir();
+  ok(r.ok, `imprime igual a los ${r.seg.toFixed(1)}s (no se rinde a mitad de camino)`);
+}
+
+titulo('B3. La computadora de las impresoras está APAGADA');
+comoCornelio();
+{
+  /* El socket no abre nunca. Eso sí tiene que fallar, y rápido en la segunda
+     venta: para eso está la memoria de 20 segundos. */
+  globalThis.window.qz.websocket.connect = async () => {
+    await new Promise(r => setTimeout(r, 300));
+    throw new Error('Unable to establish connection with QZ');
+  };
+  const r1 = await imprimir();
+  ok(!r1.ok, `la 1ª venta avisa (${r1.seg.toFixed(1)}s): "${(r1.msg ?? '').slice(0,54)}…"`);
   const r2 = await imprimir();
-  console.log(`   2ª venta: ${r2.ok ? 'imprimió' : `falló en ${r2.seg.toFixed(1)}s → "${r2.msg}"`}`);
-  ok(r2.ok, 'el segundo intento SÍ imprime (si no, queda trabado)');
-  if (!r2.ok) console.log(`   ⚠ ${qz._log.join('\n     ')}`);
+  ok(!r2.ok && r2.seg < 0.2, `la 2ª no vuelve a esperar: falla en ${r2.seg.toFixed(2)}s`);
 }
 
 titulo('C. El cajero BLOQUEÓ el permiso de listar impresoras');

@@ -50,12 +50,17 @@ Ahí se reprodujo el «dice reconectado y no imprime»: ver la cuarta falla abaj
    ni «cargó» ni «falló», y la pantalla del cobro no vuelve nunca. Prueba 12.
 3. **Una impresora de cocina sin nombre tumbaba la comanda** con un TypeError.
    Prueba 10b.
-4. **«Dice reconectado y no imprime» con QZ Tray.** Sin firma, QZ pide permiso
-   en pantalla y lo concede una persona, que tarda más de los 8 segundos de
-   plazo. El intento quedaba huérfano: el cajero tocaba «Permitir», el canal se
-   abría, la pantalla decía CONECTADO, y la venta siguiente abría OTRO intento
-   que cerraba el socket recién autorizado — mientras el plazo había marcado «acá
-   no hay QZ» por 20 segundos, así que contestaba «QZ Tray no está instalado» sin
-   intentarlo. Con todo prendido y el permiso ya dado. `qz.mjs` prueba B: antes
-   la primera venta fallaba a los 8 s y la segunda al instante; ahora la segunda
-   imprime.
+4. **«Dice reconectado y no imprime» con QZ Tray — y la causa era mía.** El 4 de
+   diciembre le puse a la conexión un plazo de 8 segundos (commit `30697ae`).
+   Ese plazo cortaba el paso que espera a una PERSONA: sin firma, QZ saca un
+   cuadro pidiendo permiso, y nadie lo encuentra, lo lee y lo toca en ocho
+   segundos. El cajero tocaba «Permitir», el canal se abría, la pantalla decía
+   CONECTADO —de ahí el nombre de la queja— y la venta siguiente abría OTRO
+   intento que cerraba el socket recién autorizado, mientras el plazo había
+   marcado «acá no hay QZ» por 20 segundos.
+
+   **El plazo se quitó.** La conexión vuelve a esperar lo que haga falta, como
+   antes del 4 de diciembre. Lo que protege de la espera larga cuando la
+   computadora está apagada no es cortar la conexión, es recordar veinte
+   segundos que QZ no contestó: así solo la primera venta la paga.
+   `qz.mjs` pruebas B (12 s), B2 (40 s) y B3 (computadora apagada).
