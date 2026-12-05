@@ -9,3 +9,4 @@ export {
   qzIsAvailable, qzConnect, qzPrintUSB, qzSeSabeQueNoEsta, qzOlvidarQueNoEsta,
   qzOlvidarImpresoras, qzIsConnected,
 } from '@/services/pos/qzTrayService';
+export { aperturaAutomatica } from '@/services/pos/posPrinterService';

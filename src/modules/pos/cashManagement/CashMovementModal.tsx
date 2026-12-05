@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { ArrowDownCircle, ArrowUpCircle, X, Check } from 'lucide-react';
 import { cashMovementsService } from '@/services/cashManagement/cashManagementService';
 import { AutorizacionPinModal, type Autorizador } from '@/components/AutorizacionPinModal';
+import { posPrinterService } from '@/services/pos/posPrinterService';
 import { useSettings } from '@/hooks/useSettings';
 
 interface Props {
@@ -107,6 +108,26 @@ export const CashMovementModal: React.FC<Props> = ({
            `createMovement`. */
         pin,
       );
+
+      /**
+       * Y SE ABRE EL CAJÓN.
+       *
+       * Una entrada o una salida de efectivo es, por definición, meter o sacar
+       * plata de la gaveta: registrarla sin abrirla deja al cajero con el
+       * billete en la mano y la gaveta cerrada. Se abría sola al cobrar y con
+       * el botón «Cajón», pero acá no, que es donde el movimiento ES el
+       * dinero.
+       *
+       * Como el botón a mano y no como la apertura automática de una venta: el
+       * cajero acaba de pedir esto, así que no se le pregunta al ajuste de
+       * «abrir sola». Si el negocio no tiene gaveta, la llamada devuelve
+       * `false` y no pasa nada.
+       *
+       * Va DESPUÉS de guardar y sin esperar: si la impresora está apagada, el
+       * movimiento ya quedó registrado, que es lo que no se puede perder.
+       */
+      void posPrinterService.openCashDrawer(tenantId).catch(() => { /* sin gaveta */ });
+
       onSuccess();
     } catch (err: any) {
       setError(err.message || 'Error al registrar movimiento');

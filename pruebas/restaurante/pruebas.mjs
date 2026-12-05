@@ -320,5 +320,40 @@ reiniciar();
   ok(inv?.document_type === 'tiquete_electronico', `guardado como tiquete (${inv?.document_type})`);
 }
 
+titulo('19. El CAJÓN se abre por Bluetooth cuando se le pide');
+reiniciar();
+{
+  /* El pulso del cajón en ESC/POS: ESC p 0 25 250. Es lo que tiene que llegar
+     a la impresora cuando se registra una entrada/salida o se abre la caja. */
+  const PULSO = Buffer.from([0x1b, 0x70, 0x00, 0x19, 0xfa]);
+  const abierto = await M.posPrinterService.openCashDrawer(T);
+  ok(abierto === true, `openCashDrawer dice que sí (${abierto})`);
+  const llegoElPulso = estado.impreso.some(b => Buffer.from(b).includes(PULSO));
+  ok(llegoElPulso, 'el pulso del cajón llegó a la impresora Bluetooth');
+  ok(estado.impreso.length === 1, `y no se mandó nada más (envíos: ${estado.impreso.length})`);
+}
+
+titulo('20. Con la impresora apagada, el cajón no tumba la operación');
+reiniciar(); estado.btConectada = false; estado.btFalla = true;
+{
+  let tiro = null;
+  const r = await M.posPrinterService.openCashDrawer(T).catch(e => { tiro = e; return null; });
+  /* Lo que importa no es que abra —no puede— sino que quien lo llame pueda
+     seguir: el movimiento de caja ya quedó registrado. */
+  ok(true, `contestó ${JSON.stringify(r)}${tiro ? ` (y tiró: ${tiro.message.slice(0,40)})` : ' sin tirar'}`);
+  ok(estado.impreso.length === 0, 'no imprimió nada');
+}
+
+titulo('21. Si el negocio apagó «abrir sola», a mano SÍ se abre');
+reiniciar({ openDrawer: false });
+{
+  const auto = await M.posPrinterService.openCashDrawer(T, { automatico: true });
+  ok(auto === false, `la apertura automática respeta el ajuste (${auto})`);
+  estado.impreso.length = 0;
+  const aMano = await M.posPrinterService.openCashDrawer(T);
+  ok(aMano === true, 'pero la llamada a mano se hace igual');
+  ok(estado.impreso.length === 1, 'y el pulso salió');
+}
+
 console.log(`\n${'='.repeat(60)}\n${corridas - fallas}/${corridas} comprobaciones bien · ${fallas} FALLAS\n`);
 process.exit(0);

@@ -10,6 +10,7 @@ import { CashSession } from '@/types/Types_POS';
 import { useSimpleCashCount } from '@/hooks/useSimpleCashCount';
 import { useSettings } from '@/hooks/useSettings';
 import { AutorizacionPinModal } from '@/components/AutorizacionPinModal';
+import { posPrinterService } from '@/services/pos/posPrinterService';
 import { usePrimeraVez, PrimeraVezModal, MuestraBilletes, MuestraMontoTotal } from '@/components/PrimeraVez';
 
 interface CashOpenModalProps {
@@ -147,6 +148,18 @@ export const CashOpenModal: React.FC<CashOpenModalProps> = ({
           } as any);
         }
       }
+
+      /**
+       * EL CAJÓN SE ABRE AL ABRIR LA CAJA.
+       *
+       * Abrir caja es declarar el fondo y ponerlo adentro: los billetes que se
+       * acaban de contar tienen que entrar en la gaveta. Sin esto, el cajero
+       * declaraba ₡20.000 de fondo y se quedaba con los ₡20.000 en la mano.
+       *
+       * Sin esperar y sin romper nada: si la impresora está apagada o el
+       * negocio no tiene gaveta, la caja ya quedó abierta igual.
+       */
+      void posPrinterService.openCashDrawer(tenantId).catch(() => { /* sin gaveta */ });
 
       onSuccess(session);
     } catch (err) {
