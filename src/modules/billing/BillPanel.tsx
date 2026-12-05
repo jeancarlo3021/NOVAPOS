@@ -637,7 +637,10 @@ export function BillPanel({
                   <div className="mt-1 ml-1 flex flex-wrap gap-1">
                     {it.modifiers.map((m, i) => (
                       <span key={i} className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-100">
-                        {m.name}{m.price_delta ? ` +${fmt(m.price_delta)}` : ''}
+                        {/* La medida NO lleva el recargo al lado: su precio ya
+                            es el de la línea, y «Shot pequeño −₡2.000» no
+                            significa nada para el mesero. */}
+                        {m.name}{!m.medida && m.price_delta ? ` +${fmt(m.price_delta)}` : ''}
                       </span>
                     ))}
                   </div>

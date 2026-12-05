@@ -53,8 +53,16 @@ const TERMINOS = new Set([
   'rare', 'medium rare', 'medium', 'medium well', 'well done',
 ]);
 
-/** Grupos de modificadores que son de cocción, aunque la opción no lo diga. */
-const GRUPOS_TERMINO = /termino|coccion|punto de|doneness|cocimiento/;
+/**
+ * Grupos de modificadores que se leen PRIMERO y en grande.
+ *
+ * Nació para el término de cocción, pero la clase no es «cocción»: es «esto se
+ * decide antes de empezar y después no se corrige». La MEDIDA de un trago es
+ * exactamente eso: si la barra sirve un shot y el pedido era media botella, no
+ * se arregla echándole más — ya se sirvió, ya se cobró mal, y en licor eso es
+ * plata. Así que la medida se imprime arriba y grande, como el término.
+ */
+const GRUPOS_TERMINO = /termino|coccion|punto de|doneness|cocimiento|medida|tamano|tamaño/;
 
 /**
  * Cómo empieza una exclusión.

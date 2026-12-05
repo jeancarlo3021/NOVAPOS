@@ -187,7 +187,9 @@ export function OrderCatalogModal({ tenantId, onClose, onAdd, embedded = false }
                 name: configProduct.name,
                 unit_price: Number(configProduct.unit_price ?? 0),
                 quantity: qty,
-                modifiers: mods.map(m => ({ group: m.group, name: m.name, price_delta: m.price_delta })),
+                /* `medida` viaja: sin ella el tiquete imprimiría «Shot pequeño
+                   −₡2.000» en vez de «Shot pequeño». */
+                modifiers: mods.map(m => ({ group: m.group, name: m.name, price_delta: m.price_delta, medida: m.medida })),
                 notes: note,
               });
               setConfigProduct(null); setConfigGroups([]);

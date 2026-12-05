@@ -48,6 +48,22 @@ export interface ModifierGroup {
   min_select: number;
   /** 1 = una sola opción. >1 = se pueden elegir varias. */
   max_select: number;
+  /**
+   * CÓMO SE LEE EL PRECIO DE LAS OPCIONES.
+   *
+   *   'delta'  → suma al precio del plato: «+ queso ₡500».
+   *   'medida' → ES el precio de la línea: «shot ₡1.500», «botella ₡16.000».
+   *
+   * Lo segundo es cómo se vende en una barra: el mismo ron en cinco tamaños,
+   * cada uno con su precio, ninguno recargo del otro.
+   *
+   * Ojo con el truco de adentro: al elegir una medida, lo que viaja en
+   * `price_delta` de la opción elegida es `precio − precioBase`, para que todas
+   * las cuentas que ya existen —el carrito, el tiquete, la comanda, el reporte—
+   * sigan sumando igual y den exactamente el precio de la medida. Así esto no
+   * tocó ninguna de las siete fórmulas de precio que hay en el sistema.
+   */
+  price_mode?: 'delta' | 'medida';
   sort_order?: number;
   modifiers: Modifier[];
 }
@@ -57,6 +73,9 @@ export interface SelectedModifier {
   group: string;
   name: string;
   price_delta: number;
+  /** Es una MEDIDA (el tamaño del trago), no un extra. Para no imprimir
+   *  «−₡2.000» al lado de «Shot pequeño», que no significa nada para nadie. */
+  medida?: boolean;
 }
 
 export const modifiersService = {

@@ -15,6 +15,9 @@ export interface BillItemModifier {
   group: string;        // nombre del grupo (ej. "Salsas")
   name: string;         // opción elegida (ej. "Extra queso")
   price_delta: number;  // monto que suma al precio base
+  /** Es la MEDIDA del trago (shot, 1/2, botella), no un extra: su precio ya es
+   *  el de la línea. Ver `price_mode` en modifiersService. */
+  medida?: boolean;
 }
 
 export interface BillItem {

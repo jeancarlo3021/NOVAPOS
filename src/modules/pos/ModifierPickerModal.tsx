@@ -49,6 +49,17 @@ export const ModifierPickerModal: React.FC<Props> = ({ product, groups, basePric
 
   const keyOf = (g: ModifierGroup) => String(g.id ?? g.name);
 
+  /**
+   * ¿ES UN GRUPO DE MEDIDAS? (el tamaño del trago, no un extra)
+   *
+   * En una barra el mismo ron se vende en shot, 1/4, 1/2 y botella, y cada
+   * tamaño tiene su precio: ₡1.500, ₡5.000, ₡9.000, ₡16.000. No son recargos
+   * uno del otro. Así que en estos grupos el número de la opción ES el precio
+   * de la línea, y se muestra tal cual.
+   */
+  const esMedida = (g: ModifierGroup) => g.price_mode === 'medida';
+  const grupoDeMedidas = groups.find(esMedida) ?? null;
+
   const toggle = (g: ModifierGroup, name: string) => {
     const k = keyOf(g);
     setPicked(prev => {
@@ -66,11 +77,27 @@ export const ModifierPickerModal: React.FC<Props> = ({ product, groups, basePric
     for (const g of groups) {
       for (const name of picked[keyOf(g)] ?? []) {
         const m = g.modifiers.find(x => x.name === name);
-        out.push({ group: g.name, name, price_delta: Number(m?.price_delta ?? 0) });
+        const precio = Number(m?.price_delta ?? 0);
+        /**
+         * El truco que hace que esto no toque ninguna fórmula de precio.
+         *
+         * Hay siete lugares en el sistema que calculan «precio base + suma de
+         * los modificadores»: el carrito del POS, la cuenta del restaurante, la
+         * venta rápida, el panel de mesas, el pedido del agente… Si la medida
+         * trajera su precio como absoluto, habría que cambiar las siete, y la
+         * que se me escapara cobraría mal sin avisar.
+         *
+         * Así que la medida viaja como la DIFERENCIA contra el precio base.
+         * Sumada al base da exactamente el precio de la medida, y las siete
+         * fórmulas siguen intactas.
+         */
+        out.push(esMedida(g)
+          ? { group: g.name, name, price_delta: precio - basePrice, medida: true }
+          : { group: g.name, name, price_delta: precio });
       }
     }
     return out;
-  }, [groups, picked]);
+  }, [groups, picked, basePrice]);
 
   const extraPrice = selected.reduce((s, m) => s + m.price_delta, 0);
   const unit = basePrice + extraPrice;
@@ -90,7 +117,9 @@ export const ModifierPickerModal: React.FC<Props> = ({ product, groups, basePric
           <div className="min-w-0">
             <h2 className="text-lg font-black text-gray-900 truncate">{product.name}</h2>
             <p className="text-xs text-gray-500">
-              {money(basePrice)} base · {groups.length > 0 ? 'elegí los extras' : 'indicaciones para cocina'}
+              {grupoDeMedidas
+                ? `Elegí la medida · desde ${money(basePrice)}`
+                : `${money(basePrice)} base · ${groups.length > 0 ? 'elegí los extras' : 'indicaciones para cocina'}`}
             </p>
           </div>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X size={20} /></button>
@@ -123,18 +152,28 @@ export const ModifierPickerModal: React.FC<Props> = ({ product, groups, basePric
                   {g.modifiers.map(m => {
                     const on = cur.includes(m.name);
                     const full = !on && g.max_select > 1 && cur.length >= g.max_select;
+                    const medida = esMedida(g);
                     return (
                       <button
                         key={m.name}
                         onClick={() => toggle(g, m.name)}
                         disabled={full}
-                        className={`flex items-center justify-between gap-1.5 px-3 py-2 rounded-xl border-2 text-left transition ${
-                          on ? 'border-emerald-500 bg-emerald-50' : 'border-gray-200 hover:border-gray-300'
-                        } ${full ? 'opacity-40 cursor-not-allowed' : ''}`}
+                        className={`flex items-center justify-between gap-1.5 rounded-xl border-2 text-left transition ${
+                          medida ? 'px-3 py-3' : 'px-3 py-2'
+                        } ${on ? 'border-emerald-500 bg-emerald-50' : 'border-gray-200 hover:border-gray-300'}
+                          ${full ? 'opacity-40 cursor-not-allowed' : ''}`}
                       >
                         <span className="flex-1 min-w-0">
-                          <span className="block text-sm font-bold text-gray-800 truncate">{m.name}</span>
-                          {m.price_delta !== 0 && (
+                          <span className={`block font-bold text-gray-800 truncate ${medida ? 'text-base' : 'text-sm'}`}>
+                            {m.name}
+                          </span>
+                          {/* La medida muestra SU precio, no un recargo: es lo que
+                              el cliente va a pagar por ese tamaño. */}
+                          {medida ? (
+                            <span className="block text-sm font-black text-gray-900 tabular-nums">
+                              {money(m.price_delta)}
+                            </span>
+                          ) : m.price_delta !== 0 && (
                             <span className={`block text-[11px] font-black ${m.price_delta > 0 ? 'text-emerald-600' : 'text-blue-600'}`}>
                               {m.price_delta > 0 ? '+' : '−'}{money(Math.abs(m.price_delta))}
                             </span>
@@ -190,7 +229,9 @@ export const ModifierPickerModal: React.FC<Props> = ({ product, groups, basePric
               </button>
             </div>
             <div className="text-right">
-              {extraPrice !== 0 && (
+              {/* Con medida no se desglosa: «₡1.500 − ₡500 extras» no le dice
+                  nada a nadie. El precio de la medida ya está arriba. */}
+              {extraPrice !== 0 && !selected.some(m => m.medida) && (
                 <p className="text-[11px] text-gray-400">
                   {money(basePrice)} {extraPrice > 0 ? '+' : '−'} {money(Math.abs(extraPrice))} extras
                 </p>
@@ -204,7 +245,7 @@ export const ModifierPickerModal: React.FC<Props> = ({ product, groups, basePric
             className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-black disabled:bg-gray-200 disabled:text-gray-400"
           >
             {missing.length > 0
-              ? `Falta elegir: ${missing.map(g => g.name).join(', ')}`
+              ? `Falta elegir: ${missing.map(g => g.name.toLowerCase()).join(', ')}`
               : 'Agregar al carrito'}
           </button>
         </div>

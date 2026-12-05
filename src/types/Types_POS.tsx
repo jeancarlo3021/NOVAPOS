@@ -93,7 +93,7 @@ export interface CartItem {
   notes?: string;
   /** Extras/modificadores elegidos al agregar el plato. El unit_price ya los
    *  incluye; esto queda para mostrarlos e imprimirlos por separado. */
-  modifiers?: Array<{ group: string; name: string; price_delta: number }>;
+  modifiers?: Array<{ group: string; name: string; price_delta: number; medida?: boolean }>;
 }
 
 export interface ShoppingCart {

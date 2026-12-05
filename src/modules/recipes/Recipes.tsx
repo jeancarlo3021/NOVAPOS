@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { BookOpen, Plus, Trash2, X, Loader2, ChefHat, Utensils, RefreshCw, Save, Factory, AlertTriangle, Layers } from 'lucide-react';
+import { BookOpen, Plus, Trash2, X, Loader2, ChefHat, Utensils, RefreshCw, Save, Factory, AlertTriangle, Layers, GlassWater } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import { useTenantId } from '@/hooks/useTenant';
@@ -448,6 +448,49 @@ function RecipeEditor({
   }, [recipe]);
 
   /**
+   * LAS MEDIDAS DEL TRAGO: shot, 1/4, 1/2, botella… cada una con SU precio.
+   *
+   * En una barra el mismo ron se vende en varios tamaños y cada tamaño tiene su
+   * precio —₡1.500 el shot, ₡16.000 la botella—; no son recargos uno del otro.
+   * Por eso acá se escribe el PRECIO de cada medida, no un «+».
+   *
+   * Por debajo se guardan como el grupo de modificadores «Medida», de una sola
+   * opción obligatoria, así que llegan al tiquete, a la comanda y al reporte por
+   * el camino que ya existía.
+   */
+  const [medidas, setMedidas] = useState<Array<{ name: string; price: string }>>([]);
+  const [medidasCargadas, setMedidasCargadas] = useState(false);
+
+  useEffect(() => {
+    if (!recipe?.product_id) { setMedidasCargadas(true); return; }
+    apiFetch<any[]>(`/modifiers?product_id=${recipe.product_id}`)
+      .then(gs => {
+        const g = (gs ?? []).find(x => x?.price_mode === 'medida')
+          ?? (gs ?? []).find(x => String(x?.name ?? '').toLowerCase() === 'medida');
+        setMedidas(((g?.modifiers ?? []) as any[]).map(m => ({
+          name: String(m.name ?? ''), price: String(Number(m.price_delta ?? 0) || ''),
+        })));
+      })
+      .catch(() => { /* sin medidas: se arranca con la lista vacía */ })
+      .finally(() => setMedidasCargadas(true));
+  }, [recipe?.product_id]);
+
+  /** Las que se repiten en toda barra de Costa Rica, para no escribirlas. */
+  const MEDIDAS_SUGERIDAS = ['Shot', 'Shot doble', 'Copa', 'Vaso', '1/4', '1/2', 'Botella', 'Jarra'];
+  const agregarMedida = (name = '') =>
+    setMedidas(prev => prev.some(m => m.name === name && name)
+      ? prev
+      : [...prev, { name, price: '' }]);
+  const patchMedida = (i: number, patch: Partial<{ name: string; price: string }>) =>
+    setMedidas(prev => prev.map((m, k) => k === i ? { ...m, ...patch } : m));
+  const quitarMedida = (i: number) => setMedidas(prev => prev.filter((_, k) => k !== i));
+
+  /** Las que de verdad se pueden guardar: con nombre. */
+  const medidasValidas = medidas
+    .map(m => ({ name: m.name.trim(), price: Number(m.price) || 0 }))
+    .filter(m => m.name);
+
+  /**
    * Cantidad del ingrediente pasada a la unidad en que está costeado el producto.
    *
    * Sin las dos unidades devuelve la cantidad tal cual: es la puerta de
@@ -536,6 +579,9 @@ function RecipeEditor({
       sells: !isSub && sells,
       sale_price: salePrice ? Number(salePrice) : null,
       no_inventory: noInventory,
+      /* Solo se mandan si ya se leyeron las que había: mandar `[]` antes de
+         cargarlas borraría las medidas de una receta que ya las tenía. */
+      ...(medidasCargadas && !isSub && sells ? { medidas: medidasValidas } : {}),
     };
     try {
       if (recipe) await apiFetch(`/recipes/${recipe.id}`, { method: 'PUT', body: JSON.stringify(body) });
@@ -636,6 +682,66 @@ function RecipeEditor({
                         </span>
                       </span>
                     </label>
+
+                    {/* ── MEDIDAS (barra) ─────────────────────────────────── */}
+                    <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3">
+                      <div className="flex items-start gap-2 mb-2">
+                        <GlassWater size={15} className="text-amber-600 shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <p className="text-xs font-black text-gray-800">
+                            Medidas y precios <span className="font-bold text-gray-500">(tragos, porciones)</span>
+                          </p>
+                          <p className="text-[11px] text-gray-500 leading-snug">
+                            Para lo que se vende en varios tamaños: shot, 1/4, 1/2, botella. Cada medida
+                            lleva <b>su precio</b>, no un recargo. En el restaurante, al tocar el trago se
+                            pregunta la medida.
+                          </p>
+                        </div>
+                      </div>
+
+                      {medidas.length > 0 && (
+                        <div className="space-y-1.5 mb-2">
+                          {medidas.map((m, i) => (
+                            <div key={i} className="flex items-center gap-1.5">
+                              <input value={m.name} onChange={e => patchMedida(i, { name: e.target.value })}
+                                placeholder="Shot, 1/2, Botella…"
+                                className="flex-1 min-w-0 px-2.5 py-1.5 text-sm border border-gray-200 rounded-lg outline-none focus:border-amber-400" />
+                              <div className="relative w-28 shrink-0">
+                                <span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-gray-400">₡</span>
+                                <input value={m.price} onChange={e => patchMedida(i, { price: e.target.value })}
+                                  type="number" min="0" step="any" placeholder="0"
+                                  className="w-full pl-5 pr-2 py-1.5 text-sm text-right tabular-nums border border-gray-200 rounded-lg outline-none focus:border-amber-400" />
+                              </div>
+                              <button type="button" onClick={() => quitarMedida(i)}
+                                className="text-gray-300 hover:text-red-500 shrink-0 p-1">
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {MEDIDAS_SUGERIDAS.filter(n => !medidas.some(m => m.name === n)).map(n => (
+                          <button key={n} type="button" onClick={() => agregarMedida(n)}
+                            className="px-2 py-1 rounded-lg border border-amber-200 bg-white text-[11px] font-bold text-amber-800 hover:bg-amber-100">
+                            + {n}
+                          </button>
+                        ))}
+                        <button type="button" onClick={() => agregarMedida()}
+                          className="px-2 py-1 rounded-lg border border-gray-200 bg-white text-[11px] font-bold text-gray-600 hover:bg-gray-50">
+                          + otra
+                        </button>
+                      </div>
+
+                      {medidasValidas.length > 0 && (
+                        <p className="text-[11px] text-gray-500 mt-2">
+                          El precio del plato en la carta queda en{' '}
+                          <b>₡{Math.min(...medidasValidas.map(m => m.price)).toLocaleString('es-CR')}</b>
+                          {' '}— la medida más barata — y cada medida cobra el suyo.
+                        </p>
+                      )}
+                    </div>
 
                     {/* Los extras del plato se editan desde acá: es donde el
                         cocinero ya está. Necesita el producto creado, así que
