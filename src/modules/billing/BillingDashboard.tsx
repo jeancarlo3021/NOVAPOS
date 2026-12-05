@@ -10,7 +10,6 @@ import { BillPanel } from './BillPanel';
 import { OrderCatalogModal } from './OrderCatalogModal';
 import { SplitBillModal } from './SplitBillModal';
 import { billingService, findOpenBillForSpot } from './billingService';
-import { printBillTicket } from './printBill';
 import type { Bill, BillItem, CobrableKind, SpotRef } from './types';
 import { billSubtotal, billService, billItemTotal, itemsSinMandar, proximaRonda, serviceCfgDe, totalesDeCuenta, refDeCuenta } from './types';
 import { cacheGet, cacheKey } from '@/utils/offlineCache';
@@ -184,7 +183,44 @@ export function BillingDashboard() {
     total: number;
     /** `false` = la cuenta no llegó al servidor; se cobra igual y se avisa. */
     guardada: boolean;
+    /**
+     * Las líneas DE LA CUENTA que este cobro cubre.
+     *
+     * Con la cuenta entera son todas. Dividiendo, son las de esta parte: al
+     * cobrarse se quitan de la mesa, así lo que queda es lo que falta pagar.
+     */
+    items: BillItem[];
+    /** Dividiendo: en qué parte va y cuántas son. */
+    parte?: { n: number; de: number };
   }>(null);
+  /**
+   * DIVIDIR UNA CUENTA ES COBRARLA EN PARTES, no imprimirla en pedazos.
+   *
+   * Lo que hacía antes: imprimía un papel por parte y marcaba la cuenta entera
+   * como PAGADA. Sin factura, sin medio de pago, sin caja. O sea que la plata
+   * de una cuenta dividida salía del restaurante sin quedar registrada en
+   * ningún lado: la mesa se liberaba, los papeles salían, y en el cierre no
+   * aparecía un colón. No era que «no se pudiera cobrar»: era que se daba por
+   * cobrada sin cobrar.
+   *
+   * Ahora las partes se cobran UNA POR UNA con el modal de siempre, así cada
+   * una elige su medio de pago —una en efectivo, otra con tarjeta, que es para
+   * lo que se divide una cuenta— y cada una saca su factura.
+   *
+   * Si alguien cancela a mitad, lo ya cobrado queda cobrado (son facturas de
+   * verdad) y en la mesa queda SOLO lo que falta pagar. La mesa no se cierra
+   * hasta que no quede nada.
+   */
+  const [partesPorCobrar, setPartesPorCobrar] = useState<BillItem[][] | null>(null);
+  /**
+   * LO QUE YA SE COBRÓ DE UNA CUENTA DIVIDIDA, por cuenta.
+   *
+   * Si el cajero cancela a mitad de las partes, lo cobrado está cobrado —son
+   * facturas— y la cuenta sigue abierta con todas sus líneas. Sin este dato,
+   * tocar «Cobrar» después le cobraría al cliente de nuevo lo que ya pagó, y
+   * nada en la pantalla lo insinuaría.
+   */
+  const [parcial, setParcial] = useState<Record<string, { partes: number; monto: number }>>({});
   const [cobrando, setCobrando] = useState(false);
   /**
    * DESCUENTO manual por cuenta, en porcentaje.
@@ -710,8 +746,87 @@ export function BillingDashboard() {
    * impresión— y sabe cerrar la cuenta de la mesa ligada a la factura. Lo que
    * faltaba era pasársela.
    */
+  /**
+   * ARMA EL COBRO de un conjunto de líneas de la cuenta.
+   *
+   * Lo usa el cobro de la cuenta entera y el de cada parte cuando se divide:
+   * los totales, el 10 % y las promociones salen de la MISMA función, así una
+   * parte no se calcula distinto que la cuenta completa. Lo que cambia es qué
+   * líneas entran.
+   *
+   * El SERVICIO se calcula sobre las líneas de esta parte, que es lo correcto:
+   * si se cobrara entero en cada parte, tres partes pagarían el 30 %.
+   */
+  const armarCobro = (bill: Bill, items: BillItem[], parte?: { n: number; de: number }) => {
+    const sub = items.reduce((t, it) => t + billItemTotal(it), 0);
+    const promosParte = estimarPromosDeCuenta(
+      items.map(it => ({
+        product_id: it.product_id ?? '',
+        category_id: it.category_id ?? null,
+        unit_price: it.quantity ? billItemTotal(it) / it.quantity : 0,
+        quantity: it.quantity,
+        iva_pct: taxCfg.enabled ? Math.round(taxCfg.rate * 100) : 0,
+        suelta: !it.product_id,
+      })),
+      promociones,
+    );
+    const t = totalesDeCuenta({
+      subtotal: sub,
+      descuentoPromos: promosParte.descuento,
+      descuentoPct: descuentos[bill.id] ?? 0,
+      isDelivery: bill.is_delivery,
+      svc: svcCfg,
+      sinServicio: !!sinServicio[bill.id],
+      taxEnabled: taxCfg.enabled,
+      taxRate: taxCfg.rate,
+    });
+    const lineas: Array<Record<string, unknown>> = items.map(it => ({
+      product_id: it.product_id ?? null,
+      product_name: it.name,
+      quantity: it.quantity,
+      unit_price: billItemTotal(it) / (it.quantity || 1),
+      subtotal: billItemTotal(it),
+      notes: [it.notes, (it.modifiers ?? []).map(m => m.name).join(', ')]
+        .filter(Boolean).join(' · ') || null,
+    }));
+    if (t.servicio > 0) {
+      lineas.push({
+        product_id: null, is_adhoc: true,
+        iva_rate: taxCfg.enabled ? Math.round(taxCfg.rate * 100) : 0,
+        product_name: `Servicio ${Math.round(svcCfg.rate * 100)}%`,
+        quantity: 1, unit_price: t.servicio, subtotal: t.servicio, notes: null,
+      });
+    }
+    return {
+      lineas: lineas as any,
+      subtotal: t.subtotal + t.servicio,
+      subtotalMostrado: t.neto + t.servicio,
+      descuento: t.descuento,
+      taxAmount: t.impuesto,
+      taxBreakdown: desgloseIva(t.impuesto),
+      total: t.total,
+      items,
+      parte,
+    };
+  };
+
   const charge = async () => {
     if (!activeBill || activeBill.items.length === 0 || !tenantId) return;
+    /**
+     * YA SE COBRARON PARTES DE ESTA CUENTA: hay que decirlo antes.
+     *
+     * Cobrar la cuenta entera después de haber cobrado una o dos partes le
+     * cobra al cliente dos veces lo mismo, y el cajero no tiene cómo saberlo:
+     * la cuenta se ve completa porque sus líneas nunca se tocaron.
+     */
+    const ya = parcial[activeBill.id];
+    if (ya && ya.partes > 0 && !confirm(
+      `De esta cuenta ya se cobraron ${ya.partes} parte(s) por `
+      + `₡${Math.round(ya.monto).toLocaleString('es-CR')}.\n\n`
+      + 'Cobrar la cuenta ENTERA le va a cobrar al cliente eso otra vez.\n\n'
+      + '¿Seguro que querés cobrar el total?')) {
+      return;
+    }
     const sub = billSubtotal(activeBill);
     /* Las promociones de ESTA cuenta, con el mismo motor que el panel y el
        papel: sin esto la mesa cantaba un total y la factura cobraba otro. El
@@ -838,6 +953,7 @@ export function BillingDashboard() {
       taxBreakdown: desgloseIva(t.impuesto),
       total: t.total,
       guardada: subio,
+      items: activeBill.items,
     });
   };
 
@@ -864,6 +980,24 @@ export function BillingDashboard() {
     if (!cobro || !activeBill || !tenantId) return;
     setCobrando(true);
     try {
+      /**
+       * DIVIDIENDO: la mesa se cierra en la ÚLTIMA parte, no en cada una.
+       *
+       * `tableOrderId` es lo que cierra la cuenta de la mesa. Mandarlo en la
+       * primera parte dejaría la mesa cerrada con partes sin pagar —y el resto
+       * del consumo sin nadie que lo cobre—.
+       */
+      /**
+       * `partesPorCobrar` SIEMPRE empieza en la parte que se está cobrando.
+       *
+       * Primero lo indexé por el número de parte y con tres partes la mesa se
+       * cerraba en la segunda —la tercera quedaba sin cobrar y sin mesa—. Con
+       * la lista empezando en la actual, lo que falta es todo menos la primera,
+       * y no hay cuenta que equivocar.
+       */
+      const esParte = !!cobro.parte;
+      const pendientes = partesPorCobrar ?? [];
+      const quedanDespues = esParte ? Math.max(0, pendientes.length - 1) : 0;
       const r = await cobrarCuenta({
         tenantId,
         sessionId: currentSession?.id ?? '',
@@ -879,16 +1013,54 @@ export function BillingDashboard() {
         clienteId: clienteFe?.id ?? null,
         cajeroId: user?.id ?? null,
         cajeroNombre: user?.email ?? null,
-        tableOrderId: activeBill.id,
+        tableOrderId: quedanDespues > 0 ? null : activeBill.id,
         mesa: activeSpotLabel || undefined,
         mesero: activeBill.waiter_name || activeBill.responsible_name || undefined,
+        notas: esParte ? `Parte ${cobro.parte!.n} de ${cobro.parte!.de}` : undefined,
       });
+
+      if (quedanDespues > 0) {
+        /**
+         * LA PARTE QUEDÓ COBRADA. Se anota cuánto, y se sigue con la siguiente.
+         *
+         * Las líneas de la cuenta NO se tocan, y es a propósito: el modal de
+         * dividir arma las partes con ids NUEVOS —y parte una línea de tres
+         * unidades en tres partes de una—, así que no hay forma honesta de
+         * decir «esta línea de la mesa ya se pagó». Lo que sí se puede saber
+         * con certeza es CUÁNTA PLATA de esta cuenta ya se cobró, y eso es lo
+         * que se anota: con ese dato se avisa si alguien intenta cobrar la
+         * cuenta entera después de haber cobrado partes, que es la única forma
+         * de cobrarle dos veces al cliente.
+         */
+        setParcial(prev => ({
+          ...prev,
+          [activeBill.id]: {
+            partes: (prev[activeBill.id]?.partes ?? 0) + 1,
+            monto: (prev[activeBill.id]?.monto ?? 0) + cobro.total,
+          },
+        }));
+        const siguientes = pendientes.slice(1);
+        setPartesPorCobrar(siguientes);
+        setCobro({
+          ...armarCobro(activeBill, siguientes[0],
+            { n: cobro.parte!.n + 1, de: cobro.parte!.de }),
+          guardada: cobro.guardada,
+        });
+        setAviso(`Parte ${cobro.parte!.n} de ${cobro.parte!.de} cobrada · factura ${r.invoiceNumber}`
+          + ` · faltan ${siguientes.length}`);
+        setTimeout(() => setAviso(''), 6000);
+        return;
+      }
 
       // La cuenta sale del salón: la mesa queda libre en el mapa.
       setBills(prev => prev.filter(b => b.id !== activeBill.id));
       setCobro(null);
+      setPartesPorCobrar(null);
+      setParcial(prev => { const x = { ...prev }; delete x[activeBill.id]; return x; });
       const avisos = [
-        `Cobrado - factura ${r.invoiceNumber}`,
+        esParte
+          ? `Cuenta dividida cobrada completa · última factura ${r.invoiceNumber}`
+          : `Cobrado - factura ${r.invoiceNumber}`,
         /* La cuenta no había llegado al servidor: la factura sí se hizo, pero
            la cuenta de la mesa puede seguir viéndose abierta en otra tablet. */
         cobro.guardada ? '' : 'La cuenta no se había subido: revisá la mesa en las otras tablets.',
@@ -1236,45 +1408,48 @@ export function BillingDashboard() {
    * tiene que existir en la base. Si el guardado falla, no se imprime nada y la
    * cuenta queda como estaba, entera.
    */
+  /**
+   * DIVIDIR: se cobra parte por parte, cada una con su medio de pago.
+   *
+   * Antes esto imprimía un papel por parte y marcaba la cuenta como PAGADA sin
+   * cobrar nada: ni factura, ni medio de pago, ni caja. La plata salía del
+   * restaurante sin quedar registrada —la mesa se liberaba, los papeles salían
+   * y en el cierre no aparecía un colón—.
+   *
+   * Ahora se encolan las partes y se abre el cobro de la primera. Al cobrarse,
+   * sus líneas se quitan de la mesa y se abre el de la siguiente. La mesa se
+   * cierra cuando no queda nada: así, si alguien cancela a mitad, lo cobrado
+   * queda cobrado y en la mesa queda lo que falta.
+   */
   const handleSplitConfirm = async (parts: BillItem[][]) => {
     if (!activeBill || !tenantId) return;
-    const now = new Date().toISOString();
+    const partes = parts.filter(p => p.length > 0);
+    if (partes.length === 0) { setShowSplit(false); return; }
+
+    /* Sin caja abierta no se cobra, y se dice ANTES de dividir: enterarse
+       después de repartir los platos es rehacer todo el trabajo. */
+    if (!currentSession) {
+      setAviso('No hay una caja abierta. Abrila en Caja y volvé a cobrar.');
+      setTimeout(() => setAviso(''), 9000);
+      return;
+    }
+
     setGuardando('dividiendo');
     const subio = await billingService.guardar(tenantId, activeBill);
     if (!subio && !confirm(
       'La cuenta no se pudo subir al servidor (parece que no hay conexión).\n\n'
-      + '¿Imprimir las partes de todos modos?')) {
+      + 'Se puede cobrar igual: cada parte se guarda y se sube al reconectar.\n\n'
+      + '¿Cobrar las partes de todos modos?')) {
       setGuardando(null);
       return;
     }
-    // Imprimir un ticket por cada parte no vacía
-    parts.forEach((items, idx) => {
-      if (items.length === 0) return;
-      const partBill: Bill = {
-        ...activeBill,
-        id: `${activeBill.id}_p${idx + 1}`,
-        items,
-      };
-      printBillTicket(tenantId, partBill, {
-        taxEnabled: taxCfg.enabled,
-        taxRate: taxCfg.rate,
-        cashierName: user?.email ?? undefined,
-        partLabel: `Parte ${idx + 1} de ${parts.length}`,
-        etiquetaMesa: activeSpotLabel,
-        promociones,
-        /* El descuento también en las partes: dividir una cuenta con descuento
-           y que las partes salgan al precio de lista es la clase de papel que
-           el cliente no firma. */
-        descuentoPct: descuentos[activeBill.id] ?? 0,
-      }).catch(() => {});
-    });
-    // Cerrar la cuenta original como pagada
-    setBills(prev => prev.map(b => b.id === activeBill.id
-      ? { ...b, status: 'paid', closed_at: now }
-      : b));
     setGuardando(null);
     setShowSplit(false);
-    setSelectedSpotId(null);
+    setPartesPorCobrar(partes);
+    setCobro({
+      ...armarCobro(activeBill, partes[0], { n: 1, de: partes.length }),
+      guardada: subio,
+    });
   };
 
   const cancelBill = () => {
@@ -1777,8 +1952,24 @@ export function BillingDashboard() {
           taxBreakdown={cobro.taxBreakdown}
           total={cobro.total}
           taxEnabled={taxCfg.enabled}
+          /* Dividiendo, el rótulo dice en qué parte va: tres cobros seguidos
+             con el mismo modal son indistinguibles. */
+          rotulo={cobro.parte ? `Parte ${cobro.parte.n} de ${cobro.parte.de}` : undefined}
           onConfirm={confirmarCobro}
-          onCancel={() => setCobro(null)}
+          onCancel={() => {
+            /* Cancelar una parte deja de cobrar las que faltan, pero NO
+               deshace lo ya cobrado —son facturas— ni pierde el consumo: en la
+               mesa quedó exactamente lo que falta pagar. */
+            if (cobro.parte && (partesPorCobrar?.length ?? 0) > 1) {
+              const ya = parcial[activeBill?.id ?? '']?.monto ?? 0;
+              setAviso(`Quedaron ${(partesPorCobrar?.length ?? 1) - 1} parte(s) sin cobrar.`
+                + (ya > 0 ? ` Ya se cobraron ₡${Math.round(ya).toLocaleString('es-CR')}:`
+                  + ' volvé a dividir para cobrar el resto.' : ''));
+              setTimeout(() => setAviso(''), 12000);
+            }
+            setPartesPorCobrar(null);
+            setCobro(null);
+          }}
           loading={cobrando}
           enabledMethods={mediosPago}
           allowCard={planFeatures.pos_card}

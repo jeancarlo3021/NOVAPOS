@@ -52,6 +52,15 @@ interface PaymentConfirmationModalProps {
   deliveryPlatform?: string;
   /** Plan con descarga de factura en PDF A4: agrega el botón "Cobrar y descargar". */
   allowPdf?: boolean;
+  /**
+   * Un rótulo arriba, cuando este cobro es PARTE de algo más grande.
+   *
+   * Lo usa la cuenta dividida: tres cobros seguidos con el mismo modal y los
+   * mismos botones son indistinguibles, y el cajero no sabe si va en la
+   * primera parte o en la última —ni el cliente, que es el que pregunta
+   * «¿esta es la mía?»—.
+   */
+  rotulo?: string;
 }
 
 export interface PaymentSplit {
@@ -168,6 +177,7 @@ export const PaymentConfirmationModal: React.FC<PaymentConfirmationModalProps> =
      desestructurar porque acá adentro hay un estado con el mismo nombre. */
   deliveryPlatform: deliveryPlatformInicial,
   allowPdf = false,
+  rotulo,
 }) => {
   const crc = (n: number) => `₡${Number(n || 0).toLocaleString('es-CR')}`;
   const creditExceeds = total > creditAvailable;
@@ -402,7 +412,9 @@ export const PaymentConfirmationModal: React.FC<PaymentConfirmationModalProps> =
             <CreditCard size={20} className="text-white" />
           </div>
           <div className="flex-1 min-w-0">
-            <h2 className="text-gray-900 font-black text-lg sm:text-2xl leading-tight">Procesar Pago</h2>
+            <h2 className="text-gray-900 font-black text-lg sm:text-2xl leading-tight">
+              {rotulo ?? 'Procesar Pago'}
+            </h2>
             <p className="text-gray-500 text-sm">{cartItems.length} producto{cartItems.length !== 1 ? 's' : ''} en el carrito</p>
           </div>
           <button
