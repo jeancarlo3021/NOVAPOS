@@ -145,6 +145,29 @@ export const CashCloseModal: React.FC<CashCloseModalProps> = ({ session, onSucce
   /** Cuándo se guardó el borrador, para poder decirlo en pantalla. */
   const [borradorDe, setBorradorDe] = useState<string | null>(null);
 
+  /**
+   * EL CAJÓN SE ABRE AL ENTRAR A CERRAR.
+   *
+   * Y acá, no al confirmar: para cerrar hay que CONTAR, y contar es lo primero
+   * que se hace al abrir esta pantalla. Si la gaveta se abriera al confirmar,
+   * llegaría después del conteo —cuando ya no hace falta— y el cajero habría
+   * tenido que abrirla con la llave o irse a buscar el botón «Cajón».
+   *
+   * Una sola vez por pantalla: dos pulsos seguidos no abren más la gaveta, solo
+   * hacen ruido.
+   *
+   * Como el botón a mano: el cajero acaba de tocar «Cerrar caja», así que no se
+   * le consulta el ajuste de «abrir sola» —ese es para que no salte en cada
+   * venta—. Y sin esperar: si la impresora está apagada, el cierre se hace
+   * igual.
+   */
+  useEffect(() => {
+    const tid = user?.tenant_id;
+    if (!tid) return;
+    void posPrinterService.openCashDrawer(tid).catch(() => { /* sin gaveta */ });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   /* RECUPERAR lo que había quedado a medio contar. Se hace una sola vez, al
      abrir: pisar lo tecleado después sería peor que no tener borrador. */
   useEffect(() => {
