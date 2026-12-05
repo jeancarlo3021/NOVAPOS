@@ -55,7 +55,36 @@ let initialized = false;
  * aleja o Android corta el enlace por ahorro de batería, hay que saber a qué
  * volver a engancharse sin que el cajero toque nada.
  */
-const wanted = new Map<string, string>();   // stationId → deviceId
+/**
+ * QUÉ APARATO LE TOCA A CADA ESTACIÓN. Y SOBREVIVE AL CIERRE DE LA APP.
+ *
+ * Esto vivía solo en memoria, y era la causa de «no deja imprimir el ticket»:
+ * al reabrir la app el mapa estaba vacío, así que `nativeBtPrint` no tenía con
+ * qué reconectar y tiraba «esa impresora no está conectada, conectala
+ * primero» —con la impresora encendida, emparejada y a un metro—. Había que
+ * entrar a Configuración y tocar «Conectar» a mano cada vez que se abría la
+ * caja.
+ *
+ * El emparejamiento del sistema sí sobrevive; lo que se perdía era el apunte
+ * de a qué estación pertenece. Ahora se guarda en el aparato y se lee al
+ * arrancar: imprimir vuelve a reconectar solo.
+ */
+const LLAVE_APARATOS = 'novapos_bt_aparatos';
+
+function leerAparatos(): Map<string, string> {
+  try {
+    const raw = localStorage.getItem(LLAVE_APARATOS);
+    const o = raw ? JSON.parse(raw) : {};
+    return new Map(Object.entries(o ?? {}).map(([k, v]) => [k, String(v)]));
+  } catch { return new Map(); }
+}
+
+const wanted: Map<string, string> = leerAparatos();   // stationId → deviceId
+
+function guardarAparatos(): void {
+  try { localStorage.setItem(LLAVE_APARATOS, JSON.stringify(Object.fromEntries(wanted))); }
+  catch { /* cuota llena: se sigue con la copia en memoria */ }
+}
 const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 /** Reintento con espera creciente: 2s, 4s, 8s… hasta 30s. */
@@ -94,6 +123,7 @@ function scheduleReconnect(id: string, attempt = 1): void {
 /** Corta los reintentos de una estación (al desconectarla a propósito). */
 function stopRetrying(id: string): void {
   wanted.delete(id);
+  guardarAparatos();
   const t = retryTimers.get(id);
   if (t) { clearTimeout(t); retryTimers.delete(id); }
 }
@@ -176,6 +206,7 @@ export async function nativeBtConnect(id: string): Promise<string> {
   const name = device.name || 'Impresora BT';
   conns.set(id, { deviceId: device.deviceId, name, ...target });
   wanted.set(id, device.deviceId);
+  guardarAparatos();
   avisarEstado();
   return name;
 }
@@ -196,6 +227,7 @@ export async function nativeBtReconnect(id: string, deviceId?: string): Promise<
   const name = (await client.getDevices?.([deviceId]).catch(() => []))?.[0]?.name || 'Impresora BT';
   conns.set(id, { deviceId, name, ...target });
   wanted.set(id, deviceId);
+  guardarAparatos();
   avisarEstado();
   return name;
 }
@@ -214,7 +246,13 @@ export async function nativeBtPrint(id: string, bytes: Uint8Array): Promise<void
     if (deviceId) { try { await nativeBtReconnect(id, deviceId); } catch { /* abajo avisa */ } }
   }
   const conn = conns.get(id);
-  if (!conn) throw new Error('Esa impresora no está conectada. Conectala primero.');
+  if (!conn) {
+    throw new Error(wanted.get(id)
+      ? 'La impresora está emparejada pero no responde. Revisá que esté encendida '
+        + 'y cerca, y volvé a intentar.'
+      : 'Esta impresora no está emparejada en este aparato. Andá a Configuración → '
+        + 'Factura → Impresoras y tocá «Conectar».');
+  }
   const client = await ble();
 
   const CHUNK = 180;
