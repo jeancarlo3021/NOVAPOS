@@ -367,7 +367,27 @@ export async function cobrarCuenta(p: ParamsCobro): Promise<ResultadoCobro> {
       }
     }
 
-    await imprimir(numero, fe);
+    /**
+     * SI EL TIQUETE NO SALE, LA VENTA NO SE CAE.
+     *
+     * `imprimir` lanzaba, y ese error subía por el mismo `try` que envuelve el
+     * cobro: la pantalla decía «No se cobró» y la mesa quedaba abierta —pero la
+     * factura YA estaba hecha—. El cajero volvía a cobrar y salía una segunda
+     * factura de la misma cuenta. Con la impresora Bluetooth apagada o fuera
+     * de alcance, eso pasa todos los días.
+     *
+     * Imprimir es lo último y es lo menos grave de todo esto: el tiquete se
+     * reimprime desde Reimprimir comprobante, la venta no se rehace.
+     */
+    let avisoPapel: string | undefined;
+    try {
+      await imprimir(numero, fe);
+    } catch (e) {
+      console.warn('[cobro] la venta quedó hecha pero el tiquete no salió:', e);
+      avisoPapel = `La venta se cobró (factura ${numero}), pero el tiquete NO salió: `
+        + `${e instanceof Error ? e.message : 'error de impresión'}. `
+        + 'Reimprimilo desde Reimprimir comprobante.';
+    }
     const avisoMesa = await cerrarMesa((invoice as any)?.id ?? null);
 
     /* Una venta a crédito sin su cuenta por cobrar es una deuda que no existe
@@ -378,7 +398,7 @@ export async function cobrarCuenta(p: ParamsCobro): Promise<ResultadoCobro> {
 
     return {
       invoiceNumber: numero, invoice, offline: false,
-      aviso: [avisoFe, avisoCxc, avisoMesa].filter(Boolean).join(' ') || undefined,
+      aviso: [avisoPapel, avisoFe, avisoCxc, avisoMesa].filter(Boolean).join(' ') || undefined,
     };
   } catch (e) {
     /**
