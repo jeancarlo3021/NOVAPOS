@@ -421,8 +421,61 @@ export function qzConnect(certificate?: string): Promise<void> {
     || undefined;
   if (cert) certificadoRecordado = cert;
   if (connectInFlight) return connectInFlight;
-  connectInFlight = qzConnectOnce(cert).finally(() => { connectInFlight = null; });
+  connectInFlight = conPlazo(qzConnectOnce(cert)).finally(() => { connectInFlight = null; });
   return connectInFlight;
+}
+
+/**
+ * CUÁNTO SE ESPERA A QZ TRAY, Y CUÁNTO SE RECUERDA QUE NO ESTÁ.
+ *
+ * El cliente de QZ prueba, por cada intento, dos nombres («localhost» y
+ * «localhost.qz.io») por cuatro puertos, con un reintento interno: hasta
+ * dieciséis sockets. En HTTP además se repite todo en `ws://`. Si la
+ * computadora de las impresoras está apagada —o QZ Tray no está instalado—
+ * ninguno falla rápido: `localhost.qz.io` necesita DNS, y sin internet eso se
+ * espera el tiempo completo del resolvedor. De ahí el «a veces dura mucho en
+ * cargar»: no es que cargue lento, es que está esperando a algo que no existe.
+ *
+ * Dos cosas lo acotan:
+ *
+ *  · UN PLAZO para todo el intento. Pasados los 8 segundos se contesta que no
+ *    hay QZ. El socket que haya quedado a medio abrir se recoge en el intento
+ *    siguiente, que ya sabe cerrarlo (ver `estadoTrabado`).
+ *
+ *  · MEMORIA CORTA de que no está. Sin ella, cada pantalla que pregunta y cada
+ *    venta que imprime vuelven a pagar los 8 segundos completos. Son 20: lo
+ *    suficiente para que una ronda de ventas no se trabe, y lo bastante poco
+ *    para que quien acaba de encender QZ Tray no tenga que esperar un minuto.
+ *    Un «Reconectar» a mano la borra: si la persona lo tocó, es porque acaba de
+ *    arreglar algo y quiere que se pruebe YA.
+ */
+const PLAZO_CONEXION_MS = 8000;
+const MEMORIA_SIN_QZ_MS = 20000;
+let sinQzHasta = 0;
+
+/** Olvida que QZ no estaba: lo llama el botón de reconectar. */
+export function qzOlvidarQueNoEsta(): void { sinQzHasta = 0; }
+
+/** `true` si hace poco se comprobó que no hay QZ y no vale la pena reintentar. */
+export function qzSeSabeQueNoEsta(): boolean { return Date.now() < sinQzHasta; }
+
+function conPlazo(p: Promise<void>): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const t = setTimeout(() => {
+      sinQzHasta = Date.now() + MEMORIA_SIN_QZ_MS;
+      reject(new Error(
+        `QZ Tray no contestó en ${Math.round(PLAZO_CONEXION_MS / 1000)} segundos. `
+        + 'Puede estar cerrado, o la computadora de las impresoras apagada.'));
+    }, PLAZO_CONEXION_MS);
+    p.then(
+      () => { clearTimeout(t); sinQzHasta = 0; resolve(); },
+      (e) => {
+        clearTimeout(t);
+        sinQzHasta = Date.now() + MEMORIA_SIN_QZ_MS;
+        reject(e);
+      },
+    );
+  });
 }
 
 async function qzConnectOnce(certificate?: string): Promise<void> {
@@ -1031,6 +1084,9 @@ export function qzIsConnected(): boolean {
 }
 
 export async function qzIsAvailable(): Promise<boolean> {
+  /* Si hace un ratito se comprobó que no hay QZ, no se vuelve a esperar: esta
+     función la llaman pantallas que se abren mucho. */
+  if (qzSeSabeQueNoEsta()) return false;
   try {
     // Try to load script if not already loaded
     if (!(window as any).qz) {

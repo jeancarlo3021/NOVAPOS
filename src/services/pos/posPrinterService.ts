@@ -754,6 +754,23 @@ export class POSPrinterService {
    * a la que mandar: un botón que dice COMANDA y solo guarda es un botón que
    * miente. Cuenta las inactivas, porque ahí la intención de imprimir existe.
    */
+  /**
+   * ¿Este negocio imprime por la COMPUTADORA (QZ Tray)?
+   *
+   * Lo pregunta el aviso de reconexión para saber si vale la pena decir que no
+   * encuentra la máquina. En un negocio que imprime por Bluetooth o por el
+   * navegador, ese aviso sería un susto por algo que no usa.
+   */
+  async qzConfigurado(tenantId: string): Promise<boolean> {
+    try {
+      const cfg = await this.loadReceiptConfig(tenantId);
+      if (cfg.printerType === 'qztray') return true;
+      /* O tiene estaciones que no son Bluetooth: esas salen por QZ. */
+      return (cfg.printers ?? []).some(
+        (p: any) => p.is_active && p.connection !== 'bluetooth');
+    } catch { return false; }
+  }
+
   async comandasConfiguradas(tenantId: string): Promise<boolean> {
     try {
       const cfg = await this.loadReceiptConfig(tenantId);

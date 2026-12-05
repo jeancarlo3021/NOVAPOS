@@ -797,8 +797,41 @@ function BluetoothStations({ config, setConfig, tenantId }: {
     } finally { setReconnecting(false); }
   };
 
-  const add = (type: 'receipt' | 'comanda') =>
+  const [avisoAgregar, setAvisoAgregar] = useState('');
+  /**
+   * AGREGAR NO APILA FILAS VACÍAS.
+   *
+   * Agregar crea una fila SIN impresora: hay que tocar «Conectar» y elegir el
+   * aparato. Pero la fila nueva aparece abajo y en una tablet puede quedar
+   * fuera de la vista, así que parece que el botón no hizo nada y se vuelve a
+   * tocar. Un negocio terminó con cinco comanderas vacías creadas en cuatro
+   * segundos —cinco toques— y con eso las comandas se repartían entre
+   * impresoras que no existían.
+   *
+   * Si ya hay una fila sin aparato, el botón no crea otra: lo dice.
+   */
+  const add = (type: 'receipt' | 'comanda') => {
+    const vacia = (config.printers ?? []).some(
+      p => p.type === type && p.connection === 'bluetooth' && !String(p.bt_device_id ?? '').trim());
+    if (vacia) {
+      setAvisoAgregar(`Ya hay una ${type === 'receipt' ? 'caja' : 'comandera'} sin impresora asignada: `
+        + 'tocale «Conectar» y elegí el aparato. Cuando esa quede lista, agregás la siguiente.');
+      return;
+    }
+    setAvisoAgregar('');
     setConfig({ ...config, printers: [...(config.printers ?? []), newBtPrinter(type)] });
+  };
+
+  /**
+   * ¿Ese aparato ya lo usa OTRA fila del mismo tipo?
+   *
+   * Dos filas apuntando a la misma impresora hacen que cada tiquete salga dos
+   * veces: el código imprime en TODAS las estaciones activas de ese tipo. Pasó,
+   * y desde la pantalla no había nada que lo insinuara.
+   */
+  const aparatoRepetido = (deviceId: string, exceptoId: string, type: string) =>
+    (config.printers ?? []).some(p =>
+      p.id !== exceptoId && p.type === type && String(p.bt_device_id ?? '') === String(deviceId ?? ''));
   const update = (id: string, patch: Partial<PrinterEntry>) =>
     setConfig({ ...config, printers: (config.printers ?? []).map(p => p.id === id ? { ...p, ...patch } : p) });
   const remove = (id: string) =>
@@ -833,19 +866,26 @@ function BluetoothStations({ config, setConfig, tenantId }: {
         </div>
       )}
 
+      {avisoAgregar && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5 text-xs text-amber-800 flex items-start gap-2">
+          <span className="flex-1">{avisoAgregar}</span>
+          <button onClick={() => setAvisoAgregar('')} className="font-black shrink-0">✕</button>
+        </div>
+      )}
+
       {/* Caja principal */}
       <StationGroup
         key={`receipt-${refreshKey}`}
         title="Caja principal" subtitle="Tickets de venta" color="emerald"
         stations={receipts} tenantId={tenantId} onAdd={() => add('receipt')}
-        onUpdate={update} onRemove={remove}
+        onUpdate={update} onRemove={remove} yaUsado={aparatoRepetido}
       />
       {/* Comanderas */}
       <StationGroup
         key={`comanda-${refreshKey}`}
         title="Comanderas" subtitle="Cocina / barra" color="orange"
         stations={comandas} tenantId={tenantId} onAdd={() => add('comanda')}
-        onUpdate={update} onRemove={remove}
+        onUpdate={update} onRemove={remove} yaUsado={aparatoRepetido}
       />
 
       <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 text-[11px] text-blue-700 space-y-1">
@@ -856,10 +896,12 @@ function BluetoothStations({ config, setConfig, tenantId }: {
   );
 }
 
-function StationGroup({ title, subtitle, color, stations, tenantId, onAdd, onUpdate, onRemove }: {
+function StationGroup({ title, subtitle, color, stations, tenantId, onAdd, onUpdate, onRemove, yaUsado }: {
   title: string; subtitle: string; color: 'emerald' | 'orange';
   stations: PrinterEntry[]; tenantId: string;
   onAdd: () => void; onUpdate: (id: string, patch: Partial<PrinterEntry>) => void; onRemove: (id: string) => void;
+  /** ¿Ese aparato ya lo usa otra fila del mismo tipo? */
+  yaUsado: (deviceId: string, exceptoId: string, type: string) => boolean;
 }) {
   const accent = color === 'emerald' ? 'text-emerald-600' : 'text-orange-500';
   return (
@@ -882,7 +924,8 @@ function StationGroup({ title, subtitle, color, stations, tenantId, onAdd, onUpd
         <div className="divide-y divide-slate-100">
           {stations.map(p => (
             <BluetoothStationRow key={p.id} printer={p} tenantId={tenantId}
-              onChange={patch => onUpdate(p.id, patch)} onRemove={() => onRemove(p.id)} />
+              onChange={patch => onUpdate(p.id, patch)} onRemove={() => onRemove(p.id)}
+              yaUsado={yaUsado} />
           ))}
         </div>
       )}
@@ -890,9 +933,10 @@ function StationGroup({ title, subtitle, color, stations, tenantId, onAdd, onUpd
   );
 }
 
-function BluetoothStationRow({ printer, tenantId, onChange, onRemove }: {
+function BluetoothStationRow({ printer, tenantId, onChange, onRemove, yaUsado }: {
   printer: PrinterEntry; tenantId: string;
   onChange: (patch: Partial<PrinterEntry>) => void; onRemove: () => void;
+  yaUsado: (deviceId: string, exceptoId: string, type: string) => boolean;
 }) {
   const [busy, setBusy] = useState<'connect' | 'test' | null>(null);
   const [connectedName, setConnectedName] = useState<string | null>(null);
@@ -925,8 +969,18 @@ function BluetoothStationRow({ printer, tenantId, onChange, onRemove }: {
       } catch {
         name = await svc.btConnectFor(printer.id, mode);
       }
+      const aparato = svc.btDeviceIdFor(printer.id) ?? printer.bt_device_id;
+      /* La MISMA impresora en dos filas hace que cada tiquete salga dos veces:
+         se imprime en todas las estaciones activas de ese tipo. Se avisa y no
+         se guarda, que es lo que evita el papel doble. */
+      if (aparato && yaUsado(String(aparato), printer.id, printer.type)) {
+        setConnectedName(null);
+        setMsg('❌ Esa impresora ya está en otra fila de esta misma lista. '
+          + 'Si querés usarla acá, borrá la otra fila primero: con las dos, cada papel sale dos veces.');
+        return;
+      }
       setConnectedName(name);
-      onChange({ bt_name: name, bt_device_id: svc.btDeviceIdFor(printer.id) ?? printer.bt_device_id });
+      onChange({ bt_name: name, bt_device_id: aparato });
       setMsg(`✅ ${name}`);
     } catch (e) {
       setMsg(`❌ ${e instanceof Error ? e.message : 'No se pudo conectar'}`);
