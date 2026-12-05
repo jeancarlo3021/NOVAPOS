@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { FileText, RefreshCw, Loader2, AlertTriangle, CheckCircle2, Search, X, MailCheck, Download, Mail } from 'lucide-react';
+import { FileText, RefreshCw, Loader2, AlertTriangle, CheckCircle2, Search, X, MailCheck, Download, Mail, ArrowLeftRight } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { downloadXlsx } from '@/utils/xlsx';
 import { useVisiblePolling } from '@/hooks/useVisiblePolling';
@@ -233,6 +233,47 @@ export const FeLogView: React.FC<Props> = ({ owners }) => {
     } catch (e) {
       window.alert(e instanceof Error ? e.message : 'No se pudo reintentar');
     } finally { setRetrying(null); }
+  };
+
+  /**
+   * CAMBIAR EL TIPO: tiquete ⇄ factura.
+   *
+   * El cajero cobró como tiquete y el cliente necesitaba factura para deducir el
+   * gasto, o al revés. Antes la única salida era rehacer la venta.
+   *
+   * Solo aparece cuando el comprobante NO vive en Hacienda —falló, o nunca llegó
+   * a tener clave—, porque el tipo va grabado DENTRO de la clave de 50 dígitos
+   * (posiciones 29-30). En uno ya aceptado, cambiarlo acá dejaría nuestra base
+   * diciendo «factura» y la clave declarada diciendo «tiquete»: dos verdades del
+   * mismo documento. Para esos el camino es el de la ley, y está al lado:
+   * anular con nota de crédito y volver a emitir.
+   */
+  const [cambiandoTipo, setCambiandoTipo] = useState<string | null>(null);
+
+  const cambiarTipo = async (r: FeRow) => {
+    const destino = r.document_type === 'factura_electronica' ? 'tiquete_electronico' : 'factura_electronica';
+    const nombre = destino === 'factura_electronica' ? 'Factura Electrónica' : 'Tiquete Electrónico';
+    const okDeIr = window.confirm(
+      `Pasar ${r.invoice_number ? `#${r.invoice_number}` : 'este comprobante'} de `
+      + `${docLabel(r.document_type)} a ${nombre}.\n\n`
+      + 'El consecutivo es POR TIPO (la serie 01 va aparte de la 04), así que después hay que '
+      + 're-emitir y el número va a cambiar.\n\n¿Seguir?',
+    );
+    if (!okDeIr) return;
+    setCambiandoTipo(r.id);
+    try {
+      const res = await apiFetch<any>(`/admin/fe-document-type/${r.id}`, {
+        method: 'POST',
+        body: JSON.stringify({ document_type: destino }),
+      });
+      await load(true);
+      window.alert(res?.aviso
+        ? `Cambiado a ${nombre} ✓\n\n⚠ ${res.aviso}`
+        : `Cambiado a ${nombre} ✓\n\nAhora «Re-emitir con los datos correctos» para que tome `
+          + 'el consecutivo de la serie nueva.');
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : 'No se pudo cambiar el tipo');
+    } finally { setCambiandoTipo(null); }
   };
 
   // Re-emitir: vuelve a enviar la MISMA factura corrigiendo el consecutivo (usa el
@@ -508,6 +549,26 @@ export const FeLogView: React.FC<Props> = ({ owners }) => {
                                     className="inline-flex items-center gap-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 px-3 py-1.5 rounded-lg disabled:opacity-50">
                                     <RefreshCw size={13} className={crediting === r.id ? 'animate-spin' : ''} />
                                     {crediting === r.id ? 'Anulando…' : 'Anular con nota de crédito'}
+                                  </button>
+                                )}
+                                {/* Cambiar el tipo: solo mientras el comprobante no viva en
+                                    Hacienda (sin clave, o rechazado). Ver `cambiarTipo`. */}
+                                {!r.is_note
+                                  && (r.document_type === 'tiquete_electronico' || r.document_type === 'factura_electronica')
+                                  && (!r.fe_clave || isErr) && (
+                                  <button
+                                    onClick={(e) => { e.stopPropagation(); void cambiarTipo(r); }}
+                                    disabled={cambiandoTipo === r.id}
+                                    title={r.document_type === 'factura_electronica'
+                                      ? 'Pasarlo a Tiquete Electrónico (04)'
+                                      : 'Pasarlo a Factura Electrónica (01). El cliente debe tener cédula.'}
+                                    className="inline-flex items-center gap-1.5 text-xs font-bold text-white bg-violet-600 hover:bg-violet-700 px-3 py-1.5 rounded-lg disabled:opacity-50">
+                                    {cambiandoTipo === r.id
+                                      ? <Loader2 size={13} className="animate-spin" />
+                                      : <ArrowLeftRight size={13} />}
+                                    {cambiandoTipo === r.id
+                                      ? 'Cambiando…'
+                                      : `Pasar a ${r.document_type === 'factura_electronica' ? 'Tiquete' : 'Factura'}`}
                                   </button>
                                 )}
                                 <button
