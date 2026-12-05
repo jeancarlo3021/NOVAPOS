@@ -133,6 +133,24 @@ export const Dashboard = () => {
   /** El modal de marcar hora. Vive en el tablero: lo usa todo el personal. */
   const [fichando, setFichando] = useState(false);
   const { user, planFeatures, tenant } = useAuth();
+  /**
+   * ¿LAS VENTAS DEL DÍA SON SOLO PARA EL DUEÑO?
+   *
+   * Hay negocios donde el dueño no quiere que el cajero sepa cuánto entró, y
+   * el tablero se lo cantaba en el primer renglón, en letra grande, a todo el
+   * que entrara. Es una decisión del negocio y no de quien escribió el
+   * programa, así que es un interruptor (Configuración → General) y viene
+   * apagado: en un negocio de una persona, esconderle sus propias ventas no
+   * tiene sentido.
+   */
+  const [ventasSoloAdmin, setVentasSoloAdmin] = useState(false);
+  useEffect(() => {
+    let vivo = true;
+    void apiFetch<any>('/settings/general')
+      .then(g => { if (vivo) setVentasSoloAdmin((g?.config ?? g)?.ventasSoloAdmin === true); })
+      .catch(() => { /* sin respuesta se deja como está: mostrar */ });
+    return () => { vivo = false; };
+  }, []);
   const { tenantId } = useTenantId();
   const navigate = useNavigate();
 
@@ -600,13 +618,25 @@ export const Dashboard = () => {
             <p className="text-emerald-200 text-sm mt-0.5 truncate">{tenant.name}</p>
           )}
         </div>
+        {/* EL MONTO DEL DÍA. Oculto para quien no es dueño ni admin cuando el
+            negocio lo pidió así. Se deja la CANTIDAD de facturas: saber que se
+            hicieron 14 ventas no le dice a nadie cuánta plata hay en la
+            gaveta, y al cajero le sirve para su propio control. */}
         <div className="bg-white/15 rounded-2xl px-5 py-3 text-center min-w-32">
-          <p className="text-xs text-emerald-100 font-semibold uppercase tracking-wider">Ventas hoy</p>
+          <p className="text-xs text-emerald-100 font-semibold uppercase tracking-wider">
+            {ventasSoloAdmin && !isAdmin ? 'Facturas hoy' : 'Ventas hoy'}
+          </p>
           <p className="text-2xl sm:text-3xl font-black mt-0.5 tabular-nums">
-            {loading ? '…' : fmt(stats?.todayTotal ?? 0)}
+            {loading ? '…'
+              : ventasSoloAdmin && !isAdmin
+                ? (stats?.todayCount ?? 0)
+                : fmt(stats?.todayTotal ?? 0)}
           </p>
           <p className="text-xs text-emerald-200 mt-0.5">
-            {loading ? '' : `${stats?.todayCount ?? 0} factura${stats?.todayCount !== 1 ? 's' : ''}`}
+            {loading ? ''
+              : ventasSoloAdmin && !isAdmin
+                ? 'El monto lo ve el dueño'
+                : `${stats?.todayCount ?? 0} factura${stats?.todayCount !== 1 ? 's' : ''}`}
           </p>
         </div>
       </div>

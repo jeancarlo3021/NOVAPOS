@@ -51,6 +51,15 @@ const DEFAULTS = {
    * quien la autorizó.
    */
   cashMovementPin: false,
+  /**
+   * ¿Las ventas del día las ve solo el dueño o el admin?
+   *
+   * Apagado por omisión: en un negocio de una persona, esconderle sus propias
+   * ventas no tiene sentido. Se enciende donde hay empleados en la caja y el
+   * dueño no quiere que sepan cuánto entró —que es una decisión suya y no de
+   * quien escribió el programa—.
+   */
+  ventasSoloAdmin: false,
   close_report_emails: '',
   // Régimen simplificado: imprime "Autorizado mediante oficio 1197" al pie.
   // Solo aplica si NO se emite Facturación Electrónica.
@@ -603,6 +612,42 @@ export const GeneralSettings: React.FC = () => {
               {generandoCodigo ? 'Generando…' : 'Generar código para mi contador'}
             </button>
           )}
+        </div>
+
+        {/* QUIÉN VE LAS VENTAS DEL DÍA. Va con los otros controles de acceso. */}
+        <div className="border-t border-gray-100 pt-5">
+          <div className="border border-gray-200 rounded-xl p-4">
+            <div className="flex items-center justify-between">
+              <div className="pr-3">
+                <p className="text-sm font-semibold text-gray-800">Ventas del día: solo el dueño</p>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  {formData.ventasSoloAdmin === true
+                    ? 'Los cajeros y meseros no ven cuánto se vendió hoy'
+                    : 'Apagado — todos los usuarios ven las ventas del día en el tablero'}
+                </p>
+                <p className="text-[11px] text-blue-600 mt-1">
+                  ℹ Oculta el monto del día en el tablero a todo el que no sea dueño o admin. No
+                  cambia lo que cada rol puede hacer: los permisos de Reportes y de Caja se
+                  siguen manejando en Usuarios → Roles.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFormData(prev => ({
+                  ...prev, ventasSoloAdmin: prev.ventasSoloAdmin !== true,
+                }))}
+                className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none ${
+                  formData.ventasSoloAdmin === true ? 'bg-emerald-500' : 'bg-gray-300'
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-6 w-6 rounded-full bg-white shadow-md transform transition-transform duration-200 ${
+                    formData.ventasSoloAdmin === true ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
         </div>
 
         {/* ENTRADAS Y SALIDAS CON PIN. Va al lado del PIN porque es lo mismo:
