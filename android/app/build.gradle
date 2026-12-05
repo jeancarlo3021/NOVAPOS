@@ -6,6 +6,23 @@ apply plugin: 'com.android.application'
 // instalada" sin decir por qué. Las credenciales viven en android/keystore.properties,
 // FUERA del repositorio, y si el archivo no está el release simplemente sale sin
 // firmar en vez de romper el build (útil en un equipo que no tiene la llave).
+/**
+ * LA VERSIÓN, EN SU PROPIO ARCHIVO.
+ *
+ * Play rechaza una entrega cuyo `versionCode` ya se usó, así que subirlo es
+ * parte de CADA publicación. Tenerlo acá adentro obligaba a editar el archivo
+ * de compilación para algo tan rutinario, y es el peor lugar para un
+ * despiste: un error en este archivo no compila.
+ *
+ * Si `version.properties` no existe, se cae a 1 / 1.0.0 y la compilación sigue
+ * —no se traba el build de un desarrollador por un archivo de publicación—.
+ */
+def appVersionFile = rootProject.file('version.properties')
+def appVersion = new Properties()
+if (appVersionFile.exists()) {
+    appVersion.load(new FileInputStream(appVersionFile))
+}
+
 def keystorePropsFile = rootProject.file('keystore.properties')
 def keystoreProps = new Properties()
 if (keystorePropsFile.exists()) {
@@ -19,8 +36,8 @@ android {
         applicationId "cr.colonclick.pos"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode Integer.parseInt(appVersion['versionCode'] ?: '1')
+        versionName appVersion['versionName'] ?: '1.0.0'
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

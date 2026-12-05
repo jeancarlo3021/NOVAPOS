@@ -23,7 +23,10 @@
     "test:e2e:install:deps": "echo 'Fedora: instalá deps con: sudo dnf install -y nss nspr atk at-spi2-atk cups-libs libdrm libxkbcommon libXcomposite libXdamage libXfixes libXrandr mesa-libgbm libxshmfence alsa-lib pango cairo'",
     "android:sync": "vite build && cap sync android",
     "android:apk": "npm run android:sync && cd android && ./gradlew assembleRelease",
-    "android:apk:dev": "npm run android:sync && cd android && ./gradlew assembleDebug"
+    "android:apk:dev": "npm run android:sync && cd android && ./gradlew assembleDebug",
+    "android:bump": "node scripts/android-bump.mjs",
+    "android:aab": "npm run android:sync && cd android && ./gradlew bundleRelease",
+    "android:release": "npm run android:bump && npm run android:aab"
   },
   "dependencies": {
     "@capacitor-community/background-geolocation": "^1.2.26",

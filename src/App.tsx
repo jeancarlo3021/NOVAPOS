@@ -32,6 +32,7 @@ const BranchReportsDashboard   = lazy(() => import('./modules/reports/BranchRepo
 const Recipes                  = lazy(() => import('./modules/recipes/Recipes').then(m => ({ default: m.Recipes })));
 const MenuBuilder              = lazy(() => import('./modules/menu/MenuBuilder').then(m => ({ default: m.MenuBuilder })));
 const PublicMenu               = lazy(() => import('./modules/menu/PublicMenu').then(m => ({ default: m.PublicMenu })));
+const PoliticaPrivacidad       = lazy(() => import('./modules/legal/PoliticaPrivacidad'));
 const MesaCliente              = lazy(() => import('./modules/mesaDigital/MesaCliente').then(m => ({ default: m.MesaCliente })));
 const JuegosMesa               = lazy(() => import('./modules/mesaDigital/JuegosMesa').then(m => ({ default: m.JuegosMesa })));
 const PortalCliente            = lazy(() => import('./modules/portalCliente/PortalCliente').then(m => ({ default: m.PortalCliente })));
@@ -109,6 +110,11 @@ function AppContent() {
       <Suspense fallback={<RouteFallback />}>
         <Routes>
           <Route path="/login" element={<Login />} />
+          {/* POLÍTICA DE PRIVACIDAD, pública y sin login.
+              Google Play la exige para publicar y el revisor la abre sin
+              cuenta: detrás del login, la entrega se rechaza. */}
+          <Route path="/privacidad" element={<PoliticaPrivacidad />} />
+          <Route path="/privacy" element={<PoliticaPrivacidad />} />
           <Route path="/auth/reset-password" element={<ResetPassword />} />
           {/* Menú digital PÚBLICO: lo abre el cliente escaneando el QR de la
               mesa. Va fuera de ProtectedRoute porque su razón de ser es que no

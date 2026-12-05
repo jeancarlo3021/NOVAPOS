@@ -16,6 +16,9 @@ import { customerPricesService } from '@/services/customers/customerPricesServic
 import { customersService, type Customer } from '@/services/customers/customersService';
 import { posPrinterService } from '@/services/pos/posPrinterService';
 import { truckTracking } from '@/services/distribution/truckTrackingService';
+import {
+  AvisoRastreoModal, rastreoAceptado, rastreoSinResponder, guardarRespuestaRastreo,
+} from './AvisoRastreoModal';
 import { apiFetch } from '@/lib/api';
 import {
   promotionsService, getProductPromotion, calcPromoUnitPrice, calcPromoSubtotal, promoLabel,
@@ -95,13 +98,34 @@ export const RouteRun: React.FC = () => {
     setTrackingOn(v);
     localStorage.setItem('tracking_enabled', String(v));
   };
+  /**
+   * EL AVISO ANTES DE PEDIR LA UBICACIÓN EN SEGUNDO PLANO.
+   *
+   * Google Play lo exige antes del cuadro del sistema —es el motivo de rechazo
+   * más común de las apps que piden ubicación en segundo plano— y el
+   * repartidor merece saber que su teléfono va a mandar su posición mientras
+   * reparte, quién la ve y hasta cuándo.
+   *
+   * Arranca el rastreo solo después de que acepte. Si dice que no, la ruta
+   * sigue funcionando sin mapa en vivo y no se le vuelve a preguntar: negar
+   * también es una decisión.
+   */
+  const [pidiendoAviso, setPidiendoAviso] = useState(false);
   useEffect(() => {
     if (!id) return;
-    // Rastrea si: ruta abierta + permitido por el admin (config) + toggle local.
+    const deberia = route?.status === 'open' && cfgAllows && trackingOn;
+    if (!deberia) {
+      truckTracking.stop().catch(() => {});   // ruta cerrada / sin permiso / toggle apagado
+      return;
+    }
+    if (!rastreoAceptado()) {
+      /* Sin respuesta todavía: se explica. Si ya dijo que no, no se insiste. */
+      if (rastreoSinResponder()) setPidiendoAviso(true);
+      return;
+    }
     // OJO: NO se detiene al salir de esta pantalla — el rastreo sigue en segundo
     // plano durante todo el reparto y se apaga en el CIERRE de la ruta (DriverView).
-    if (route?.status === 'open' && cfgAllows && trackingOn) truckTracking.start(id).catch(() => {});
-    else truckTracking.stop().catch(() => {});   // ruta cerrada / sin permiso / toggle apagado
+    truckTracking.start(id).catch(() => {});
   }, [id, route?.status, cfgAllows, trackingOn]);
 
   // Aviso cuando el permiso quedó en "Solo mientras se usa la app": el rastreo se
@@ -205,6 +229,25 @@ export const RouteRun: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-gray-50 pb-4">
+      {/* El aviso de la ubicación, antes de que el sistema pregunte nada. */}
+      {pidiendoAviso && (
+        <AvisoRastreoModal
+          onAceptar={() => {
+            guardarRespuestaRastreo(true);
+            setPidiendoAviso(false);
+            if (id) truckTracking.start(id).catch(() => {});
+          }}
+          onRechazar={() => {
+            guardarRespuestaRastreo(false);
+            setPidiendoAviso(false);
+            /* El toggle local queda apagado: que la pantalla diga la verdad
+               sobre lo que está pasando. */
+            setTrackingOn(false);
+            try { localStorage.setItem('tracking_enabled', 'false'); } catch { /* ignore */ }
+          }}
+        />
+      )}
+
       {/* Header con degradado */}
       <div className="bg-linear-to-r from-cyan-600 to-blue-600 text-white px-4 pt-3 pb-4 sticky top-0 z-10 shadow-sm">
         <div className="flex items-center gap-3">
