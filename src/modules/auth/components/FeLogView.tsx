@@ -17,6 +17,8 @@ interface FeRow {
   issued_at: string | null;
   created_at: string;
   document_type: string | null;
+  customer_id?: string | null;
+  payment_method?: string | null;
   fe_clave: string | null;
   fe_consecutivo: string | null;
   fe_status: string | null;
@@ -57,6 +59,26 @@ const docLabel = (t?: string | null) => {
   }
 };
 
+/** ¿Este documento es un comprobante ELECTRÓNICO? Lo dice el tipo, no el estado. */
+const esElectronico = (r: FeRow): boolean =>
+  r.document_type === 'tiquete_electronico' || r.document_type === 'factura_electronica'
+  || r.document_type === 'nota_credito' || r.document_type === 'nota_debito'
+  || !!r.fe_clave;
+
+/** El medio de pago, para la columna de estado de un tiquete corriente. */
+function medioBadge(m?: string | null) {
+  const et: Record<string, string> = {
+    cash: 'Efectivo', card: 'Tarjeta', sinpe: 'SINPE', credit: 'Crédito',
+    transfer: 'Transferencia', check: 'Cheque', third_party: 'Tercero',
+    digital: 'Digital', other: 'Otro',
+  };
+  return (
+    <span className="inline-flex items-center text-[11px] font-bold text-gray-600 bg-gray-100 px-2 py-0.5 rounded-full">
+      {et[String(m ?? '')] ?? (m || '—')}
+    </span>
+  );
+}
+
 // Semáforo del estado FE.
 function statusBadge(s?: string | null) {
   const t = String(s ?? '').toLowerCase();
@@ -78,6 +100,15 @@ export const FeLogView: React.FC<Props> = ({ owners }) => {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [onlyErrors, setOnlyErrors] = useState(false);
+  /**
+   * QUÉ COMPROBANTES SE MIRAN.
+   *
+   * La bitácora nació para los electrónicos, y por eso no mostraba lo que más
+   * vende un restaurante: el tiquete corriente. Cuando había que buscar a quién
+   * se le hizo una factura de ayer no había dónde ver: acá no estaban, y el
+   * reporte de ventas no trae el cliente.
+   */
+  const [clase, setClase] = useState<'electronicas' | 'corrientes' | 'todas'>('electronicas');
   const [expanded, setExpanded] = useState<string | null>(null);
   const [retrying, setRetrying] = useState<string | null>(null);
   const [reemitting, setReemitting] = useState<string | null>(null);
@@ -160,6 +191,7 @@ export const FeLogView: React.FC<Props> = ({ owners }) => {
       if (from) p.set('from', from);
       if (to) p.set('to', to);
       if (onlyErrors) p.set('status', 'error');
+      if (clase !== 'electronicas') p.set('clase', clase);
       const qs = p.toString();
       const r = await apiFetch<{ rows: any[]; rates: number[] }>(`/admin/fe-log/export${qs ? '?' + qs : ''}`);
       const rows = r?.rows ?? [];
@@ -212,7 +244,7 @@ export const FeLogView: React.FC<Props> = ({ owners }) => {
     } catch (e) {
       if (!silent) setErr(e instanceof Error ? e.message : 'Error al cargar la bitácora');
     } finally { if (!silent) setLoading(false); }
-  }, [tenantId, search, from, to, onlyErrors]);
+  }, [tenantId, search, from, to, onlyErrors, clase]);
   useEffect(() => { load(); }, [load]);
   // Auto-refresco silencioso para ver cambios de estado sin recargar. Se pausa
   // cuando la pestaña no está visible (ahorra peticiones en Vercel).
@@ -345,7 +377,10 @@ export const FeLogView: React.FC<Props> = ({ owners }) => {
           <FileText size={20} className="text-white" />
         </div>
         <div className="flex-1">
-          <h2 className="text-lg font-black text-gray-900">Bitácora de Facturas Electrónicas</h2>
+          <h2 className="text-lg font-black text-gray-900">
+            {clase === 'corrientes' ? 'Registro de Facturas Corrientes'
+              : clase === 'todas' ? 'Registro de Facturas' : 'Bitácora de Facturas Electrónicas'}
+          </h2>
           <p className="text-sm text-gray-500">Todas las emisiones FE de las empresas. Filtrá por empresa, cliente o fecha para encontrar y resolver errores rápido.</p>
         </div>
         <div className="flex items-center gap-2">
@@ -394,10 +429,32 @@ export const FeLogView: React.FC<Props> = ({ owners }) => {
           <label className="block text-[10px] font-black text-gray-500 uppercase mb-1">Hasta</label>
           <input type="date" value={to} onChange={e => setTo(e.target.value)} className="w-full border border-gray-200 rounded-lg px-2 py-2 text-sm" />
         </div>
-        <label className="flex items-center gap-2 cursor-pointer">
-          <input type="checkbox" checked={onlyErrors} onChange={e => setOnlyErrors(e.target.checked)} className="w-4 h-4 rounded" />
-          <span className="text-sm font-bold text-red-600">Solo errores</span>
-        </label>
+        {/* QUÉ COMPROBANTES. Ver `clase`: la bitácora solo traía los
+            electrónicos, y el tiquete corriente —lo que más vende un
+            restaurante— no se podía consultar en ninguna parte con su cliente. */}
+        <div>
+          <label className="block text-[10px] font-black text-gray-500 uppercase mb-1">Comprobantes</label>
+          <div className="flex rounded-lg border border-gray-200 overflow-hidden">
+            {([
+              ['electronicas', 'Electrónicas'],
+              ['corrientes', 'Corrientes'],
+              ['todas', 'Todas'],
+            ] as const).map(([id, et]) => (
+              <button key={id} onClick={() => setClase(id)}
+                className={`px-2.5 py-2 text-xs font-black transition ${
+                  clase === id ? 'bg-gray-900 text-white' : 'bg-white text-gray-500 hover:bg-gray-50'
+                }`}>
+                {et}
+              </button>
+            ))}
+          </div>
+        </div>
+        {clase !== 'corrientes' && (
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" checked={onlyErrors} onChange={e => setOnlyErrors(e.target.checked)} className="w-4 h-4 rounded" />
+            <span className="text-sm font-bold text-red-600">Solo errores</span>
+          </label>
+        )}
         {(search || from || to || tenantId || onlyErrors) && (
           <button onClick={() => { setSearch(''); setFrom(''); setTo(''); setTenantId(''); setOnlyErrors(false); }}
             className="text-xs font-bold text-blue-600 hover:underline flex items-center gap-1"><X size={12} /> Limpiar</button>
@@ -456,7 +513,16 @@ export const FeLogView: React.FC<Props> = ({ owners }) => {
                         <td className="px-4 py-2.5 text-right font-bold text-gray-900">{fmt(r.total)}</td>
                         <td className="px-4 py-2.5">
                           <span className="inline-flex items-center gap-1">
-                            {statusBadge(r.fe_status)}
+                            {!esElectronico(r)
+                              ? medioBadge(r.payment_method)
+                              : (!r.fe_status && !r.fe_clave)
+                                /* Electrónico y sin estado: la emisión nunca
+                                   llegó a Hacienda. `statusBadge(null)` lo
+                                   pintaba «Enviado», que es lo contrario. */
+                                ? <span className="inline-flex items-center gap-1 text-[11px] font-black text-red-700 bg-red-100 px-2 py-0.5 rounded-full">
+                                    <AlertTriangle size={11} /> SIN DECLARAR
+                                  </span>
+                                : statusBadge(r.fe_status)}
                             {r.fe_emailed && (
                               <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-full" title="Comprobante enviado por correo al cliente">
                                 <MailCheck size={11} /> Correo
