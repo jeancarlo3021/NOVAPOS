@@ -886,20 +886,61 @@ export class POSPrinterService {
     } catch { return false; }
   }
 
-  async reconnectBluetooth(tenantId: string): Promise<void> {
+  /**
+   * RECONECTAR, Y DECIR POR QUÉ NO SE PUDO.
+   *
+   * Antes esto no podía fallar «hacia afuera»: si no había estaciones
+   * configuradas retornaba en silencio, y si la reconexión fallaba el error se
+   * tragaba con un `catch` vacío. El resultado era el peor posible: el cajero
+   * tocaba «Reconectar», no pasaba nada, el aviso seguía ahí, y no había una
+   * sola pista de qué revisar. Pasó en producción y es lo que había que
+   * arreglar: no la reconexión, la MUDEZ.
+   *
+   * `conSelector` abre el selector del sistema para elegir la impresora. Solo
+   * se usa desde un botón —lo exige el navegador y lo exige el sentido común—,
+   * y es la única salida cuando el aparato nunca se emparejó acá: sin
+   * `bt_device_id` guardado no hay a qué reconectarse.
+   */
+  async reconnectBluetooth(
+    tenantId: string, opts: { conSelector?: boolean } = {},
+  ): Promise<{ ok: boolean; motivo?: string }> {
+    let cfg: ReceiptConfig;
     try {
-      const cfg = await this.loadReceiptConfig(tenantId);
-      const stations = (cfg.printers ?? []).filter(
-        (p: any) => p.is_active && p.connection === 'bluetooth',
-      );
-      if (stations.length === 0) return;   // no hay impresora BT configurada
-      const { btReconnectFor, btIsConnectedFor } = await import('./bluetoothPrinterService');
-      for (const st of stations) {
-        if (btIsConnectedFor(st.id)) continue;
-        try { await btReconnectFor(st.id, (st as any).bt_mode ?? 'ble', (st as any).bt_device_id); }
-        catch { /* sin permiso aún: se conectará a mano al imprimir */ }
+      cfg = await this.loadReceiptConfig(tenantId);
+    } catch (e) {
+      return { ok: false, motivo: 'No se pudo leer la configuración de impresoras.' };
+    }
+    const stations = (cfg.printers ?? []).filter(
+      (p: any) => p.is_active && p.connection === 'bluetooth',
+    );
+    if (stations.length === 0) {
+      return {
+        ok: false,
+        motivo: 'Este aparato no tiene ninguna impresora Bluetooth configurada. '
+          + 'Agregala en Configuración → Factura → Impresoras.',
+      };
+    }
+    const { btReconnectFor, btConnectFor, btIsConnectedFor } =
+      await import('./bluetoothPrinterService');
+    let ultimo = '';
+    for (const st of stations) {
+      if (btIsConnectedFor(st.id)) continue;
+      const modo = (st as any).bt_mode ?? 'ble';
+      try {
+        await btReconnectFor(st.id, modo, (st as any).bt_device_id);
+        continue;
+      } catch (e) {
+        ultimo = e instanceof Error ? e.message : String(e);
       }
-    } catch { /* config no disponible */ }
+      /* La silenciosa no pudo. Con el selector —y solo si lo pidieron— se
+         elige el aparato a mano, que es lo que hace falta la primera vez. */
+      if (opts.conSelector) {
+        try { await btConnectFor(st.id, modo); continue; }
+        catch (e) { ultimo = e instanceof Error ? e.message : String(e); }
+      }
+    }
+    const todas = stations.every((st: any) => btIsConnectedFor(st.id));
+    return todas ? { ok: true } : { ok: false, motivo: ultimo || 'La impresora no respondió.' };
   }
 
   /**

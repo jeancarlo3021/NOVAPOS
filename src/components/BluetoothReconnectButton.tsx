@@ -14,6 +14,8 @@ export function BluetoothReconnectButton() {
   const [state, setState] = useState<'idle' | 'connecting' | 'ok'>('idle');
   /** Ya se intentó a mano y no se pudo: el aviso se vuelve más discreto. */
   const [fallo, setFallo] = useState(false);
+  /** Por qué no se pudo. Era lo que faltaba: el botón fallaba sin decir nada. */
+  const [motivo, setMotivo] = useState('');
   // ¿Alguna vez estuvo conectada en ESTA sesión? Web Bluetooth no reconecta solo
   // al cargar la página, así que en el arranque en frío siempre está desconectada.
   // Solo avisamos si hubo una caída real (estuvo conectada y se perdió), no al iniciar.
@@ -93,9 +95,23 @@ export function BluetoothReconnectButton() {
   const reconnect = async () => {
     if (!tenantId) return;
     setState('connecting');
+    setMotivo('');
     try {
       const svc = await printer();
-      await svc.reconnectBluetooth(tenantId);
+      /**
+       * CON SELECTOR. Es lo que faltaba para que este botón sirviera.
+       *
+       * La reconexión silenciosa usa el aparato guardado, y hay un caso donde
+       * eso NUNCA puede funcionar: cuando el id guardado es de otro sitio —se
+       * emparejó desde el navegador y ahora se usa la app de Android, donde los
+       * ids son distintos— o cuando nunca se emparejó en este aparato. Ahí el
+       * botón intentaba en silencio, fallaba en silencio, y el aviso se quedaba
+       * pegado para siempre.
+       *
+       * Como esto sale de un botón, se puede abrir el selector del sistema y
+       * elegir la impresora ahí mismo, que es la única salida real.
+       */
+      const r = await svc.reconnectBluetooth(tenantId, { conSelector: true });
       const s = await svc.bluetoothStatus(tenantId);
       if (s.connected) {
         setState('ok');
@@ -103,6 +119,7 @@ export function BluetoothReconnectButton() {
         intentoAuto.current = false;
         setTimeout(() => { setDisconnected(false); setState('idle'); }, 1800);
       } else {
+        setMotivo(r.motivo ?? '');
         /* No enganchó. Se calla DIEZ minutos, no dos: si ya se intentó a mano y
            no se pudo, la impresora está apagada, lejos o sin emparejar, y
            volver a preguntar cada dos minutos es hostigar al cajero mientras
@@ -110,9 +127,10 @@ export function BluetoothReconnectButton() {
         setState('idle');
         setFallo(true);
       }
-    } catch {
+    } catch (e) {
       setState('idle');
       setFallo(true);
+      setMotivo(e instanceof Error ? e.message : '');
     }
   };
 
@@ -150,8 +168,7 @@ export function BluetoothReconnectButton() {
             {!ok && state !== 'connecting' && (
               <p className="text-white/90 text-[11px] leading-snug mt-0.5">
                 {fallo
-                  ? 'No engancha. Revisá que esté encendida y cerca; si nunca se emparejó en '
-                    + 'este aparato, hacelo en Configuración → Factura → Impresoras.'
+                  ? (motivo || 'No engancha. Revisá que esté encendida y cerca.')
                   : 'Se puede seguir cobrando: el tiquete se reimprime después.'}
               </p>
             )}
