@@ -81,7 +81,7 @@ export function useOfflineSync() {
       // id de la sesión offline ya esté remapeado, si no entran apuntando a una
       // caja que no existe y el cierre sale en 0.
       const invoicesResult = await posOfflineService.syncPendingInvoices(async (inv: any) => {
-        await invoicesService.createInvoice(
+        const creada: any = await invoicesService.createInvoice(
           inv.tenantId,
           posOfflineService.mapOfflineSessionId(inv.sessionId),
           inv.cartItems, inv.subtotal, inv.discountAmount ?? 0, inv.discountPercent ?? 0,
@@ -96,6 +96,32 @@ export function useOfflineSync() {
           inv.currencyInfo,
           inv.id,   // marca contra el doble cobro al reintentar
         );
+
+        /**
+         * Y SE DECLARA A HACIENDA. Esto no estaba y era una promesa incumplida.
+         *
+         * Al cobrar sin internet, la pantalla le dice al cajero: «El
+         * comprobante electrónico se envía a Hacienda en ese momento». Pero la
+         * subida solo creaba la factura con su tipo de documento —
+         * `tiquete_electronico`— y ahí terminaba: sin clave, sin consecutivo y
+         * sin error. Declarada de menos y sin nada que lo delatara, que es la
+         * peor forma de este problema.
+         *
+         * Si la emisión falla, la factura YA está subida y no se reintenta la
+         * subida: eso duplicaría la venta. Queda registrada sin declarar y se
+         * puede reintentar desde Facturas electrónicas, que es lo que esa
+         * pantalla existe para hacer.
+         */
+        const tipo = String(inv.documentType ?? 'ticket');
+        if (creada?.id && (tipo === 'tiquete_electronico' || tipo === 'factura_electronica')) {
+          try {
+            const { haciendaService } = await import('@/services/hacienda/haciendaService');
+            await haciendaService.emit(creada.id);
+          } catch (e) {
+            console.warn('[offline] la venta subió pero el comprobante no se declaró:',
+              inv.invoiceNumber, e);
+          }
+        }
       });
 
       /**

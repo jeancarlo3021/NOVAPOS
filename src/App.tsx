@@ -11,6 +11,7 @@ import { Dashboard } from '@/modules/dashboard/Dasboard';
 import { ReauthBanner } from '@/components/ReauthBanner';
 import { QzReconnectToast } from '@/components/QzReconnectToast';
 import { BluetoothReconnectButton } from '@/components/BluetoothReconnectButton';
+import { SincronizadorOffline } from '@/components/SincronizadorOffline';
 import { ClearCacheShortcut } from '@/components/ClearCacheShortcut';
 import { useTokenRefresh } from '@/hooks/useTokenRefresh';
 
@@ -393,6 +394,10 @@ function AppContent() {
         <ReauthBanner />
         <QzReconnectToast />
         <BluetoothReconnectButton />
+        {/* Sube lo vendido sin internet DESDE CUALQUIER PANTALLA. Estaba solo
+            en Vender, así que una tablet de restaurante guardaba las ventas y
+            no las subía nunca. */}
+        <SincronizadorOffline />
     </>
     );
 }
