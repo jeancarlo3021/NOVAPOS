@@ -51,6 +51,7 @@ const DEFAULTS = {
    * quien la autorizó.
    */
   cashMovementPin: false,
+  cashSessionPin: false,
   /**
    * ¿Las ventas del día las ve solo el dueño o el admin?
    *
@@ -650,11 +651,52 @@ export const GeneralSettings: React.FC = () => {
           </div>
         </div>
 
-        {/* ENTRADAS Y SALIDAS CON PIN. Va al lado del PIN porque es lo mismo:
-            lo que se autoriza con el PIN del admin. */}
+        {/* ABRIR Y CERRAR LA CAJA CON PIN.
+            Aparte del de las entradas y salidas a propósito: son riesgos
+            distintos. Lo que se cuida acá no es la plata que sale, es el NÚMERO
+            contra el que se compara todo —con cuánto arrancó el turno y cuánto
+            se contó al final—, y hay negocios que quieren una cosa y no la otra. */}
         <div className="border-t border-gray-100 pt-5">
           <div className="border border-gray-200 rounded-xl p-4">
             <div className="flex items-center justify-between">
+              <div className="pr-3">
+                <p className="text-sm font-semibold text-gray-800">Abrir y cerrar caja con PIN</p>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  {formData.cashSessionPin === true
+                    ? 'La apertura y el cierre de caja piden el PIN del dueño o admin'
+                    : 'Apagado — el cajero abre y cierra su caja solo'}
+                </p>
+                <p className="text-[11px] text-blue-600 mt-1">
+                  ℹ El monto con que se abre es la base contra la que se compara todo al
+                  cerrar. Si lo declara quien después maneja la gaveta, un faltante se tapa
+                  <b> declarando de más al abrir</b> y el cierre cuadra igual. Lo mismo al
+                  cerrar, que es cuando el faltante se vuelve definitivo.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFormData(prev => ({
+                  ...prev, cashSessionPin: (prev as any).cashSessionPin !== true,
+                }))}
+                className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none ${
+                  formData.cashSessionPin === true ? 'bg-emerald-500' : 'bg-gray-300'
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-6 w-6 rounded-full bg-white shadow-md transform transition-transform duration-200 ${
+                    formData.cashSessionPin === true ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="border-t border-gray-100 pt-5">
+          <div className="border border-gray-200 rounded-xl p-4">
+            <div className="flex items-center justify-between">
+              {/* ENTRADAS Y SALIDAS CON PIN. Va al lado del PIN porque es lo
+                  mismo: lo que se autoriza con el PIN del admin. */}
               <div className="pr-3">
                 <p className="text-sm font-semibold text-gray-800">Entradas y salidas con PIN</p>
                 <p className="text-xs text-gray-400 mt-0.5">

@@ -8,6 +8,8 @@ import { cashSessionCacheService } from '@/services/cache/cashSessionCacheServic
 import { cashSessionOfflineService } from '@/services/cashManagement/cashSessionOfflineService';
 import { CashSession } from '@/types/Types_POS';
 import { useSimpleCashCount } from '@/hooks/useSimpleCashCount';
+import { useSettings } from '@/hooks/useSettings';
+import { AutorizacionPinModal } from '@/components/AutorizacionPinModal';
 import { usePrimeraVez, PrimeraVezModal, MuestraBilletes, MuestraMontoTotal } from '@/components/PrimeraVez';
 
 interface CashOpenModalProps {
@@ -72,12 +74,36 @@ export const CashOpenModal: React.FC<CashOpenModalProps> = ({
   const billetes = DENOMINATIONS.filter(d => d.type === 'billete');
   const monedas  = DENOMINATIONS.filter(d => d.type === 'moneda');
 
+  /**
+   * EL PIN DEL DUEÑO PARA ABRIR LA CAJA.
+   *
+   * El monto con que se abre es la base contra la que se compara TODO al
+   * cerrar. Si lo declara quien después maneja la gaveta, un faltante se tapa
+   * declarando de más al abrir y el cierre cuadra igual: el control deja de
+   * comparar dos manos distintas.
+   *
+   * Lo comprueba el SERVIDOR (ver `autorizaConPin` en la ruta): solo el dueño y
+   * el admin autorizan, aunque el mesero y el cajero tengan PIN —el de ellos es
+   * para identificarse en el punto de venta, que es otra cosa—.
+   *
+   * Si nadie tiene PIN puesto, no traba nada: el modal lo dice y deja pasar.
+   */
+  const { settings: general } = useSettings('general');
+  const pidePin = (general as any)?.cashSessionPin === true;
+  const [pidiendoPin, setPidiendoPin] = useState(false);
+
   const handleConfirm = async () => {
     if (totalAmount < 0) {
       setError('El fondo de caja no puede ser negativo');
       return;
     }
+    /* El PIN se pide ANTES de abrir: autorizar algo que ya pasó no es
+       autorizar, es enterarse. */
+    if (pidePin) { setPidiendoPin(true); return; }
+    await abrirCaja();
+  };
 
+  const abrirCaja = async (pin?: string) => {
     setLoading(true);
     setError('');
     try {
@@ -100,6 +126,7 @@ export const CashOpenModal: React.FC<CashOpenModalProps> = ({
             user_id: userId,
             opening_amount: totalAmount,
             opening_usd: openingUsd,
+            pin,
           } as any);
 
           // Pre-cache essential POS data for offline functionality
@@ -235,6 +262,18 @@ export const CashOpenModal: React.FC<CashOpenModalProps> = ({
       </div>
     );
   };
+
+  /* El PIN, encima de todo: hasta que no se autorice no se abre la caja. */
+  if (pidiendoPin) {
+    return (
+      <AutorizacionPinModal
+        titulo="Autorizar apertura de caja"
+        detalle={`Fondo de caja: ₡${totalAmount.toLocaleString('es-CR')}`}
+        onCancel={() => setPidiendoPin(false)}
+        onAuthorize={(_quien, pin) => { setPidiendoPin(false); void abrirCaja(pin); }}
+      />
+    );
+  }
 
   return (
     <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-3">

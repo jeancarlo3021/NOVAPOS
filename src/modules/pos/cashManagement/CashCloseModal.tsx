@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { useSettings } from '@/hooks/useSettings';
+import { AutorizacionPinModal } from '@/components/AutorizacionPinModal';
 import { parseServerDate, fmtCRDateTime } from '@/utils/crDate';
 import { LockKeyhole, X, Plus, Trash2, CreditCard, Smartphone, Banknote, CloudUpload, AlertTriangle, Loader2 } from 'lucide-react';
 import { cashSessionService } from '@/services/cashManagement/cashSessionsService';
@@ -734,7 +736,27 @@ export const CashCloseModal: React.FC<CashCloseModalProps> = ({ session, onSucce
     setSinpeEntries(prev => prev.map(e => e.id === id ? { ...e, [field]: value } : e));
 
   // ── Submit ──
+  /**
+   * EL PIN DEL DUEÑO PARA CERRAR LA CAJA.
+   *
+   * El cierre es donde se declara lo contado y el turno se da por cuadrado; es
+   * también donde un faltante se vuelve definitivo. Por eso es justo el momento
+   * en que hace falta una segunda mano.
+   *
+   * Lo comprueba el SERVIDOR (ver `autorizaConPin` en la ruta): solo el dueño y
+   * el admin. Si nadie tiene PIN puesto, no traba nada.
+   */
+  const { settings: generalCfg } = useSettings('general');
+  const pidePin = (generalCfg as any)?.cashSessionPin === true;
+  const [pidiendoPin, setPidiendoPin] = useState(false);
+  /** El PIN autorizado de esta vuelta, para que viaje con el cierre. */
+  const pinRef = React.useRef<string | undefined>(undefined);
+
   const handleConfirm = async () => {
+    /* El PIN primero: si no se autoriza, no se pregunta nada más ni se cierra.
+       Va antes de los avisos de arqueo a propósito —no tiene sentido hacerle
+       contestar tres cuadros a quien no va a poder cerrar—. */
+    if (pidePin && !pinRef.current) { setPidiendoPin(true); return; }
     /**
      * Cerrar en ₡0 es posible y a veces correcto.
      *
@@ -851,6 +873,8 @@ export const CashCloseModal: React.FC<CashCloseModalProps> = ({ session, onSucce
         // sellarlo con la hora de la subida deja el arqueo diciendo que la caja
         // se cerró al día siguiente.
         closed_at: new Date().toISOString(),
+        /* El PIN que autorizó, para que el servidor lo compruebe de nuevo. */
+        pin: pinRef.current,
       };
 
 
@@ -1165,6 +1189,24 @@ export const CashCloseModal: React.FC<CashCloseModalProps> = ({ session, onSucce
     { id: 'card',  label: 'Tarjeta',   icon: <CreditCard size={18} />,  total: cardTotal,  color: 'blue' },
     { id: 'sinpe', label: 'SINPE',     icon: <Smartphone size={18} />,  total: sinpeTotal, color: 'violet' },
   ];
+
+  /* El PIN, encima de todo: hasta que no se autorice no se cierra la caja. */
+  if (pidiendoPin) {
+    return (
+      <AutorizacionPinModal
+        titulo="Autorizar cierre de caja"
+        detalle={`Contado: ₡${grandTotal.toLocaleString('es-CR')}`}
+        onCancel={() => setPidiendoPin(false)}
+        onAuthorize={(_quien, pin) => {
+          pinRef.current = pin;
+          setPidiendoPin(false);
+          /* Se vuelve a entrar por la puerta de siempre: así los avisos del
+             arqueo (cerrar en ₡0, un método sin contar) siguen saliendo. */
+          void handleConfirm();
+        }}
+      />
+    );
+  }
 
   return (
     <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-3">

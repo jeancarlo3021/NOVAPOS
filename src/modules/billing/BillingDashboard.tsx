@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Receipt, Grid as GridIcon, ArrowLeft, Printer, Ban, Lock, Unlock, CalendarClock, Zap, Pencil } from 'lucide-react';
+import { Receipt, Grid as GridIcon, ArrowLeft, Printer, Ban, Lock, Unlock, CalendarClock, Zap, Pencil, Inbox } from 'lucide-react';
 import { useTenantId } from '@/hooks/useTenant';
 import { useAuth } from '@/context/AuthContext';
 import { MapItemShape } from '@/modules/tables/MapShapes';
@@ -32,6 +32,7 @@ import { DescuentoModal } from './DescuentoModal';
 import { estimarPromosDeCuenta } from '@/services/promotions/promotionsService';
 import { BarraLlamadas } from './BarraLlamadas';
 import { zonasDeMapa } from './zonasDelSalon';
+import { posPrinterService } from '@/services/pos/posPrinterService';
 
 const MAP_KEY    = (tenantId: string) => `novapos_tables_map_${tenantId}`;
 const CANVAS_W = 1600;
@@ -438,6 +439,49 @@ export function BillingDashboard() {
    * enseguida manda el servidor. Y se guarda en el MISMO caché que usa el resto
    * (el tiquete impreso lo lee de ahí), así que de paso se arregla para todos.
    */
+  /**
+   * ABRIR EL CAJÓN A MANO.
+   *
+   * El cajón se abre solo en cada cobro, pero hay media docena de veces al día
+   * en que hay que abrirlo SIN vender: dar cambio de un billete, guardar la
+   * plata del delivery, sacar el efectivo antes de cerrar, contarlo. En el
+   * punto de venta ya existía este botón; en el salón no, y el mesero tenía que
+   * irse a otro módulo —que puede no tener permitido abrir— o abrirlo con la
+   * llave.
+   *
+   * No se muestra cuando el tiquete sale por el navegador: ahí no hay canal
+   * para mandarle bytes crudos a la impresora, así que el botón no podría hacer
+   * nada y prometerlo es peor que no tenerlo.
+   */
+  const [abriendoCajon, setAbriendoCajon] = useState(false);
+  const [tipoImpresora, setTipoImpresora] = useState<string>('');
+  useEffect(() => {
+    if (!tenantId) return;
+    let vivo = true;
+    void (async () => {
+      try {
+        const cfg = await posPrinterService.loadReceiptConfig(tenantId);
+        if (vivo) setTipoImpresora(String((cfg as any)?.printerType ?? ''));
+      } catch { /* sin configuración: el botón no se muestra */ }
+    })();
+    return () => { vivo = false; };
+  }, [tenantId]);
+  const puedeAbrirCajon = tipoImpresora === 'bluetooth'
+    || tipoImpresora === 'qztray' || tipoImpresora === 'thermal';
+
+  const abrirCajon = async () => {
+    if (!tenantId) return;
+    setAbriendoCajon(true);
+    try {
+      const abierto = await posPrinterService.openCashDrawer(tenantId);
+      if (!abierto) {
+        window.alert('No se pudo abrir el cajón. Revisá que la impresora esté encendida y conectada.');
+      }
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : 'No se pudo abrir el cajón');
+    } finally { setAbriendoCajon(false); }
+  };
+
   const svcCfg0 = useMemo(() => {
     if (!tenantId) return serviceCfgDe(null);
     try {
@@ -2335,6 +2379,17 @@ export function BillingDashboard() {
           title="Volver a imprimir una factura ya cobrada">
           <Printer size={15} /> Reimprimir
         </button>
+        {/* EL CAJÓN, a mano. Ver `abrirCajon`: el cajón se abre solo al cobrar,
+            pero dar cambio de un billete o sacar el efectivo antes de cerrar no
+            son ventas. */}
+        {puedeAbrirCajon && (
+          <button onClick={() => { void abrirCajon(); }}
+            disabled={abriendoCajon}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-gray-200 hover:bg-gray-50 text-gray-600 text-sm font-bold transition disabled:opacity-50"
+            title="Abrir el cajón de dinero sin cobrar nada">
+            <Inbox size={15} /> {abriendoCajon ? 'Abriendo…' : 'Cajón'}
+          </button>
+        )}
         {/* RESERVACIONES, con el número de pendientes: es lo que hace que
             alguien la abra antes de que el cliente llegue y reclame. */}
         <button onClick={() => setReservas(true)}

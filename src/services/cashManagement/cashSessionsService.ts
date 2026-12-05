@@ -116,6 +116,11 @@ export async function createCashSession(
           opening_amount: input.opening_amount,
           opening_usd: (input as any).opening_usd ?? 0,
           notes: input.notes || null,
+          /* El PIN del dueño, cuando el negocio lo exige para abrir caja. Va al
+             SERVIDOR para que lo compruebe de nuevo: verificarlo en la pantalla
+             y mandar después «ya me autorizaron» deja la traba del lado del
+             navegador, y eso se salta con las herramientas de desarrollo. */
+          ...((input as any).pin ? { pin: (input as any).pin } : {}),
           /* La máquina viaja con la apertura: es lo que hace que la caja sea
              de la gaveta y no del cajero. Sin caja elegida va en nulo y el
              servidor se comporta como antes. */
@@ -150,6 +155,8 @@ export async function closeCashSession(
           closing_usd: (input as any).closing_usd ?? null,
           notes: input.notes || null,
           closed_at: (input as any).closed_at ?? null,
+          /* Igual que en la apertura: lo comprueba el servidor. */
+          ...((input as any).pin ? { pin: (input as any).pin } : {}),
           /* El arqueo completo, tal como se imprimió. Es lo que permite
              reimprimir el cierre desde Reportes: antes del cierre quedaba el
              monto y nada más, y si el tiquete se perdía ese turno ya no se
