@@ -423,6 +423,42 @@ export function BillingDashboard() {
     } catch { return serviceCfgDe(null); }
   }, [tenantId]);
 
+  /**
+   * LO QUE ESTE APARATO ESTÁ EDITANDO, en una referencia.
+   *
+   * El refresco lee la base y pisa la pantalla. Mira la mesa seleccionada para
+   * no pisar a quien está digitando… pero la miraba SOLO al arrancar el ciclo,
+   * y entre eso y la respuesta pasan uno o dos segundos. En esos segundos el
+   * mesero entra a la mesa y digita, y la respuesta —que salió antes de que
+   * existieran esas líneas— llega y las borra de la pantalla. Y como el
+   * guardado automático sube lo que hay en pantalla, enseguida las borra
+   * también de la base. Después, al salir, la cuenta se ve vacía y se descarta.
+   * Eso es la «cuenta que se borra sola».
+   *
+   * La referencia se lee DESPUÉS de los await, cuando ya se sabe si la foto
+   * sirve o llegó tarde.
+   */
+  const spotSeleccionadoRef = useRef<string | null>(null);
+  spotSeleccionadoRef.current = selectedSpotId;
+
+  /**
+   * JUNTAR la base con la pantalla en vez de reemplazarla.
+   *
+   * La base manda, menos en dos casos donde lo local es lo único que existe:
+   * la cuenta que este aparato tiene abierta en este momento, y la que no logró
+   * subir. Esas dos se quedan como están.
+   */
+  const fusionarConLaBase = useCallback((base: Bill[]): Bill[] => {
+    const abierta = spotSeleccionadoRef.current;
+    const porId = new Map(base.map(b => [b.id, b]));
+    for (const local of billsRef.current) {
+      const laEstoyEditando = !!abierta && local.status === 'open'
+        && local.spots.some(sp => sp.id === abierta);
+      if (laEstoyEditando || billingService.estaPendiente(local.id)) porId.set(local.id, local);
+    }
+    return [...porId.values()];
+  }, []);
+
   useEffect(() => {
     if (!tenantId) return;
     setMapItems(loadMap(tenantId));   // cache local (rápido / offline)
@@ -450,7 +486,10 @@ export function BillingDashboard() {
           await reintentarMesasPorCerrar();
           cobradas = mesasPorCerrar();
         } catch { /* se reintenta en el refresco */ }
-        if (!cancelled) setBills(cobradas.length ? fresh.filter(b => !cobradas.includes(b.id)) : fresh);
+        /* Fusionado, no reemplazado: la primera carga puede tardar varios
+           segundos y el mesero ya puede estar digitando cuando llega. */
+        if (!cancelled) setBills(fusionarConLaBase(
+          cobradas.length ? fresh.filter(b => !cobradas.includes(b.id)) : fresh));
       } catch { /* offline: sigue con el caché */ }
     })();
     return () => { cancelled = true; };
@@ -477,8 +516,12 @@ export function BillingDashboard() {
       } catch { /* sin conexión: se reintenta en el próximo */ }
       try {
         const fresh = await billingService.fetch(tenantId);
+        /* ¿Entró a una mesa mientras esto viajaba? Entonces la foto ya no
+           sirve: pisarla con ella borra lo que acaba de digitar. */
+        if (spotSeleccionadoRef.current) return;
         /* Lo que sigue pendiente de cerrar NO se muestra: está cobrado. */
-        setBills(cobradas.length ? fresh.filter(b => !cobradas.includes(b.id)) : fresh);
+        setBills(fusionarConLaBase(
+          cobradas.length ? fresh.filter(b => !cobradas.includes(b.id)) : fresh));
       } catch { /* ignore */ }
     }, 20_000);
     return () => clearInterval(iv);
@@ -1088,21 +1131,61 @@ export function BillingDashboard() {
   const billsRef = useRef<Bill[]>(bills);
   billsRef.current = bills;
 
-  const salirDeLaMesa = useCallback(() => {
-    /* Se busca en la lista de AHORA y no en `activeBill` del cierre: el mismo
-       cuidado que en el efecto de abajo, por lo mismo. */
-    const actual = selectedSpotId
-      ? billsRef.current.find(b => b.status === 'open' && b.spots.some(sp => sp.id === selectedSpotId))
-      : null;
-    const vacia = actual && actual.items.length === 0 ? actual : null;
-    if (vacia) {
-      setBills(prev => prev.filter(b => b.id !== vacia.id));
-      /* Por si alguien le dio «Guardar» estando vacía: se borra también en la
-         base. Si nunca se subió, el borrado no encuentra nada y no pasa nada. */
-      void billingService.remove(vacia.id).catch(() => { /* ya no estaba */ });
+  /**
+   * LAS CUENTAS QUE ALGUNA VEZ TUVIERON PLATOS en este aparato.
+   *
+   * Es la lista de las que NO se descartan a la ligera. Una cuenta recién
+   * abierta y vacía se borra sin preguntar: no hay nada que perder. Pero una
+   * que tuvo consumo y hoy se ve vacía puede estar así por un error de la
+   * pantalla —un refresco que llegó tarde, un guardado que pisó lo nuevo— y
+   * borrarla es perder el pedido de verdad. Esas se preguntan a la base.
+   */
+  const tuvoItems = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    for (const b of bills) if (b.items.length > 0) tuvoItems.current.add(b.id);
+  }, [bills]);
+
+  /**
+   * DESCARTAR la cuenta vacía de una mesa, con la base como segunda opinión.
+   *
+   * Si la cuenta tuvo platos y acá se ve vacía, se le pregunta a la base antes
+   * de borrar nada. Si la base tiene el pedido, la pantalla estaba equivocada:
+   * se restaura y no se borra. Si no se pudo preguntar —sin internet— tampoco
+   * se borra: una cuenta vacía de más no le cuesta nada a nadie (una mesa sin
+   * pedido sigue libre), y un pedido borrado no vuelve.
+   */
+  const descartarVaciaDe = useCallback(async (spotId: string) => {
+    const vacia = billsRef.current.find(b =>
+      b.status === 'open' && b.items.length === 0 && b.spots.some(sp => sp.id === spotId));
+    if (!vacia) return;
+
+    if (tuvoItems.current.has(vacia.id)) {
+      let enLaBase: Bill | null = null;
+      try { enLaBase = await billingService.leerDeLaBase(vacia.id); }
+      catch { return; }                       // sin internet: no se toca
+      if (enLaBase && enLaBase.items.length > 0) {
+        const recuperada = enLaBase;
+        setBills(prev => prev.some(b => b.id === recuperada.id)
+          ? prev.map(b => b.id === recuperada.id ? recuperada : b)
+          : [...prev, recuperada]);
+        return;
+      }
     }
+
+    setBills(prev => prev.filter(b => b.id !== vacia.id));
+    /* Por si alguien le dio «Guardar» estando vacía: se borra también en la
+       base. Si nunca se subió, el borrado no encuentra nada y no pasa nada. */
+    void billingService.remove(vacia.id).catch(() => { /* ya no estaba */ });
+  }, []);
+
+  const salirDeLaMesa = useCallback(() => {
+    /* La mesa sale de la REFERENCIA, no del cierre: con `[activeBill]` en las
+       dependencias, `selectedSpotId` se quedaba en el valor que tenía la última
+       vez que cambió la cuenta activa, que no es el de ahora. */
+    const spot = spotSeleccionadoRef.current;
+    if (spot) void descartarVaciaDe(spot);
     setSelectedSpotId(null);
-  }, [activeBill]);
+  }, [descartarVaciaDe]);
 
   const volverAlMapa = () => salirDeLaMesa();
 
@@ -1123,12 +1206,8 @@ export function BillingDashboard() {
     const previa = mesaAnterior.current;
     mesaAnterior.current = selectedSpotId;
     if (!previa || previa === selectedSpotId) return;
-    const vacia = billsRef.current.find(b =>
-      b.status === 'open' && b.items.length === 0 && b.spots.some(sp => sp.id === previa));
-    if (!vacia) return;
-    setBills(prev => prev.filter(b => b.id !== vacia.id));
-    void billingService.remove(vacia.id).catch(() => { /* nunca se subió */ });
-  }, [selectedSpotId]);
+    void descartarVaciaDe(previa);
+  }, [selectedSpotId, descartarVaciaDe]);
 
   /**
    * PONER UN DESCUENTO a la cuenta.
