@@ -1,12 +1,29 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
-import { isRememberMeEnabled } from '@/lib/authStorage';
-import { User, Lock, AlertCircle, Eye, EyeOff } from 'lucide-react';
+import { isRememberMeEnabled, recordarUsuario, usuarioRecordado, olvidarUsuario } from '@/lib/authStorage';
+import { User, Lock, AlertCircle, Eye, EyeOff, UserRound } from 'lucide-react';
 import brandLogo from '@/assets/brand/logo.svg';
 
 export const Login: React.FC = () => {
-  const [username, setUsername]     = useState('');
+  /**
+   * EL USUARIO QUEDA GUARDADO; LA CONTRASEÑA NO.
+   *
+   * En un negocio es siempre la misma persona en la misma tablet, y escribir
+   * «dayna@…» cada mañana es trabajo que no sirve de nada. Se recuerda el
+   * nombre de usuario en el aparato y la pantalla pasa a pedir solo la
+   * contraseña, con el foco ya puesto ahí.
+   *
+   * La contraseña NO se guarda nunca. Guardarla haría que el aparato
+   * perdido sea la cuenta perdida, y una tablet de restaurante se pierde.
+   *
+   * `fijado` = hay un usuario recordado y la pantalla está en modo corto. Se
+   * sale con «Cambiar de usuario», que es lo que hay que tocar en una tablet
+   * compartida.
+   */
+  const recordado = usuarioRecordado();
+  const [username, setUsername]     = useState(recordado);
+  const [fijado, setFijado]         = useState(!!recordado);
   const [password, setPassword]     = useState('');
   const [showPass, setShowPass]     = useState(false);
   const [rememberMe, setRememberMe] = useState(() => isRememberMeEnabled());
@@ -33,13 +50,31 @@ export const Login: React.FC = () => {
     e.preventDefault();
     setError(''); setErrorTipo('');
     setLoading(true);
+    /**
+     * SIN ESPACIOS AL PRINCIPIO NI AL FINAL.
+     *
+     * Es el error más injusto de esta pantalla: al escribir el correo en una
+     * tablet, el teclado mete un espacio al final al aceptar la palabra
+     * sugerida, y al copiar y pegar un usuario se arrastra otro. El servidor
+     * no encuentra a nadie con ese nombre y contesta «usuario o contraseña
+     * incorrectos», así que la persona borra la contraseña —que estaba bien— y
+     * la vuelve a escribir tres veces.
+     *
+     * La contraseña NO se recorta: un espacio al final puede ser parte de
+     * ella, y arreglarle la contraseña a alguien es cambiársela.
+     */
+    const usuario = username.trim();
+    if (usuario !== username) setUsername(usuario);
     try {
-      await login(username, password, rememberMe);
+      await login(usuario, password, rememberMe);
+      /* Entró bien: se recuerda para la próxima. Solo acá, nunca con un
+         intento fallido, para no guardar un usuario mal escrito. */
+      recordarUsuario(usuario);
     } catch (err: any) {
       // El contexto ya devuelve el mensaje traducido; acá solo se cubre lo que
       // falle antes de llegar allá (por ejemplo, quedarse sin red en el camino).
       const { traducirErrorDeIngreso } = await import('@/utils/errorDeIngreso');
-      const t = err?.tipo ? { mensaje: err.message, tipo: err.tipo } : traducirErrorDeIngreso(err, username);
+      const t = err?.tipo ? { mensaje: err.message, tipo: err.tipo } : traducirErrorDeIngreso(err, usuario);
       setError(t.mensaje);
       setErrorTipo(t.tipo);
     } finally {
@@ -90,22 +125,54 @@ export const Login: React.FC = () => {
 
           <form onSubmit={handleLogin} className="space-y-4">
 
-            {/* Usuario */}
-            <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-1.5">Usuario</label>
-              <div className="relative">
-                <User className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                <input
-                  type="text"
-                  value={username}
-                  onChange={e => setUsername(e.target.value)}
-                  placeholder="Usuario o correo"
-                  required
-                  autoComplete="username"
-                  className="w-full pl-10 pr-4 py-2.5 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:border-transparent transition text-sm"
-                />
+            {/* EL USUARIO RECORDADO. Ver arriba: la pantalla pasa a pedir solo
+                la contraseña, y el nombre se muestra GRANDE porque en una
+                tablet compartida hay que poder ver de un vistazo que no es el
+                de uno antes de teclear su propia contraseña. */}
+            {fijado ? (
+              <div className="flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5">
+                <div className="w-9 h-9 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                  <UserRound size={18} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-bold text-gray-400 uppercase leading-none">Entrando como</p>
+                  <p className="text-sm font-black text-gray-900 truncate" title={username}>{username}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    /* Se olvida de una: si alguien toca «Cambiar de usuario»,
+                       es porque el aparato va a ser de otra persona. */
+                    olvidarUsuario();
+                    setUsername(''); setPassword(''); setFijado(false);
+                    setError(''); setErrorTipo('');
+                  }}
+                  className="text-xs font-bold text-emerald-600 hover:text-emerald-700 hover:underline shrink-0">
+                  Cambiar
+                </button>
               </div>
-            </div>
+            ) : (
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 mb-1.5">Usuario</label>
+                <div className="relative">
+                  <User className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                  <input
+                    type="text"
+                    value={username}
+                    onChange={e => setUsername(e.target.value)}
+                    /* Al salir del campo se recorta ya: así el usuario VE que
+                       el espacio sobrante se fue, en vez de descubrirlo con un
+                       «contraseña incorrecta». */
+                    onBlur={() => setUsername(u => u.trim())}
+                    placeholder="Usuario o correo"
+                    required
+                    autoComplete="username"
+                    autoFocus
+                    className="w-full pl-10 pr-4 py-2.5 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:border-transparent transition text-sm"
+                  />
+                </div>
+              </div>
+            )}
 
             {/* Contraseña */}
             <div>
@@ -119,6 +186,9 @@ export const Login: React.FC = () => {
                   placeholder="••••••••"
                   required
                   autoComplete="current-password"
+                  /* Con el usuario recordado, el foco arranca acá: es lo único
+                     que queda por escribir. */
+                  autoFocus={fijado}
                   className="w-full pl-10 pr-10 py-2.5 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:border-transparent transition text-sm"
                 />
                 <button

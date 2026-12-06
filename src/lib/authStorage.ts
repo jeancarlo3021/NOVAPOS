@@ -185,6 +185,36 @@ export function clearSession(): void {
   }
 }
 
+/**
+ * EL ÚLTIMO USUARIO QUE ENTRÓ EN ESTE APARATO.
+ *
+ * Para que el cajero solo tenga que poner la contraseña. Se guarda el NOMBRE
+ * DE USUARIO y nada más: la contraseña no se guarda nunca, ni cifrada ni de
+ * ninguna forma.
+ *
+ * Ojo con la llave: NO lleva el prefijo de la sesión ni empieza por `sb-`, y
+ * por eso `clearSession()` no se la lleva. Es a propósito —cerrar sesión no
+ * debe olvidar quién sos, justamente para que la próxima vez solo pongas la
+ * contraseña—. Si algún día se renombra, hay que revisar `clearSession`.
+ *
+ * Para olvidarlo está «Cambiar de usuario» en la pantalla de ingreso, que es
+ * lo que hay que tocar en una tablet que comparten varias personas.
+ */
+const ULTIMO_USUARIO_KEY = 'novapos_ultimo_usuario';
+
+export function recordarUsuario(usuario: string): void {
+  const limpio = String(usuario ?? '').trim();
+  if (limpio) safeLocal.setItem(ULTIMO_USUARIO_KEY, limpio);
+}
+
+export function usuarioRecordado(): string {
+  return (safeLocal.getItem(ULTIMO_USUARIO_KEY) ?? '').trim();
+}
+
+export function olvidarUsuario(): void {
+  safeLocal.removeItem(ULTIMO_USUARIO_KEY);
+}
+
 /** ¿El navegador está dejando guardar la sesión en disco? (diagnóstico) */
 export function storageIsPersistent(): boolean {
   try {

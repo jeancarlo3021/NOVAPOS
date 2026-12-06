@@ -32,3 +32,4 @@ dist-ssr
 
 # banco de pruebas: salida del empaquetado
 .tmp-pruebas/
+.tmp-auth/
