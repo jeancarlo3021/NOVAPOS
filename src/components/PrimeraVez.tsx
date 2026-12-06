@@ -56,6 +56,18 @@ export function olvidarPrimeraVez(): number {
 }
 
 /**
+ * ANOTAR que algo ya se preguntó, sin mostrarlo.
+ *
+ * Lo usa el punto de venta para no hacer DOS preguntas sobre lo mismo: al
+ * contestar la de los productos se da por contestada la del carrito. Dos
+ * cuadros sobre «la vista del POS» con minutos de diferencia —y el segundo en
+ * medio de una venta— son dos interrupciones por una sola decisión.
+ */
+export function marcarPrimeraVez(clave: string): void {
+  try { localStorage.setItem(PREFIJO + clave, '1'); } catch { /* bloqueado */ }
+}
+
+/**
  * ¿Toca preguntar esto?
  *
  * `cuando` permite atar la pregunta a su momento (el primer producto en el
@@ -69,21 +81,31 @@ export function usePrimeraVez(clave: string, cuando = true) {
   const [pendiente, setPendiente] = useState(() => cuando && !yaFue(clave));
 
   /**
-   * `cuando` manda en los DOS sentidos, no solo para encender.
+   * SE PREGUNTA UNA VEZ. Si su momento pasa, no vuelve.
    *
-   * Antes solo prendía: una vez pendiente, la pregunta se quedaba puesta
-   * aunque su momento pasara. Eso no se notaba mientras la pregunta tapaba
-   * todo —no había cómo cobrar sin contestarla—, pero ahora se puede encoger
-   * y seguir trabajando, y entonces la barra quedaba flotando encima del
-   * cobro. Apagar con `cuando` la hace esperar y volver después.
+   * Antes la pregunta se apagaba cuando `cuando` se ponía en falso y VOLVÍA a
+   * encenderse cuando el momento regresaba. En el punto de venta eso pasa
+   * solo: `cuando` se apaga cada vez que se abre otro cuadro encima y se
+   * vuelve a encender al cerrarlo. Para el cajero eso es la misma pregunta
+   * apareciendo una y otra vez en medio del trabajo, y la pregunta por la
+   * vista no es urgente para nadie.
+   *
+   * Ahora, en cuanto se muestra queda anotada como preguntada: se contesta o
+   * no, pero no insiste. La vista se cambia cuando se quiera en Configuración
+   * → Vista del POS, que es lo que el propio cuadro dice.
    */
   useEffect(() => {
-    setPendiente(cuando && !yaFue(clave));
+    if (!cuando) { setPendiente(false); return; }
+    if (yaFue(clave)) { setPendiente(false); return; }
+    /* Mostrada: queda anotada. No se espera a que la contesten, porque lo que
+       molesta es que vuelva, no que quede sin contestar. */
+    marcarPrimeraVez(clave);
+    setPendiente(true);
   }, [clave, cuando]);
 
   const listo = useCallback(() => {
     setPendiente(false);
-    try { localStorage.setItem(PREFIJO + clave, '1'); } catch { /* bloqueado */ }
+    marcarPrimeraVez(clave);
   }, [clave]);
 
   return { pendiente, listo };

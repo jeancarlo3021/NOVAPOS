@@ -52,6 +52,7 @@ const DEFAULTS = {
    */
   cashMovementPin: false,
   cashSessionPin: false,
+  cashSinpeAuto: false,
   /**
    * ¿Las ventas del día las ve solo el dueño o el admin?
    *
@@ -644,6 +645,43 @@ export const GeneralSettings: React.FC = () => {
                 <span
                   className={`pointer-events-none inline-block h-6 w-6 rounded-full bg-white shadow-md transform transition-transform duration-200 ${
                     formData.ventasSoloAdmin === true ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* EL SINPE, PUESTO POR EL SISTEMA. Va con las otras dos de caja. */}
+        <div className="border-t border-gray-100 pt-5">
+          <div className="border border-gray-200 rounded-xl p-4">
+            <div className="flex items-center justify-between">
+              <div className="pr-3">
+                <p className="text-sm font-semibold text-gray-800">SINPE automático al cerrar</p>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  {formData.cashSinpeAuto === true
+                    ? 'El cierre trae el SINPE ya puesto: solo se cuenta efectivo y tarjeta'
+                    : 'Apagado — el cajero teclea cada transferencia'}
+                </p>
+                <p className="text-[11px] text-blue-600 mt-1">
+                  ℹ Un SINPE no se cuenta: no hay billetes ni vouchers que apilar, y teclear a
+                  mano un número que el sistema ya sabe solo agrega errores. <b>Pero ojo:</b> si
+                  se da por bueno solo, nadie comprueba que las transferencias entraran de
+                  verdad. Queda marcado como «puesto por el sistema» y se puede corregir.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFormData(prev => ({
+                  ...prev, cashSinpeAuto: (prev as any).cashSinpeAuto !== true,
+                }))}
+                className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none ${
+                  formData.cashSinpeAuto === true ? 'bg-emerald-500' : 'bg-gray-300'
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-6 w-6 rounded-full bg-white shadow-md transform transition-transform duration-200 ${
+                    formData.cashSinpeAuto === true ? 'translate-x-5' : 'translate-x-0'
                   }`}
                 />
               </button>

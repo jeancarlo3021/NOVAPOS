@@ -25,6 +25,15 @@ function greeting(name?: string) {
 interface QuickStats {
   todayTotal: number;
   todayCount: number;
+  /**
+   * EL DÍA, DESGLOSADO POR MEDIO DE PAGO.
+   *
+   * El total solo no sirve para lo que el dueño hace con él: «₡340.000» no
+   * dice cuánto tiene que haber en la gaveta ni cuánto va a llegar del banco.
+   * El reporte ya mandaba el desglose (`by_payment_method`); el tablero lo
+   * tiraba y mostraba la suma.
+   */
+  todayByMethod: Record<string, number>;
   lowStockCount: number;
   overdueAP: number;
   pendingPurchases: number;
@@ -220,11 +229,15 @@ export const Dashboard = () => {
     // Ventas — preferimos los totales pre-calculados del backend; si la
     // respuesta vino como array (formato viejo), caemos al cálculo manual.
     let todayTotal = 0, todayCount = 0;
+    let todayByMethod: Record<string, number> = {};
     if (salesR.status === 'fulfilled' && salesR.value) {
       const v = salesR.value as any;
       if (!Array.isArray(v) && typeof v?.total_revenue === 'number') {
         todayTotal = Number(v.total_revenue) || 0;
         todayCount = Number(v.total_invoices ?? (Array.isArray(v.invoices) ? v.invoices.length : 0)) || 0;
+        if (v.by_payment_method && typeof v.by_payment_method === 'object') {
+          todayByMethod = v.by_payment_method as Record<string, number>;
+        }
       } else {
         const all = Array.isArray(v) ? v : (v?.invoices ?? []);
         todayCount = Array.isArray(all) ? all.length : 0;
@@ -264,7 +277,7 @@ export const Dashboard = () => {
       portalPendientes = (portalR.value as any[]).filter(o => o?.origen === 'cliente').length;
     }
 
-    setStats({ todayTotal, todayCount, lowStockCount, overdueAP, pendingPurchases, portalPendientes });
+    setStats({ todayTotal, todayCount, todayByMethod, lowStockCount, overdueAP, pendingPurchases, portalPendientes });
     setLoading(false);
   }, [tenantId, isSaasAdmin, hasFullInventory, pf.accounts_payable, pf.purchases, pf.customer_portal]);
 
@@ -638,6 +651,48 @@ export const Dashboard = () => {
                 ? 'El monto lo ve el dueño'
                 : `${stats?.todayCount ?? 0} factura${stats?.todayCount !== 1 ? 's' : ''}`}
           </p>
+
+          {/**
+            * EL DESGLOSE, DEBAJO DEL TOTAL.
+            *
+            * «₡340.000 hoy» no dice cuánto debería haber en la gaveta ni cuánto
+            * va a caer del banco, que es para lo que el dueño mira este número.
+            * Con el desglose se lee de un vistazo: el efectivo es lo que se
+            * cuenta al cerrar, la tarjeta y el SINPE son lo que entra por otro
+            * lado, y el crédito es lo que todavía no entró.
+            *
+            * Respeta la misma regla que el total: a quien no puede ver el monto
+            * tampoco se le muestra el desglose, que sería el monto en pedazos.
+            */}
+          {!loading && !(ventasSoloAdmin && !isAdmin) && (() => {
+            const ETIQUETAS: Array<[string, string]> = [
+              ['cash', 'Efectivo'], ['card', 'Tarjeta'], ['sinpe', 'SINPE'],
+              ['credit', 'Crédito'], ['transfer', 'Transferencia'],
+              ['check', 'Cheque'], ['other', 'Otros'],
+            ];
+            const m = stats?.todayByMethod ?? {};
+            const filas = ETIQUETAS
+              .map(([k, et]) => [et, Number(m[k] ?? 0)] as [string, number])
+              .filter(([, v]) => Math.abs(v) >= 1);
+            /* Lo que no está en la lista pero vino igual: un medio de pago
+               nuevo no debe hacer que el desglose deje de sumar el total. */
+            const conocidos = new Set(ETIQUETAS.map(([k]) => k));
+            const resto = Object.entries(m)
+              .filter(([k]) => !conocidos.has(k))
+              .reduce((t, [, v]) => t + Number(v ?? 0), 0);
+            if (Math.abs(resto) >= 1) filas.push(['Otros', resto]);
+            if (filas.length === 0) return null;
+            return (
+              <div className="mt-2 pt-2 border-t border-white/20 space-y-0.5 text-left">
+                {filas.map(([et, v]) => (
+                  <div key={et} className="flex items-baseline justify-between gap-3">
+                    <span className="text-[11px] text-emerald-100">{et}</span>
+                    <span className="text-xs font-black tabular-nums">{fmt(v)}</span>
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
         </div>
       </div>
 

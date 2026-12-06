@@ -26,8 +26,7 @@ import { usePOSLayout } from '@/hooks/usePOSLayout';
 import { useCartPlacement, useCartDensity } from '@/hooks/useCartView';
 import {
   usePrimeraVez, PrimeraVezModal,
-  MuestraCuadricula, MuestraLista, MuestraCajon, MuestraCompacta, MuestraDetallada,
-} from '@/components/PrimeraVez';
+  MuestraCuadricula, MuestraLista, MuestraCajon, MuestraCompacta, MuestraDetallada, marcarPrimeraVez } from '@/components/PrimeraVez';
 import { usePOSTabs } from '@/hooks/POS/usePOSTabs';
 import { POSTabs } from './POSTabs';
 import { cacheSet, cacheGet, cacheKey } from '@/utils/offlineCache';
@@ -2647,7 +2646,15 @@ export const POSMain = () => {
             if (v === 'grande') { setPosLayout('grid'); setAssisted(true); }
             else { setPosLayout(v as 'grid' | 'list'); setAssisted(false); }
           }}
-          onListo={vistaProductos.listo}
+          onListo={() => {
+            vistaProductos.listo();
+            /* Y se da por contestada la del CARRITO: dos cuadros sobre «la
+               vista del POS» con minutos de diferencia —y el segundo en medio
+               de una venta— son dos interrupciones por una sola decisión. El
+               carrito se queda como viene y se cambia en Configuración →
+               Vista del POS, que es lo que el propio cuadro dice. */
+            marcarPrimeraVez('pos_vista_carrito');
+          }}
         />
       )}
 

@@ -144,6 +144,10 @@ export const CashCloseModal: React.FC<CashCloseModalProps> = ({ session, onSucce
 
   /** Cuándo se guardó el borrador, para poder decirlo en pantalla. */
   const [borradorDe, setBorradorDe] = useState<string | null>(null);
+  /** `true` si el SINPE lo puso el sistema y no una persona. */
+  const [sinpeAutomatico, setSinpeAutomatico] = useState(false);
+  /** Para no volver a rellenarlo si el cajero lo borró a propósito. */
+  const yaRellenéSinpe = React.useRef(false);
 
   /**
    * EL CAJÓN SE ABRE AL ENTRAR A CERRAR.
@@ -173,6 +177,8 @@ export const CashCloseModal: React.FC<CashCloseModalProps> = ({ session, onSucce
    */
   const { settings: generalCfg } = useSettings('general');
   const pidePin = (generalCfg as any)?.cashSessionPin === true;
+  /** ¿El SINPE lo pone el sistema? (Ajustes → General) */
+  const sinpeAuto = (generalCfg as any)?.cashSinpeAuto === true;
   const [pidiendoPin, setPidiendoPin] = useState(false);
   /** El PIN autorizado de esta vuelta, para que viaje con el cierre. */
   const pinRef = React.useRef<string | undefined>(undefined);
@@ -649,6 +655,40 @@ export const CashCloseModal: React.FC<CashCloseModalProps> = ({ session, onSucce
   /** Lo que el cajero teclea, aparte de los abonos que ya venían registrados. */
   const cardTecleado = parseFloat(cardAmount) || 0;
   const sinpeTecleado = sinpeEntries.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
+
+  /**
+   * EL SINPE, PUESTO POR EL SISTEMA. Solo hay que contar efectivo y tarjeta.
+   *
+   * Un SINPE no se cuenta: no hay billetes que contar ni voucher que apilar.
+   * El cajero tenía que teclear a mano un número que el sistema ya sabía,
+   * sacado de las mismas ventas que acaba de registrar — trabajo de copia, y
+   * una cifra mal tecleada ahí inventa un descuadre que después nadie explica.
+   *
+   * Se rellena de forma que lo CONTADO coincida exactamente con lo que el
+   * sistema registró. Por eso se le resta lo que ya entró por abonos: esos se
+   * suman aparte (ver `sinpeTotal`), y sin la resta el cierre mostraría un
+   * sobrante igual a los abonos en SINPE.
+   *
+   * Una sola vez, y solo si el cajero no había escrito nada ni hay borrador: si
+   * lo borró o lo cambió, es porque sabe algo que el sistema no —un SINPE que
+   * no llegó— y rellenárselo otra vez sería pisarle el criterio.
+   *
+   * Lo que esto CUESTA, y el dueño debería saberlo: si el SINPE se da por
+   * bueno solo, nadie está comprobando que las transferencias entraran de
+   * verdad. Queda marcado en pantalla y en el cierre como «puesto por el
+   * sistema», para que se distinga de un número que alguien verificó.
+   */
+  const sinpeEsperado = Math.max(0, Math.round(sys.sinpe - abonosSinpeTotal));
+  useEffect(() => {
+    if (!sinpeAuto || !sys.loaded || yaRellenéSinpe.current) return;
+    if (sinpeTecleado > 0) return;                       // ya hay algo escrito
+    if (sinpeEntries.some(e => String(e.reference ?? '').trim())) return;
+    if (sinpeEsperado <= 0) return;
+    yaRellenéSinpe.current = true;
+    setSinpeAutomatico(true);
+    setSinpeEntries([{ id: Date.now(), reference: 'Según el sistema', amount: String(sinpeEsperado) }]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sinpeAuto, sys.loaded, sinpeEsperado]);
   const cardTotal = cardTecleado + abonosCardTotal;
   const sinpeTotal = sinpeTecleado + abonosSinpeTotal;
   const grandTotal = cashTotal + cardTotal + sinpeTotal;
@@ -1766,6 +1806,22 @@ export const CashCloseModal: React.FC<CashCloseModalProps> = ({ session, onSucce
                     Quedaron registrados al recibirlos, con su monto y su medio de pago.
                     No hay que volver a escribirlos: abajo van solo las transferencias de
                     las ventas.
+                  </p>
+                </div>
+              )}
+
+              {/* PUESTO POR EL SISTEMA. Se dice en pantalla para que el cajero
+                  —y quien lea el cierre— distinga un número verificado de uno
+                  que el sistema dio por bueno. Ver `sinpeEsperado`. */}
+              {sinpeAutomatico && (
+                <div className="mb-3 rounded-2xl border-2 border-violet-200 bg-violet-50 p-3">
+                  <p className="text-sm font-black text-violet-900">
+                    El SINPE lo puso el sistema: ₡{sinpeEsperado.toLocaleString('es-CR')}
+                  </p>
+                  <p className="text-[11px] text-violet-700 leading-snug mt-0.5">
+                    Es lo que registran las ventas de este turno, así que solo hay que contar
+                    el efectivo y la tarjeta. <b>Si una transferencia no llegó</b>, corregilo
+                    acá abajo: el sistema no comprueba que el dinero entrara al teléfono.
                   </p>
                 </div>
               )}
