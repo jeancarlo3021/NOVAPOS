@@ -355,5 +355,52 @@ reiniciar({ openDrawer: false });
   ok(estado.impreso.length === 1, 'y el pulso salió');
 }
 
+titulo('22. La gaveta se abre en EFECTIVO y no en tarjeta ni SINPE');
+{
+  const PULSO = Buffer.from([0x1b, 0x70, 0x00, 0x19, 0xfa]);
+  const conPulso = () => estado.impreso.some(b => Buffer.from(b).includes(PULSO));
+
+  reiniciar();
+  await M.cobrarCuenta(cuenta({ pago: { paymentMethod: 'cash', amountReceived: 25000, change: 4660 } }));
+  ok(conPulso(), 'efectivo → la gaveta se abre');
+
+  reiniciar();
+  await M.cobrarCuenta(cuenta({ pago: { paymentMethod: 'card', voucherNumber: '0012' } }));
+  ok(!conPulso(), 'tarjeta → NO se abre');
+
+  reiniciar();
+  await M.cobrarCuenta(cuenta({ pago: { paymentMethod: 'sinpe', voucherNumber: '8888' } }));
+  ok(!conPulso(), 'SINPE → NO se abre');
+
+  /* Mixto con parte en efectivo: sí, que hay vuelto que dar. Y el método
+     dominante es la TARJETA a propósito: es el caso que fallaba. */
+  reiniciar();
+  await M.cobrarCuenta(cuenta({ pago: {
+    paymentMethod: 'card', amountReceived: 5000, change: 1000,
+    payments: [{ method: 'card', amount: 15340 }, { method: 'cash', amount: 5000 }],
+  } }));
+  ok(conPulso(), 'mixto con efectivo → se abre, aunque domine la tarjeta');
+}
+
+titulo('23. El tiquete dice con cuánto pagaron y el vuelto');
+reiniciar();
+{
+  await M.cobrarCuenta(cuenta({ pago: { paymentMethod: 'cash', amountReceived: 25000, change: 4660 } }));
+  const t = textoImpreso().replace(/\s+/g, ' ');
+  ok(/Recibido:/.test(t), 'imprime «Recibido:»');
+  ok(/25[.,]000/.test(t), 'con cuánto pagó el cliente (₡25.000)');
+  ok(/Vuelto:/.test(t), 'imprime «Vuelto:»');
+  ok(/4[.,]660/.test(t), 'y cuánto se le devolvió (₡4.660)');
+}
+
+titulo('24. En tarjeta no imprime renglones vacíos de recibido/vuelto');
+reiniciar();
+{
+  await M.cobrarCuenta(cuenta({ pago: { paymentMethod: 'card', voucherNumber: '0012' } }));
+  const t = textoImpreso();
+  ok(!/Recibido:/.test(t), 'sin «Recibido:» (no se anotó con cuánto pagó)');
+  ok(!/Vuelto:/.test(t), 'sin «Vuelto:»');
+}
+
 console.log(`\n${'='.repeat(60)}\n${corridas - fallas}/${corridas} comprobaciones bien · ${fallas} FALLAS\n`);
 process.exit(0);

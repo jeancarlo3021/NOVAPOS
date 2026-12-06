@@ -4404,6 +4404,25 @@ ${isA4 ? '' : `<script>
         rightAlign('Neto:', fmt(Number(receiptData.deliveryNet ?? 0)));
       }
     }
+    /**
+     * CON CUÁNTO PAGÓ Y CUÁNTO SE LE DIO DE VUELTO.
+     *
+     * Solo salía en las ventas en dólares. En colones —o sea en casi todas— el
+     * tiquete mostraba el total y nada más, así que el cliente no tenía con qué
+     * comprobar el vuelto que acababa de recibir, que es justo el número que se
+     * revisa de pie frente a la caja. Y cuando alguien reclama «me dio mal el
+     * vuelto», sin esto no hay nada escrito que lo resuelva.
+     *
+     * Solo cuando hay algo que decir: si no se anotó con cuánto pagó —tarjeta,
+     * SINPE, crédito— no se imprimen renglones vacíos.
+     */
+    if (receiptData.currency !== 'USD' && Number(receiptData.amountReceived) > 0) {
+      rightAlign('Recibido:', fmt(Number(receiptData.amountReceived)));
+      /* El vuelto va SIEMPRE que se pagó con efectivo, incluso en ₡0: «Vuelto:
+         ₡0» le dice al cliente que el pago fue justo, y su ausencia deja la
+         duda de si el renglón se perdió. */
+      rightAlign('Vuelto:', fmt(Math.max(0, Number(receiptData.change) || 0)));
+    }
     // Pago en dólares: tipo de cambio + total/recibido/vuelto en $.
     if (receiptData.currency === 'USD' && receiptData.exchangeRate) {
       const r = receiptData.exchangeRate;
@@ -4479,12 +4498,23 @@ ${isA4 ? '' : `<script>
      *
      * ESC p m t1 t2 — m=0 (pin 2), t1=25, t2=250 (duración del pulso).
      *
-     * En TODO cobro, cualquiera sea el medio de pago, mientras el negocio no
-     * haya apagado la apertura automática. Estuvo un tiempo restringido a los
-     * cobros en efectivo (ver `cobroConEfectivo`, que queda por si se quiere
-     * volver a eso), pero el cajón no es solo para el efectivo de la venta: ahí
-     * está el fondo de caja, y el cajero lo abre lo mismo para dar vuelto de un
-     * mixto, para guardar un comprobante de tarjeta o para sacar menudo.
+     * SOLO EN COBROS CON EFECTIVO.
+     *
+     * Estuvo abriendo en todo cobro con el argumento de que en la gaveta está
+     * el fondo de caja. Pero en la práctica el 80 % de los cobros de tarjeta y
+     * SINPE no necesitan tocarla, y la gaveta abriéndose sola en cada uno es
+     * plata a la vista en el mostrador, varias veces por hora, sin que nadie
+     * esté contando nada. Una gaveta que se abre cuando no hace falta es una
+     * gaveta que se deja abierta.
+     *
+     * `cobroConEfectivo` decide: efectivo sí, tarjeta y SINPE no, y un MIXTO
+     * con parte en efectivo también sí —ahí hay vuelto que dar—. Un mixto sin
+     * desglose se trata como efectivo: no se puede saber qué entró y dejar al
+     * cajero sin poder dar el vuelto es un problema del mostrador, con el
+     * cliente esperando.
+     *
+     * Para las veces que sí hay que abrirla sin cobrar está el botón «Cajón»,
+     * que ahora existe en las dos pantallas.
      *
      * Lo que NO abre la gaveta: reimprimir un comprobante viejo y el aviso de
      * anulación. Ninguno de los dos es un cobro, y el tiquete de la mañana
@@ -4492,7 +4522,8 @@ ${isA4 ? '' : `<script>
      */
     const abrirCajon = aperturaAutomatica(cfg as any)
       && !receiptData.esReimpresion
-      && !receiptData.voidNotice;
+      && !receiptData.voidNotice
+      && cobroConEfectivo(receiptData as any);
     if (abrirCajon) {
       push(0x1B, 0x70, 0x00, 0x19, 0xFA);
     }

@@ -243,6 +243,15 @@ export async function cobrarCuenta(p: ParamsCobro): Promise<ResultadoCobro> {
        * que se mapea al código de Hacienda.
        */
       paymentMethod: etiquetaMedioPago(pago.paymentMethod),
+      /**
+       * El DESGLOSE del pago, no solo la etiqueta.
+       *
+       * Lo necesita la gaveta: desde que solo se abre en cobros con efectivo
+       * (ver `cobroConEfectivo`), un mixto hay que poder mirarlo por dentro. Sin
+       * esto, un mixto cuyo método dominante fuera la tarjeta no abría la
+       * gaveta aunque hubiera ₡5.000 en efectivo que devolver.
+       */
+      payments: pago.payments ?? null,
       amountReceived: pago.amountReceived,
       change: pago.change,
       currency: pago.currency,
