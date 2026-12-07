@@ -144,6 +144,43 @@ export const CashCloseModal: React.FC<CashCloseModalProps> = ({ session, onSucce
 
   /** Cuándo se guardó el borrador, para poder decirlo en pantalla. */
   const [borradorDe, setBorradorDe] = useState<string | null>(null);
+  /**
+   * EL DÍA COMPLETO, DE TODAS LAS CAJAS. Como referencia, no como arqueo.
+   *
+   * El cierre arquea UNA CAJA: es lo correcto, porque lo que se cuenta es una
+   * gaveta y la responsabilidad es de quien la tuvo. Pero el dueño que cierra
+   * su propia caja no veía por ningún lado cuánto vendió el NEGOCIO ese día, y
+   * con dos cajas abiertas —cosa normal en un local con dos puestos— lo que
+   * tiene al frente es la mitad de la historia. Pasó exactamente así: la caja
+   * del dueño con 3 ventas y la del cajero con 17.
+   *
+   * Va MARCADO como referencia y separado del arqueo, porque mezclarlo sería
+   * peor que no tenerlo: nadie tiene que cuadrar este número contra lo que hay
+   * en su gaveta.
+   */
+  const [ventasDelDia, setVentasDelDia] = useState<
+    { total: number; porMedio: Record<string, number>; cajas: number } | null>(null);
+
+  useEffect(() => {
+    let vivo = true;
+    void (async () => {
+      try {
+        /* El día en Costa Rica, que es el único que le importa al negocio. */
+        const hoy = new Date();
+        const d = (x: Date) => x.toISOString().slice(0, 10);
+        const r = await apiFetch<any>(
+          `/reports/sales?from=${d(hoy)}&to=${d(hoy)}`);
+        if (!vivo || !r) return;
+        setVentasDelDia({
+          total: Number(r.invoices_revenue ?? r.total_revenue ?? 0) || 0,
+          porMedio: (r.by_payment_method ?? {}) as Record<string, number>,
+          cajas: 0,
+        });
+      } catch { /* sin red: el arqueo de la caja funciona igual */ }
+    })();
+    return () => { vivo = false; };
+  }, []);
+
   /** `true` si el SINPE lo puso el sistema y no una persona. */
   const [sinpeAutomatico, setSinpeAutomatico] = useState(false);
   /** Para no volver a rellenarlo si el cajero lo borró a propósito. */
@@ -1418,6 +1455,48 @@ export const CashCloseModal: React.FC<CashCloseModalProps> = ({ session, onSucce
               })()}
             </span>
           </div>
+
+          {/**
+            * LAS VENTAS DEL DÍA, DE TODAS LAS CAJAS. Referencia, no arqueo.
+            *
+            * El cierre arquea UNA caja —lo que se cuenta es una gaveta— pero con
+            * dos cajas abiertas el que cierra la suya tenía al frente la mitad
+            * de la historia y ninguna forma de ver cuánto vendió el negocio.
+            *
+            * Va aparte y dice «no entra en este arqueo», porque mezclarlo sería
+            * peor que no tenerlo: nadie debe cuadrar este número contra lo que
+            * tiene en la mano.
+            */}
+          {ventasDelDia && ventasDelDia.total > 0 && (() => {
+            const ET: Array<[string, string]> = [
+              ['cash', 'Efectivo'], ['card', 'Tarjeta'], ['sinpe', 'SINPE'],
+              ['credit', 'Crédito'], ['transfer', 'Transf.'], ['other', 'Otros'],
+            ];
+            const filas = ET
+              .map(([k, et]) => [et, Number(ventasDelDia.porMedio[k] ?? 0)] as [string, number])
+              .filter(([, v]) => Math.abs(v) >= 1);
+            const estaCaja = sys.cash + sys.card + sys.sinpe + sys.credit + sys.transfer + sys.other;
+            return (
+              <div className="ml-3 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2">
+                <p className="text-[10px] font-black text-sky-700 uppercase leading-none">
+                  Ventas del día · todas las cajas
+                </p>
+                <p className="text-lg font-black text-sky-900 tabular-nums leading-tight">
+                  ₡{Math.round(ventasDelDia.total).toLocaleString('es-CR')}
+                </p>
+                {filas.length > 0 && (
+                  <p className="text-[10px] text-sky-700 leading-snug">
+                    {filas.map(([et, v]) => `${et} ₡${Math.round(v).toLocaleString('es-CR')}`).join(' · ')}
+                  </p>
+                )}
+                <p className="text-[10px] text-sky-600 mt-0.5">
+                  En esta caja: <b>₡{Math.round(estaCaja).toLocaleString('es-CR')}</b> · el resto es de
+                  otra caja y <b>no entra en este arqueo</b>.
+                </p>
+              </div>
+            );
+          })()}
+
           <div className="flex-1" />
           {TABS.map(t => (
             <div key={t.id} className="text-sm text-gray-500">
