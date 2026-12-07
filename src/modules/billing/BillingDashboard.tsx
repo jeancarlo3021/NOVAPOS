@@ -37,6 +37,7 @@ import { zonasDeMapa } from './zonasDelSalon';
 const StockMovements = React.lazy(() => import('@/modules/inventory/stock/StockMovements')
   .then(m => ({ default: m.StockMovements })));
 import { posPrinterService } from '@/services/pos/posPrinterService';
+import { marcarOcupado } from '@/utils/appBusy';
 import { CashMovementModal } from '@/modules/pos/cashManagement/CashMovementModal';
 import { useRolePermissions } from '@/hooks/useRolePermissions';
 
@@ -757,6 +758,21 @@ export function BillingDashboard() {
    * en varias vueltas contra la misma cuenta y ahí el cliente sí tiene que
    * seguir siendo el mismo.
    */
+  /**
+   * UNA CUENTA ARMADA NO SE PUEDE INTERRUMPIR.
+   *
+   * La app se actualiza sola y recarga. En el punto de venta eso ya se cuidaba
+   * —un carrito armado marca la app como ocupada y la recarga espera—, pero el
+   * salón no lo hacía: una mesa con doce platos digitados y la comanda sin
+   * mandar se perdía en una recarga que nadie pidió. La versión nueva puede
+   * esperar; el pedido de la mesa, no.
+   */
+  useEffect(() => {
+    const hayPedido = bills.some(b => b.status === 'open' && b.items.length > 0);
+    if (!hayPedido) return;
+    return marcarOcupado('cuenta-de-mesa-en-curso');
+  }, [bills]);
+
   const cuentaDelComprobante = useRef<string | null>(null);
   useEffect(() => {
     const id = activeBill?.id ?? null;

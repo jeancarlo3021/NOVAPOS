@@ -69,6 +69,10 @@ export function setupPWA() {
     return;
   }
 
+  /* ¿Ya había un service worker al arrancar? Distingue «se actualizó» de «se
+     registró por primera vez»: ver `controllerchange` más abajo. */
+  const yaHabiaControlador = !!navigator.serviceWorker?.controller;
+
   const updateSW = registerSW({
     immediate: true,
     async onNeedRefresh() {
@@ -106,6 +110,37 @@ export function setupPWA() {
       const check = () => { registration.update().catch(() => {}); };
       check();
       window.addEventListener('focus', check);
+
+      /**
+       * LA RED DE SEGURIDAD: recargar cuando el service worker CAMBIA.
+       *
+       * `onNeedRefresh` se dispara cuando queda un service worker ESPERANDO. Pero
+       * este está configurado con `skipWaiting`, o sea que el nuevo toma el
+       * control de una y no espera a nadie: en ese caso el aviso puede no llegar
+       * nunca, el service worker nuevo queda sirviendo archivos nuevos… y la
+       * pestaña que está abierta sigue corriendo el JavaScript viejo hasta que
+       * alguien recargue a mano.
+       *
+       * Eso es lo que hace que un cambio ya desplegado «no se vea»: la tablet
+       * que quedó abierta desde ayer sigue con la versión de ayer, y nada le
+       * avisa. Lo comprobé en producción: el archivo nuevo estaba servido y el
+       * aparato seguía con el viejo.
+       *
+       * `controllerchange` sí llega siempre que el control cambia de manos. Y se
+       * respeta lo mismo que arriba: nunca encima de una venta.
+       */
+      try {
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          /* La primera vez que un aparato registra el SW también cambia el
+             control, y ahí no hay nada viejo que reemplazar: recargar sería un
+             parpadeo sin motivo al abrir la app. */
+          if (!yaHabiaControlador) return;
+          const recargar = () => location.reload();
+          if (!appOcupada()) { recargar(); return; }
+          console.info('[pwa] versión nueva lista: la recarga espera a que termine la venta');
+          const quitar = alQuedarLibre(() => { quitar(); recargar(); });
+        });
+      } catch { /* navegador sin service worker: no hay nada que vigilar */ }
     },
   });
 }
