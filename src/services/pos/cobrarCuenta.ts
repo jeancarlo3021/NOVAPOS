@@ -25,7 +25,7 @@
 import { invoicesService } from '@/services/invoice/invoiceService';
 import { posOfflineService, generateInvoiceNumber } from '@/services/pos/posOfflineService';
 import { etiquetaMedioPago } from '@/utils/mediosDePago';
-import { posPrinterService } from '@/services/pos/posPrinterService';
+import { posPrinterService, cobroConEfectivo } from '@/services/pos/posPrinterService';
 /* El `CartItem` de `Types_POS` y no el de `Pos.types`: hay dos en el proyecto y
    este es el que pide `createInvoice` —el que lleva `notes` y `modifiers`—. */
 import type { CartItem } from '@/types/Types_POS';
@@ -206,7 +206,18 @@ export async function cobrarCuenta(p: ParamsCobro): Promise<ResultadoCobro> {
      * negocio tiene encendida la apertura automática.
      */
     if (pago.skipPrint) {
-      void posPrinterService.openCashDrawer(tenantId, { sinConectar: true, automatico: true });
+      /**
+       * Y SOLO SI ENTRÓ EFECTIVO.
+       *
+       * Este camino se quedó fuera cuando la gaveta pasó a abrirse solo en
+       * cobros con efectivo: el pulso del tiquete sí lo respeta —va dentro de
+       * los bytes del papel— pero cobrar «sin imprimir» no imprime papel, así
+       * que abría la gaveta en todo cobro, también en tarjeta y SINPE. La misma
+       * regla tiene que valir por los dos caminos, o depende de si se imprime.
+       */
+      if (cobroConEfectivo({ paymentMethod: pago.paymentMethod, payments: pago.payments ?? null })) {
+        void posPrinterService.openCashDrawer(tenantId, { sinConectar: true, automatico: true });
+      }
       return;
     }
     await posPrinterService.printAuto({

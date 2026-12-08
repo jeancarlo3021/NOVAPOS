@@ -402,5 +402,25 @@ reiniciar();
   ok(!/Vuelto:/.test(t), 'sin «Vuelto:»');
 }
 
+titulo('25. Cobrar «sin imprimir»: la gaveta sigue la misma regla');
+{
+  const PULSO = Buffer.from([0x1b, 0x70, 0x00, 0x19, 0xfa]);
+  const conPulso = () => estado.impreso.some(b => Buffer.from(b).includes(PULSO));
+
+  reiniciar();
+  await M.cobrarCuenta(cuenta({ pago: { paymentMethod: 'cash', amountReceived: 25000, change: 4660, skipPrint: true } }));
+  ok(conPulso(), 'efectivo sin imprimir → la gaveta se abre (hay vuelto que dar)');
+  const cortes = estado.impreso.filter(b => Buffer.from(b).includes(Buffer.from([0x1d, 0x56]))).length;
+  ok(cortes === 0, 'y no salió tiquete');
+
+  reiniciar();
+  await M.cobrarCuenta(cuenta({ pago: { paymentMethod: 'card', voucherNumber: '0012', skipPrint: true } }));
+  ok(!conPulso(), 'tarjeta sin imprimir → NO se abre');
+
+  reiniciar();
+  await M.cobrarCuenta(cuenta({ pago: { paymentMethod: 'sinpe', voucherNumber: '77', skipPrint: true } }));
+  ok(!conPulso(), 'SINPE sin imprimir → NO se abre');
+}
+
 console.log(`\n${'='.repeat(60)}\n${corridas - fallas}/${corridas} comprobaciones bien · ${fallas} FALLAS\n`);
 process.exit(0);

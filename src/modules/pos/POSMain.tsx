@@ -41,7 +41,7 @@ import {
 } from '@/services/promotions/promotionsService';
 import { invoicesService, localNowISO } from '@/services/invoice/invoiceService';
 import { posOfflineService, OfflineInvoicePayload, generateInvoiceNumber } from '@/services/pos/posOfflineService';
-import { posPrinterService } from '@/services/pos/posPrinterService';
+import { posPrinterService, cobroConEfectivo } from '@/services/pos/posPrinterService';
 import { apiFetch } from '@/lib/api';
 import { cashTotal } from '@/utils/priceUtils';
 import { POSHeader } from './POSHeader';
@@ -1897,7 +1897,10 @@ export const POSMain = () => {
      * conectado (la caja que imprime todo el día) la gaveta se abre como
      * siempre.
      */
-    if (data.skipPrint) {
+    /* Y solo si entró EFECTIVO: la misma regla que el pulso del tiquete. Este
+       camino no imprime papel, así que no pasa por ahí y hay que repetirla. */
+    if (data.skipPrint
+        && cobroConEfectivo({ paymentMethod: data.paymentMethod, payments: data.payments ?? null })) {
       void posPrinterService.openCashDrawer(tenantId, { sinConectar: true, automatico: true });
     }
 
