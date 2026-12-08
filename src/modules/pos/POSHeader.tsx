@@ -1,6 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Home, AlertCircle, CheckCircle, X, DollarSign, LockKeyhole, RefreshCw, Ban, ArrowDownCircle, ArrowUpCircle, Printer, Inbox, Package, Stamp } from 'lucide-react';
+import { Home, AlertCircle, CheckCircle, X, DollarSign, LockKeyhole, RefreshCw, Ban, ArrowDownCircle, ArrowUpCircle, Printer, Inbox, Package, Stamp, FileText } from 'lucide-react';
 import { CashSession } from '@/types/Types_POS';
 import { readCaja } from '@/hooks/useCaja';
 import brandLogo from '@/assets/brand/logo.svg';
@@ -25,6 +25,15 @@ interface POSHeaderProps {
   onCloseCash: () => void;
   onVoidInvoice?: () => void;
   onReprintInvoice?: () => void;
+  /**
+   * Reimprimir el ARQUEO de un turno ya cerrado.
+   *
+   * Aparte de reimprimir una factura, y por la misma razón: el papel del cierre
+   * se pierde, se moja o la impresora estaba sin rollo, y ese arqueo solo se
+   * podía volver a sacar desde Reportes → Cajas —una pantalla que al cajero no
+   * se le abre—.
+   */
+  onReprintClose?: () => void;
   /** Abre la caja del programa de puntos: sellar y canjear sin salir del cobro. */
   onPuntos?: () => void;
   /** Entregar un apartado: sus artículos entran al carrito. */
@@ -54,6 +63,7 @@ export const POSHeader: React.FC<POSHeaderProps> = ({
   onCloseCash,
   onVoidInvoice,
   onReprintInvoice,
+  onReprintClose,
   onPuntos,
   onShowReservations,
   onReservar,
@@ -104,6 +114,19 @@ export const POSHeader: React.FC<POSHeaderProps> = ({
           >
             <Printer size={15} />
             <span className="hidden lg:inline">Reimprimir</span>
+          </button>
+        )}
+
+        {/* Reimprimir el cierre de un turno — tampoco necesita caja abierta:
+            justo se reimprime cuando la caja ya cerró. */}
+        {onReprintClose && (
+          <button
+            onClick={onReprintClose}
+            className="flex items-center gap-1.5 bg-gray-50 hover:bg-gray-100 border border-gray-300 text-gray-700 text-sm font-semibold px-3 py-2 rounded-lg transition min-h-9"
+            title="Reimprimir el cierre de un turno"
+          >
+            <FileText size={15} />
+            <span className="hidden lg:inline">Cierre</span>
           </button>
         )}
 

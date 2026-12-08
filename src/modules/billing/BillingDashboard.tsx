@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Receipt, Grid as GridIcon, ArrowLeft, Printer, Ban, Lock, Unlock, CalendarClock, Zap, Pencil, Inbox, ArrowDownToLine, ArrowUpFromLine, Boxes, X as IconoX } from 'lucide-react';
+import { Receipt, Grid as GridIcon, ArrowLeft, Printer, Ban, Lock, Unlock, CalendarClock, Zap, Pencil, Inbox, ArrowDownToLine, ArrowUpFromLine, Boxes, FileText, X as IconoX } from 'lucide-react';
 import { useTenantId } from '@/hooks/useTenant';
 import { useAuth } from '@/context/AuthContext';
 import { MapItemShape } from '@/modules/tables/MapShapes';
@@ -39,6 +39,7 @@ const StockMovements = React.lazy(() => import('@/modules/inventory/stock/StockM
 import { posPrinterService } from '@/services/pos/posPrinterService';
 import { marcarOcupado } from '@/utils/appBusy';
 import { CashMovementModal } from '@/modules/pos/cashManagement/CashMovementModal';
+import { ReimprimirCierreModal } from '@/modules/pos/cashManagement/ReimprimirCierreModal';
 import { useRolePermissions } from '@/hooks/useRolePermissions';
 
 const MAP_KEY    = (tenantId: string) => `novapos_tables_map_${tenantId}`;
@@ -486,6 +487,14 @@ export function BillingDashboard() {
    * salón dependía de algo que solo existía en el punto de venta.
    */
   const [movimiento, setMovimiento] = useState<'in' | 'out' | null>(null);
+  /**
+   * REIMPRIMIR EL ARQUEO DE UN TURNO YA CERRADO.
+   *
+   * Por lo mismo que la reimpresión de facturas vive acá: el cierre se
+   * reimprimía solo desde Reportes → Cajas, y al cajero del salón esa pantalla
+   * no se le abre. El papel del arqueo se pierde, y era el único respaldo.
+   */
+  const [reimprimirCierre, setReimprimirCierre] = useState(false);
 
   /**
    * LAS EXISTENCIAS, DESDE EL SALÓN.
@@ -2306,6 +2315,15 @@ export function BillingDashboard() {
         </div>
       )}
 
+      {/* Reimprimir el arqueo de un turno. Pide el PIN por su cuenta donde el
+          negocio lo tiene encendido para abrir y cerrar caja. */}
+      {reimprimirCierre && tenantId && (
+        <ReimprimirCierreModal
+          tenantId={tenantId}
+          onClose={() => setReimprimirCierre(false)}
+        />
+      )}
+
       {/* El modal de entrada/salida. Pide el PIN del dueño por su cuenta si el
           negocio lo tiene encendido (ver `cashMovementPin`). */}
       {movimiento && currentSession?.id && tenantId && (
@@ -2561,6 +2579,13 @@ export function BillingDashboard() {
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-gray-200 hover:bg-gray-50 text-gray-600 text-sm font-bold transition"
           title="Volver a imprimir una factura ya cobrada">
           <Printer size={15} /> Reimprimir
+        </button>
+        {/* REIMPRIMIR EL CIERRE de un turno. No pide caja abierta: justo se
+            reimprime cuando la caja ya cerró. */}
+        <button onClick={() => setReimprimirCierre(true)}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-gray-200 hover:bg-gray-50 text-gray-600 text-sm font-bold transition"
+          title="Volver a imprimir el cierre de un turno">
+          <FileText size={15} /> Cierre
         </button>
         {/* EXISTENCIAS. Ver `verStock`: la venta en mesa descuenta inventario,
             así que acá es donde se nota que algo se acabó. */}

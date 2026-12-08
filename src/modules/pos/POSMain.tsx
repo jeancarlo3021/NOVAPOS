@@ -59,6 +59,7 @@ import { RepartoControl, type RepartoElegido } from './delivery/RepartoControl';
 import { POSModals } from './POSModals';
 import { VoidInvoiceModal } from './VoidInvoiceModal';
 import { ReprintInvoiceModal } from './ReprintInvoiceModal';
+import { ReimprimirCierreModal } from './cashManagement/ReimprimirCierreModal';
 import { DisplayTestModal } from './components/DisplayTestModal';
 import { CashOpenModal } from './cashManagement/CashOpenModal';
 import { CashCloseModal } from './cashManagement/CashCloseModal';
@@ -508,6 +509,8 @@ export const POSMain = () => {
   const [syncing, setSyncing] = useState(false);
   const [showVoidModal, setShowVoidModal] = useState(false);
   const [showReprintModal, setShowReprintModal] = useState(false);
+  /** Reimprimir el arqueo de un turno ya cerrado. */
+  const [reimprimirCierre, setReimprimirCierre] = useState(false);
   // Cliente formal seleccionado (desde el buscador) — persiste en el tab activo.
   const [selectedCustomer, setSelectedCustomer] =
     useState<import('@/services/customers/customersService').Customer | null>(null);
@@ -2308,6 +2311,8 @@ export const POSMain = () => {
         onCloseCash={() => setShowCloseModal(true)}
         onVoidInvoice={(currentSession && canVoidInvoice) ? () => setShowVoidModal(true) : undefined}
         onReprintInvoice={() => setShowReprintModal(true)}
+        /* Solo donde el negocio usa caja: sin arqueo no hay arqueo que reimprimir. */
+        onReprintClose={cashEnabled ? () => setReimprimirCierre(true) : undefined}
         onPuntos={planFeatures?.loyalty ? () => setShowPuntos(true) : undefined}
         onShowReservations={planFeatures.reservations ? () => setShowApartados(true) : undefined}
         onReservar={(planFeatures.reservations && cartItems.length > 0)
@@ -2807,6 +2812,13 @@ export const POSMain = () => {
             setSuccess(`Cajero activo: ${c.full_name}`);
           }}
           onClose={() => setShowPinModal(null)}
+        />
+      )}
+
+      {reimprimirCierre && tenantId && (
+        <ReimprimirCierreModal
+          tenantId={tenantId}
+          onClose={() => setReimprimirCierre(false)}
         />
       )}
 
