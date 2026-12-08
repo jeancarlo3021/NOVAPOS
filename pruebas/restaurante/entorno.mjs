@@ -14,6 +14,18 @@ export const estado = {
   /** La impresora Bluetooth responde o no. */
   btFalla: false,
   btConectada: true,
+  /**
+   * CADA ESCRITURA TARDA, Y SE MIDE SI DOS SE PISAN.
+   *
+   * Una impresora real no recibe un papel entero de golpe: son chunks con
+   * milisegundos entre cada uno. Sin esa demora, dos impresiones a la vez no se
+   * pueden solapar en la prueba y la carrera que perdía el cierre de caja
+   * —arqueo y consolidado del día peleando por la misma característica BLE— no
+   * se ve. `btEnVueloMax` es el testigo: si pasa de 1, se pisaron.
+   */
+  btDemoraMs: 0,
+  btEnVuelo: 0,
+  btEnVueloMax: 0,
   /** Todo lo que se le pidió al servidor, en orden. */
   llamadas: [],
 };
@@ -49,7 +61,12 @@ function caracteristicaFalsa() {
     properties: { write: true, writeWithoutResponse: true },
     async writeValue(b) {
       if (estado.btFalla) throw new Error('GATT operation failed for unknown reason.');
-      estado.impreso.push(new Uint8Array(b.buffer ?? b));
+      estado.btEnVuelo++;
+      if (estado.btEnVuelo > estado.btEnVueloMax) estado.btEnVueloMax = estado.btEnVuelo;
+      try {
+        if (estado.btDemoraMs > 0) await new Promise(r => setTimeout(r, estado.btDemoraMs));
+        estado.impreso.push(new Uint8Array(b.buffer ?? b));
+      } finally { estado.btEnVuelo--; }
     },
     async writeValueWithoutResponse(b) { return this.writeValue(b); },
   };
@@ -266,6 +283,7 @@ export function limpiar() {
   estado.impreso.length = 0;
   estado.llamadas.length = 0;
   estado.online = true; estado.btFalla = false; estado.btConectada = true;
+  estado.btDemoraMs = 0; estado.btEnVuelo = 0; estado.btEnVueloMax = 0;
   servidor.facturasCreadas.length = 0; servidor.movimientos.length = 0;
   servidor.mesasCerradas.length = 0; servidor.emisiones.length = 0;
   servidor.siguienteNumero = 1;

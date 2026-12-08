@@ -213,8 +213,39 @@ export async function btConnectFor(id: string, mode: BtMode): Promise<string> {
   return connectUsbFor(id);
 }
 
-/** Envía bytes ESC/POS a la estación indicada. */
-export async function btPrintTo(id: string, bytes: Uint8Array): Promise<void> {
+/**
+ * UNA COLA POR IMPRESORA: DE A UN PAPEL A LA VEZ.
+ *
+ * Acá se perdía el cierre de caja. Al cerrar, el arqueo se manda a imprimir sin
+ * esperar —para no dejar al cajero mirando una pantalla trabada— y acto seguido
+ * aparece la pregunta del cierre consolidado del día. El cajero toca
+ * «Imprimir» mientras el arqueo, que son varios metros de chunks de 180 bytes
+ * con 20 ms entre cada uno, va por la mitad.
+ *
+ * Y entonces dos envíos escriben en la MISMA característica BLE a la vez:
+ * Web Bluetooth tira «GATT operation already in progress» —que el cierre se
+ * tragaba en silencio— o, peor, los dos papeles se entreveran y sale un
+ * churro. El consolidado salía y el arqueo no, y no había ni un error que ver.
+ *
+ * Con la cola, el segundo envío espera su turno. Que el primero falle no
+ * arrastra al segundo (`catch` en el eslabón), y cada quien recibe su propio
+ * error: el que manda a imprimir tiene que poder saber si lo suyo salió.
+ */
+const colaPorImpresora = new Map<string, Promise<unknown>>();
+
+export function btPrintTo(id: string, bytes: Uint8Array): Promise<void> {
+  const anterior = colaPorImpresora.get(id) ?? Promise.resolve();
+  const mio = anterior.catch(() => { /* lo de otro no es mi problema */ })
+    .then(() => enviarAhora(id, bytes));
+  /* En la cola se guarda la versión que NO revienta: si se guardara `mio` tal
+     cual y nadie lo atendiera, un fallo de impresión saldría como un rechazo
+     sin dueño. */
+  colaPorImpresora.set(id, mio.catch(() => { /* ya lo recibe quien llamó */ }));
+  return mio;
+}
+
+/** Los bytes ESC/POS a la estación indicada, ya con el turno ganado. */
+async function enviarAhora(id: string, bytes: Uint8Array): Promise<void> {
   if (nativeBtAvailable()) return nativeBtPrint(id, bytes);
   const c = conns.get(id);
   if (!c) throw new Error('Esa impresora Bluetooth no está conectada. Conéctala primero.');

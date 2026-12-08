@@ -422,5 +422,49 @@ titulo('25. Cobrar «sin imprimir»: la gaveta sigue la misma regla');
   ok(!conPulso(), 'SINPE sin imprimir → NO se abre');
 }
 
+// ──────────────────────────────────────────────────────────────────────────
+titulo('Dos papeles a la vez: el arqueo NO lo puede pisar el consolidado');
+/**
+ * ACÁ SE PERDÍA EL CIERRE DE CAJA EN EL TENANT DE JUAN.
+ *
+ * Al cerrar, el arqueo se manda a imprimir SIN esperar y acto seguido sale la
+ * pregunta del cierre consolidado del día. El cajero toca «Imprimir» con el
+ * arqueo a medio salir, y los dos escriben en la MISMA característica BLE: Web
+ * Bluetooth tira «GATT operation already in progress» —que el cierre se tragaba
+ * en silencio— o los dos papeles se entreveran. Salía el consolidado y el
+ * arqueo no.
+ *
+ * La prueba le pone demora a cada escritura para que los dos envíos PUEDAN
+ * pisarse, y mide si se pisaron.
+ */
+reiniciar();
+estado.btDemoraMs = 1;
+try {
+  const arqueo = {
+    session_id: 'caja-1', opened_at: new Date().toISOString(), closed_at: new Date().toISOString(),
+    cashier_name: 'Kattia', opening_amount: 20000,
+    system_cash: 100000, system_card: 0, system_sinpe: 0,
+    cash_total: 120000, card_total: 0, sinpe_total: 0,
+    closing_amount: 120000, expected_amount: 120000, difference: 0,
+    invoices_count: 3, invoices_total: 100000,
+  };
+  /* Los dos a la vez, como pasa de verdad: el arqueo sin esperar y el
+     consolidado encima. */
+  await Promise.all([
+    M.posPrinterService.printCashClose(arqueo, T),
+    M.posPrinterService.printCashClose({ ...arqueo, cashier_name: 'Consolidado' }, T),
+  ]);
+  ok(estado.btEnVueloMax === 1,
+    `nunca hubo dos escrituras a la vez (máximo en vuelo: ${estado.btEnVueloMax})`);
+  const t = textoImpreso();
+  ok(t.includes('Kattia'), 'el arqueo del cajero salió');
+  ok(t.includes('Consolidado'), 'y el consolidado también');
+  /* Y no entreverados: el papel del cajero termina ANTES de que empiece el
+     otro. Si los chunks se mezclaran, «Consolidado» aparecería antes del
+     final del primero. */
+  ok(t.indexOf('Kattia') < t.indexOf('Consolidado'), 'cada papel entero, en su orden');
+} catch (e) { fallas++; console.log(`   ❌ TIRÓ: ${e.message}`); }
+estado.btDemoraMs = 0;
+
 console.log(`\n${'='.repeat(60)}\n${corridas - fallas}/${corridas} comprobaciones bien · ${fallas} FALLAS\n`);
 process.exit(0);

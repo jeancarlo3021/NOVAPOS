@@ -118,6 +118,19 @@ export const CashCloseModal: React.FC<CashCloseModalProps> = ({ session, onSucce
   const [loading, setLoading] = useState(false);
   /** Cierre del día pendiente de ofrecer (sesión ya cerrada). */
   const [askDaily, setAskDaily] = useState<CashSession | null>(null);
+  /**
+   * LA IMPRESIÓN DEL ARQUEO, PARA QUE EL CONSOLIDADO NO SE LE ADELANTE.
+   *
+   * El arqueo se manda a imprimir sin esperar —son varios metros de papel y no
+   * se puede dejar al cajero mirando una pantalla trabada— y acto seguido sale
+   * la pregunta del cierre del día. El cajero tocaba «Imprimir» con el arqueo a
+   * medio salir, y los dos papeles peleaban por la misma impresora: salía el
+   * consolidado y el arqueo no, sin un error que ver.
+   *
+   * Guardarla acá deja que el consolidado espere su turno y, si el arqueo no
+   * salió, que se lo digan al cajero en vez de que se entere al archivar.
+   */
+  const impresionDelArqueo = React.useRef<Promise<void> | null>(null);
 
   const [error, setError] = useState('');
   // La carga de ventas FALLÓ: el arqueo que se ve son ceros que no significan
@@ -1139,7 +1152,12 @@ export const CashCloseModal: React.FC<CashCloseModalProps> = ({ session, onSucce
       try {
         const tenantId = user?.tenant_id;
         if (tenantId) {
-          posPrinterService.printCashClose(detalleCierre, tenantId).catch(() => {});
+          /* Se guarda la promesa —y se le pone su `catch` para que un fallo no
+             quede como un rechazo sin dueño—: el consolidado del día la espera
+             antes de mandar su propio papel. */
+          const trabajo = posPrinterService.printCashClose(detalleCierre, tenantId);
+          impresionDelArqueo.current = trabajo;
+          trabajo.catch(() => { /* lo reporta el consolidado, o nadie */ });
         }
       } catch {
         // No bloquear el cierre por error en impresión
@@ -2046,6 +2064,7 @@ export const CashCloseModal: React.FC<CashCloseModalProps> = ({ session, onSucce
         <DailyCloseAsk
           tenantId={user?.tenant_id ?? ''}
           session={askDaily}
+          arqueoEnImpresion={impresionDelArqueo}
           onDone={() => { const ses = askDaily; setAskDaily(null); onSuccess(ses); }}
         />
       )}
@@ -2065,9 +2084,20 @@ const DailyCloseAsk: React.FC<{
   tenantId: string;
   /** La caja que se acaba de cerrar: define QUÉ DÍA se consolida. */
   session: CashSession;
+  /**
+   * EL ARQUEO, QUE PUEDE ESTAR SALIENDO TODAVÍA.
+   *
+   * Hay UNA impresora. Mandar el consolidado encima del arqueo a medio salir
+   * hacía que los dos pelearan por ella —y el que se perdía era el arqueo, que
+   * es el que se firma y se archiva—. Acá se espera a que termine.
+   */
+  arqueoEnImpresion?: React.MutableRefObject<Promise<void> | null>;
   onDone: () => void;
-}> = ({ tenantId, session, onDone }) => {
+}> = ({ tenantId, session, arqueoEnImpresion, onDone }) => {
   const [printing, setPrinting] = useState(false);
+  const [esperandoArqueo, setEsperandoArqueo] = useState(false);
+  /** El arqueo no salió: hay que decirlo, no taparlo con el consolidado. */
+  const [arqueoFalló, setArqueoFalló] = useState(false);
   const [err, setErr] = useState('');
   const [cajas, setCajas] = useState<number | null>(null);
 
@@ -2094,6 +2124,15 @@ const DailyCloseAsk: React.FC<{
   const print = async () => {
     setPrinting(true); setErr('');
     try {
+      /* PRIMERO el arqueo, DESPUÉS el consolidado. Si el arqueo falló, el
+         consolidado sale igual —son dos papeles distintos— pero el cajero se
+         entera de que le falta uno, que es lo que no puede descubrir mañana. */
+      if (arqueoEnImpresion?.current) {
+        setEsperandoArqueo(true);
+        try { await arqueoEnImpresion.current; }
+        catch { setArqueoFalló(true); }
+        finally { arqueoEnImpresion.current = null; setEsperandoArqueo(false); }
+      }
       const data = await apiFetch<any>(
         `/cash-sessions/daily-summary${diaDeLaCaja ? `?date=${diaDeLaCaja}` : ''}`);
       if (!data?.totals) { setErr('No hay cierres de caja para consolidar en ese día.'); return; }
@@ -2123,6 +2162,15 @@ const DailyCloseAsk: React.FC<{
             imprimiste. No es una venta más.
           </p>
         )}
+        {/* El arqueo no salió. Se dice acá y se dice cómo arreglarlo: el botón
+            «Cierre» del Punto de Venta y del mapa de mesas lo vuelve a sacar
+            idéntico, con el conteo por denominación y todo. */}
+        {arqueoFalló && (
+          <p className="mt-3 text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 font-bold">
+            El arqueo de esta caja no se pudo imprimir. Volvé a sacarlo con el botón
+            <b> «Cierre»</b>: sale igual al original, marcado REIMPRESIÓN.
+          </p>
+        )}
         {err && (
           <p className="mt-3 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{err}</p>
         )}
@@ -2133,7 +2181,7 @@ const DailyCloseAsk: React.FC<{
           </button>
           <button onClick={print} disabled={printing}
             className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-sm disabled:opacity-50">
-            {printing ? 'Imprimiendo…' : 'Imprimir'}
+            {esperandoArqueo ? 'Esperando el arqueo…' : printing ? 'Imprimiendo…' : 'Imprimir'}
           </button>
         </div>
       </div>
