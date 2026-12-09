@@ -14,6 +14,7 @@ import { imprimirCanje, valorDelPremio, type DatosCanje } from './comprobanteCan
 import { pdfCanje } from './comprobanteCanjePdf';
 import { simular } from './simulacion';
 import { imprimirTarjetaCliente, imprimirAfiche } from './imprimirTarjeta';
+import { VistaBilletera } from './VistaBilletera';
 
 /**
  * EL PROGRAMA DE PUNTOS, desde el lado del negocio.
@@ -758,6 +759,10 @@ const ElPrograma: React.FC<{
       icono_sello: programa?.design?.icono_sello ?? '★',
       logo_url: programa?.design?.logo_url ?? null,
       imagen_url: programa?.design?.imagen_url ?? null,
+      /* Cómo se lee el negocio y el programa DENTRO de la billetera. Vacíos
+         = el nombre del negocio y el del programa, que es lo normal. */
+      wallet_negocio: programa?.design?.wallet_negocio ?? '',
+      wallet_programa: programa?.design?.wallet_programa ?? '',
     } as DisenoTarjeta,
   });
   const [guardando, setGuardando] = useState(false);
@@ -1012,6 +1017,29 @@ const ElPrograma: React.FC<{
           </p>
         </div>
 
+        {/* ── Los dos textos de la billetera ────────────────────────────
+            Google muestra dos líneas y nada más: quién la emite y cómo se
+            llama el programa. Casi siempre son el nombre del negocio y el
+            del programa —por eso quedan vacíos—, pero el negocio que se
+            llama «Soda La Prueba S.A.» no quiere eso en el teléfono. */}
+        <div>
+          <label className="block text-xs font-bold text-gray-600 mb-1">
+            Cómo se lee en la billetera
+            <span className="text-gray-400 font-normal"> (vacío = igual que arriba)</span>
+          </label>
+          <input value={f.design.wallet_negocio ?? ''}
+            onChange={e => setF({ ...f, design: { ...f.design, wallet_negocio: e.target.value.slice(0, 60) } })}
+            placeholder={tenant?.name || 'Nombre del negocio'}
+            className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm" />
+          <input value={f.design.wallet_programa ?? ''}
+            onChange={e => setF({ ...f, design: { ...f.design, wallet_programa: e.target.value.slice(0, 60) } })}
+            placeholder={f.name || 'Nombre del programa'}
+            className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm mt-1.5" />
+          <p className="text-[11px] text-gray-400 mt-1">
+            El de arriba es quién la emite; el de abajo, cómo se llama la tarjeta.
+          </p>
+        </div>
+
         <div>
           <label className="block text-xs font-bold text-gray-600 mb-1">
             Vence sin usarse <span className="text-gray-400 font-normal">(días; vacío = nunca)</span>
@@ -1036,6 +1064,15 @@ const ElPrograma: React.FC<{
           <TarjetaSellos estado={vistaPrevia as any} diseno={f.design}
             nombrePrograma={f.name} premio={f.reward_text} codigo="A3F9KQ" />
         </div>
+
+        <VistaBilletera
+          negocio={(f.design.wallet_negocio || '').trim() || tenant?.name || ''}
+          nombrePrograma={(f.design.wallet_programa || '').trim() || f.name}
+          diseno={f.design}
+          modo={f.mode}
+          meta={f.mode === 'sellos' ? f.stamps_goal : f.points_goal}
+          premio={f.reward_text}
+        />
 
         <Simulador
           modo={f.mode}

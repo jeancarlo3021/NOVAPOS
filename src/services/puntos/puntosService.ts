@@ -18,6 +18,16 @@ export interface DisenoTarjeta {
   /** Foto de fondo del negocio. Va con un velo del color para que el texto se lea. */
   imagen_url?: string | null;
   icono_sello?: string;
+  /**
+   * Los dos textos de la tarjeta DENTRO de la billetera del teléfono.
+   *
+   * Vacíos = el nombre del negocio y el del programa, que es lo normal.
+   * Existen para el negocio que se llama distinto de como quiere que lo lean
+   * en el teléfono: «Soda La Prueba S.A.» en la cédula jurídica y «Soda La
+   * Prueba» en la tarjeta.
+   */
+  wallet_negocio?: string | null;
+  wallet_programa?: string | null;
 }
 
 export interface Programa {
