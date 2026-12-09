@@ -25,6 +25,8 @@ export const TYPE_CFG = {
   qty_bundle: { label: 'Por cantidad', icon: '⚖️', color: 'bg-emerald-500' },
   second_half: { label: '2ª a mitad', icon: '½', color: 'bg-cyan-600' },
   gift:       { label: 'Regalía',     icon: '🎁', color: 'bg-emerald-600' },
+  /* El balde es de barra: precio único por N cervezas que el cliente mezcla. */
+  balde:      { label: 'Balde',       icon: '🪣', color: 'bg-amber-600' },
 } as const;
 
 /**

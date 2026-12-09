@@ -23,7 +23,18 @@ import { apiFetch } from '@/lib/api';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-export type PromoType    = 'percentage' | 'fixed' | '2x1' | 'combo' | 'qty_bundle' | 'second_half' | 'gift';
+export type PromoType    = 'percentage' | 'fixed' | '2x1' | 'combo' | 'qty_bundle' | 'second_half'
+  | 'gift'
+  /**
+   * BALDE DE CERVEZAS: precio único por N cervezas que el cliente MEZCLA.
+   *
+   * Reusa columnas que ya existen —`bundle_qty` son las cervezas, `value` el
+   * precio, `product_ids` cuáles se pueden meter—, así que no necesita
+   * migración. La lógica vive en `services/promotions/balde.ts` y NO entra al
+   * motor de descuentos del carrito: las líneas salen con su precio ya
+   * repartido.
+   */
+  | 'balde';
 /**
  * A CUÁL del par se le descuenta, cuando los dos productos no valen lo mismo.
  *
@@ -45,7 +56,8 @@ export interface Promotion {
   type:        PromoType;
   value:       number;
   combo_mode?: ComboMode | null;
-  /** Promo por cantidad: unidades/kg del paquete. `value` es su precio. */
+  /** Promo por cantidad: unidades/kg del paquete. `value` es su precio.
+   *  En un BALDE son las cervezas que lleva, y `value` el precio del balde. */
   bundle_qty?: number | null;
   /** Segunda unidad: a cuál del par se le descuenta. Por defecto, al más barato. */
   second_rule?: SecondRule | null;
@@ -150,6 +162,10 @@ export function promoLabel(promo: Promotion): string {
   if (promo.type === 'combo')      return promo.combo_mode === 'percent'
                                      ? `Combo -${promo.value}%`
                                      : `Combo ₡${Number(promo.value).toLocaleString('es-CR')}`;
+  if (promo.type === 'balde') {
+    const n = Number(promo.bundle_qty ?? 0);
+    return `${n} por ₡${Number(promo.value).toLocaleString('es-CR')}`;
+  }
   if (promo.type === 'gift') {
     const n = Math.max(1, Number(promo.gift_qty) || 1);
     const compra = (promo.product_ids?.length ?? 0) > 1 ? 'el conjunto' : 'el artículo';

@@ -10,3 +10,7 @@ export {
   qzOlvidarImpresoras, qzIsConnected,
 } from '@/services/pos/qzTrayService';
 export { aperturaAutomatica } from '@/services/pos/posPrinterService';
+export {
+  repartirPrecioDelBalde, baldesSugeridos, etiquetaDelBalde, baldesVigentes,
+  esBaldeUsable, cervezasDelPedido,
+} from '@/services/promotions/balde';

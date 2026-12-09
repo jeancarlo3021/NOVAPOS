@@ -5,6 +5,9 @@ import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import { modifiersService, type ModifierGroup } from '@/services/Inventory/modifiersService';
 import { ModifierPickerModal } from '@/modules/pos/ModifierPickerModal';
+import { BaldeModal } from './BaldeModal';
+import { promotionsService, type Promotion } from '@/services/promotions/promotionsService';
+import { baldesVigentes } from '@/services/promotions/balde';
 import type { Product } from '@/types/Pos.types';
 import type { ProductCategory } from '@/services/Inventory/categoriesService';
 import type { BillItem } from './types';
@@ -29,6 +32,17 @@ export function OrderCatalogModal({ tenantId, onClose, onAdd, embedded = false }
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [activeCat, setActiveCat] = useState<string>('all');
+
+  /**
+   * LOS BALDES DEL NEGOCIO.
+   *
+   * Van arriba del catálogo y no entre los productos porque un balde NO es un
+   * producto: es un precio por una mezcla que se arma en la mesa. Buscarlo
+   * entre cien platos —cuando es lo que más se vende en una barra— era pedirle
+   * al mesero que se acuerde de que existe.
+   */
+  const [baldes, setBaldes] = useState<Promotion[]>([]);
+  const [baldeAbierto, setBaldeAbierto] = useState<Promotion | null>(null);
 
   // Producto en configuración de adicionales (null = mostrando catálogo)
   const [configProduct, setConfigProduct] = useState<Product | null>(null);
@@ -58,6 +72,29 @@ export function OrderCatalogModal({ tenantId, onClose, onAdd, embedded = false }
       } finally { setLoading(false); }
     })();
   }, [tenantId, menuOn]);
+
+  /* Los baldes se piden aparte y sin bloquear: si el negocio no tiene ninguno
+     —o la llamada falla— el catálogo abre igual. Que no haya promociones no
+     puede impedir tomar un pedido. */
+  useEffect(() => {
+    let vivo = true;
+    promotionsService.getActiveToday(tenantId)
+      .then(ps => { if (vivo) setBaldes(baldesVigentes(ps ?? [])); })
+      .catch(() => { /* sin baldes, el catálogo normal */ });
+    return () => { vivo = false; };
+  }, [tenantId]);
+
+  /**
+   * Las cervezas de un balde, resueltas contra el menú que ya se cargó.
+   *
+   * Se filtra por lo que está EN el menú: una cerveza que el negocio quitó del
+   * menú no se puede servir, y ofrecerla en el balde sería prometer algo que la
+   * barra no tiene.
+   */
+  const cervezasDelBalde = (p: Promotion): Product[] => {
+    const ids = new Set(p.product_ids ?? []);
+    return products.filter(x => ids.has(x.id));
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -135,6 +172,32 @@ export function OrderCatalogModal({ tenantId, onClose, onAdd, embedded = false }
               </div>
             </div>
 
+            {/* LOS BALDES, arriba y aparte.
+                Un balde no es un producto: es un precio por una mezcla que se
+                arma en la mesa. Entre los platos no se encontraría, y es lo que
+                más se vende en una barra. */}
+            {baldes.length > 0 && (
+              <div className="px-4 pt-3 shrink-0">
+                <p className="text-[11px] font-black text-amber-700 uppercase tracking-wide mb-1.5">
+                  Baldes
+                </p>
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {baldes.map(b => (
+                    <button key={b.id} type="button" onClick={() => setBaldeAbierto(b)}
+                      className="shrink-0 text-left px-3 py-2 rounded-xl border-2 border-amber-200 bg-amber-50/60 hover:border-amber-400 transition active:scale-95">
+                      <p className="font-black text-sm text-gray-900 flex items-center gap-1.5">
+                        <span>🪣</span>
+                        {b.name || `Balde de ${Math.round(Number(b.bundle_qty) || 0)}`}
+                      </p>
+                      <p className="text-[11px] font-bold text-amber-800">
+                        {Math.round(Number(b.bundle_qty) || 0)} cervezas · {fmt(Number(b.value || 0))}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Grid de productos.
                 Las columnas se cuentan contra la VENTANA, no contra este panel
                 —que en la pantalla de la cuenta es la mitad—. Con `sm:3` una
@@ -169,6 +232,45 @@ export function OrderCatalogModal({ tenantId, onClose, onAdd, embedded = false }
               )}
             </div>
           </>
+        )}
+
+        {/**
+          * EL BALDE, encima del catálogo.
+          *
+          * Devuelve UNA LÍNEA POR TIPO de cerveza con el precio del balde ya
+          * repartido —ver `repartirPrecioDelBalde`—: así baja del inventario la
+          * cerveza que de verdad salió, el reporte por producto cuadra y la
+          * comanda de la barra dice qué servir. Una sola línea «Balde» no
+          * podría hacer ninguna de las tres.
+          *
+          * La etiqueta («Balde de 6 · 3 personas») viaja como modificador en
+          * cada línea: es lo que sale impreso en la comanda y en el tiquete, y
+          * es lo que le dice a la barra cuántos vasos mandar.
+          */}
+        {baldeAbierto && (
+          <BaldeModal
+            promo={baldeAbierto}
+            cervezas={cervezasDelBalde(baldeAbierto)}
+            onClose={() => setBaldeAbierto(null)}
+            onConfirm={(lineas, etiqueta) => {
+              for (const l of lineas) {
+                const prod = products.find(x => x.id === l.product_id);
+                onAdd({
+                  product_id: l.product_id,
+                  category_id: (prod as any)?.category_id ?? undefined,
+                  station: (prod as any)?.station ?? undefined,
+                  name: l.name,
+                  unit_price: l.unit_price,
+                  quantity: l.quantity,
+                  /* `price_delta: 0` porque el precio YA viene repartido en
+                     `unit_price`. La etiqueta va como modificador solo para que
+                     se imprima; sumarle plata acá cobraría el balde dos veces. */
+                  modifiers: [{ group: 'Balde', name: etiqueta, price_delta: 0 }],
+                });
+              }
+              setBaldeAbierto(null);
+            }}
+          />
         )}
 
         {/* Adicionales en MODAL, encima del catálogo. Antes reemplazaban la

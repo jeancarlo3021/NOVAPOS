@@ -466,5 +466,82 @@ try {
 } catch (e) { fallas++; console.log(`   ❌ TIRÓ: ${e.message}`); }
 estado.btDemoraMs = 0;
 
+// ──────────────────────────────────────────────────────────────────────────
+titulo('El balde: el precio se reparte y SIEMPRE suma lo que cuesta el balde');
+/**
+ * Lo que no se puede fallar de un balde: que la suma de las líneas dé
+ * EXACTAMENTE el precio del balde. Un balde de ₡9.000 que suma ₡8.999,98 es un
+ * total que el cliente ve y no entiende; uno que suma ₡9.001 es plata cobrada
+ * de más, factura por factura.
+ */
+try {
+  const suma = (ls) => Math.round(ls.reduce((s, l) => s + l.subtotal, 0) * 100) / 100;
+
+  // Mezcla de dos tipos al mismo precio.
+  let ls = M.repartirPrecioDelBalde(9000, [
+    { product_id: 'imp', name: 'Imperial', unit_price: 1800, quantity: 4 },
+    { product_id: 'pil', name: 'Pilsen',   unit_price: 1800, quantity: 2 },
+  ]);
+  ok(suma(ls) === 9000, `6 cervezas iguales → suma ₡9.000 (${suma(ls)})`);
+  ok(ls.length === 2, 'una línea por TIPO, no una por cerveza');
+  ok(ls[0].quantity === 4 && ls[1].quantity === 2, 'cada línea con su cantidad');
+
+  // Precios distintos: la cara aporta más, o el reporte por producto miente.
+  ls = M.repartirPrecioDelBalde(10000, [
+    { product_id: 'cor', name: 'Corona',   unit_price: 3000, quantity: 2 },
+    { product_id: 'imp', name: 'Imperial', unit_price: 1500, quantity: 4 },
+  ]);
+  ok(suma(ls) === 10000, `mezcla de precios → suma ₡10.000 (${suma(ls)})`);
+  const cor = ls.find(l => l.product_id === 'cor');
+  const imp = ls.find(l => l.product_id === 'imp');
+  ok(cor.unit_price > imp.unit_price, 'la Corona queda más cara que la Imperial dentro del balde');
+
+  // Un precio que NO divide bien: acá es donde aparecían los céntimos sueltos.
+  ls = M.repartirPrecioDelBalde(10000, [
+    { product_id: 'a', name: 'A', unit_price: 1000, quantity: 3 },
+    { product_id: 'b', name: 'B', unit_price: 1000, quantity: 3 },
+    { product_id: 'c', name: 'C', unit_price: 1000, quantity: 1 },
+  ]);
+  ok(suma(ls) === 10000, `7 cervezas en ₡10.000 → suma exacta (${suma(ls)})`);
+
+  // Un solo tipo: el caso más común de una barra.
+  ls = M.repartirPrecioDelBalde(7000, [
+    { product_id: 'imp', name: 'Imperial', unit_price: 1500, quantity: 5 },
+  ]);
+  ok(suma(ls) === 7000 && ls.length === 1 && ls[0].unit_price === 1400,
+    `5 Imperial en ₡7.000 → ₡1.400 cada una (${ls[0].unit_price})`);
+
+  // Cervezas sin precio: el reparto por peso sería una división por cero.
+  ls = M.repartirPrecioDelBalde(6000, [
+    { product_id: 'x', name: 'X', unit_price: 0, quantity: 2 },
+    { product_id: 'y', name: 'Y', unit_price: 0, quantity: 2 },
+  ]);
+  ok(suma(ls) === 6000, `sin precios de lista reparte por cantidad (${suma(ls)})`);
+
+  // Cantidad en cero: no genera línea.
+  ls = M.repartirPrecioDelBalde(6000, [
+    { product_id: 'x', name: 'X', unit_price: 1500, quantity: 4 },
+    { product_id: 'y', name: 'Y', unit_price: 1500, quantity: 0 },
+  ]);
+  ok(ls.length === 1, 'un tipo con cero cervezas no genera línea');
+
+  // Sugerencia de baldes y etiqueta.
+  const promo6 = { type: 'balde', name: 'Balde de 6', bundle_qty: 6, value: 9000,
+    product_ids: ['imp'], is_active: true, starts_at: '2020-01-01', ends_at: null };
+  ok(M.baldesSugeridos(promo6, 3) === 1, '3 personas → 1 balde de 6 (dos cada uno)');
+  ok(M.baldesSugeridos(promo6, 7) === 3, `7 personas → 3 baldes (${M.baldesSugeridos(promo6, 7)})`);
+  ok(M.cervezasDelPedido(promo6, 2) === 12, '2 baldes de 6 → 12 cervezas');
+  ok(M.etiquetaDelBalde(promo6, 1, 3) === 'Balde de 6 · 3 personas',
+    `la etiqueta lleva las personas (${M.etiquetaDelBalde(promo6, 1, 3)})`);
+  ok(/×2/.test(M.etiquetaDelBalde(promo6, 2, 5)), 'con dos baldes la etiqueta lo dice');
+
+  // Una promo a medio configurar NO se ofrece en el salón.
+  ok(!M.esBaldeUsable({ ...promo6, product_ids: [] }), 'sin cervezas elegidas no es usable');
+  ok(!M.esBaldeUsable({ ...promo6, value: 0 }), 'sin precio no es usable');
+  ok(!M.esBaldeUsable({ ...promo6, bundle_qty: 0 }), 'sin cantidad no es usable');
+  ok(M.baldesVigentes([promo6, { ...promo6, is_active: false }]).length === 1,
+    'una promo apagada no se ofrece');
+} catch (e) { fallas++; console.log(`   ❌ TIRÓ: ${e.message}`); }
+
 console.log(`\n${'='.repeat(60)}\n${corridas - fallas}/${corridas} comprobaciones bien · ${fallas} FALLAS\n`);
 process.exit(0);

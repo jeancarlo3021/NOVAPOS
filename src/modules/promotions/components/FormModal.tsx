@@ -104,6 +104,10 @@ export function FormModal({ editing, tenantId, onClose, onSaved }: FormModalProp
       ...f,
       type: t,
       value: t === 'second_half' && (f.type !== 'second_half') ? 50 : f.value,
+      /* El balde va SOBRE las cervezas elegidas: dejarlo en «Todos» guardaría
+         una promo que dice aplicar a todo el menú. */
+      applies_to: t === 'balde' ? 'products' : f.applies_to,
+      bundle_qty: t === 'balde' && (f.type !== 'balde') ? 6 : f.bundle_qty,
       second_rule: t === 'second_half' ? (f.second_rule ?? 'barato') : f.second_rule,
     }));
 
@@ -122,6 +126,11 @@ export function FormModal({ editing, tenantId, onClose, onSaved }: FormModalProp
       if (form.product_ids.length === 0) { setError('Elegí qué hay que comprar para llevarse la regalía'); return; }
       if (!form.gift_product_id) { setError('Elegí cuál es el artículo de regalía'); return; }
     }
+    if (form.type === 'balde') {
+      if (!(Math.round(Number(form.bundle_qty)) > 1)) { setError('Decí cuántas cervezas lleva el balde (al menos 2).'); return; }
+      if (!(Number(form.value) > 0)) { setError('Ponele precio al balde.'); return; }
+      if (form.product_ids.length === 0) { setError('Elegí cuáles cervezas se pueden meter en el balde.'); return; }
+    }
     if (form.type === 'qty_bundle') {
       if (!(Number(form.bundle_qty) > 0)) { setError('Indicá cuántas unidades forman el paquete (ej. 2 kg).'); return; }
       if (form.applies_to === 'all') {
@@ -129,8 +138,8 @@ export function FormModal({ editing, tenantId, onClose, onSaved }: FormModalProp
         return;
       }
     }
-    if (form.type !== 'combo' && form.type !== 'gift' && form.applies_to === 'category' && !form.category_id) { setError('Selecciona una categoría'); return; }
-    if (form.type !== 'combo' && form.type !== 'gift' && form.applies_to === 'products' && form.product_ids.length === 0) { setError('Selecciona al menos un producto'); return; }
+    if (form.type !== 'combo' && form.type !== 'gift' && form.type !== 'balde' && form.applies_to === 'category' && !form.category_id) { setError('Selecciona una categoría'); return; }
+    if (form.type !== 'combo' && form.type !== 'gift' && form.type !== 'balde' && form.applies_to === 'products' && form.product_ids.length === 0) { setError('Selecciona al menos un producto'); return; }
     if (form.ends_at && form.starts_at > form.ends_at) { setError('La fecha de inicio no puede ser posterior a la de fin'); return; }
     setSaving(true);
     setError('');
@@ -164,7 +173,7 @@ export function FormModal({ editing, tenantId, onClose, onSaved }: FormModalProp
             type: form.type,
             value: form.value,
             combo_mode: form.combo_mode ?? null,
-            bundle_qty: form.type === 'qty_bundle' ? Number(form.bundle_qty) : null,
+            bundle_qty: (form.type === 'qty_bundle' || form.type === 'balde') ? Number(form.bundle_qty) : null,
             /* Sin esto, una promo creada sin internet quedaba en el caché del POS
                sin la regla del par y cobraba al más barato hasta el próximo
                refresco, aunque se hubiera elegido al más caro. */
@@ -199,7 +208,7 @@ export function FormModal({ editing, tenantId, onClose, onSaved }: FormModalProp
       // probó ese tipo y se cambió a otro, no debe quedar guardado.
       const payload = {
         ...form,
-        bundle_qty: form.type === 'qty_bundle' ? Number(form.bundle_qty) : null,
+        bundle_qty: (form.type === 'qty_bundle' || form.type === 'balde') ? Number(form.bundle_qty) : null,
         // La regla del par solo tiene sentido en la promo de segunda unidad.
         second_rule: form.type === 'second_half' ? (form.second_rule ?? 'barato') : null,
         gift_product_id: form.type === 'gift' ? (form.gift_product_id ?? null) : null,
@@ -316,7 +325,7 @@ export function FormModal({ editing, tenantId, onClose, onSaved }: FormModalProp
           <div>
             <label className="block text-xs font-bold text-gray-600 mb-2">Tipo de descuento *</label>
             <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-              {(['percentage', 'fixed', '2x1', 'combo', 'qty_bundle', 'second_half', 'gift'] as PromoType[]).map(t => {
+              {(['percentage', 'fixed', '2x1', 'combo', 'qty_bundle', 'second_half', 'gift', 'balde'] as PromoType[]).map(t => {
                 const cfg = TYPE_CFG[t];
                 return (
                   <button key={t} type="button" onClick={() => elegirTipo(t)}
@@ -362,6 +371,7 @@ export function FormModal({ editing, tenantId, onClose, onSaved }: FormModalProp
                 {form.type === 'combo'
                   ? ((form.combo_mode ?? 'price') === 'percent' ? 'Descuento del combo (%)' : 'Precio total del combo (₡)')
                   : form.type === 'qty_bundle' ? 'Precio del paquete (₡)'
+                  : form.type === 'balde' ? 'Precio del balde (₡)'
                   : form.type === 'second_half' ? 'Descuento de la segunda unidad (%)'
                   : form.type === 'percentage' ? 'Porcentaje de descuento (%)' : 'Monto a descontar (₡)'}
               </label>
@@ -484,6 +494,84 @@ export function FormModal({ editing, tenantId, onClose, onSaved }: FormModalProp
             </div>
           )}
 
+          {/**
+            * EL BALDE: cuántas cervezas lleva y cuáles se pueden meter.
+            *
+            * `bundle_qty` son las cervezas y `value` el precio del balde —las
+            * mismas columnas de la promo por cantidad, así que no hubo
+            * migración—. Lo que lo hace un balde y no un paquete es que las
+            * cervezas se ELIGEN en el salón: acá solo se dice cuáles están
+            * permitidas.
+            */}
+          {form.type === 'balde' && (
+            <div className="space-y-3">
+              <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-900">
+                Un <b>precio único</b> por un número fijo de cervezas que el cliente <b>mezcla</b>.
+                En el salón el mesero toca el balde, dice cuántas personas son y reparte las cervezas
+                entre los tipos que elijás acá.
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-600 mb-1">
+                  ¿Cuántas cervezas lleva el balde? *
+                </label>
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {[4, 5, 6, 8, 10, 12].map(n2 => (
+                    <button key={n2} type="button" onClick={() => set('bundle_qty', n2)}
+                      className={`px-3 py-1.5 rounded-lg border-2 text-sm font-black transition ${
+                        Math.round(Number(form.bundle_qty)) === n2
+                          ? 'border-amber-500 bg-amber-100 text-amber-800'
+                          : 'border-gray-200 text-gray-500 hover:border-amber-300'}`}>
+                      {n2}
+                    </button>
+                  ))}
+                </div>
+                <input type="number" min="2" step="1"
+                  value={form.bundle_qty ?? ''}
+                  onChange={e => set('bundle_qty', parseInt(e.target.value, 10) || 0)}
+                  placeholder="O escribí la cantidad"
+                  className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400" />
+                {Number(form.bundle_qty) > 0 && Number(form.value) > 0 && (
+                  <p className="text-xs text-gray-500 mt-1.5 font-semibold">
+                    {Math.round(Number(form.bundle_qty))} cervezas por {col(Number(form.value))}
+                    {' — '}
+                    {col(Number(form.value) / Math.round(Number(form.bundle_qty)))} cada una
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-600 mb-1">
+                  ¿Cuáles cervezas se pueden meter? *{' '}
+                  <span className="font-normal text-gray-400">({form.product_ids.length} elegidas)</span>
+                </label>
+                <p className="text-[11px] text-gray-400 mb-2">
+                  El mesero mezcla entre estas. El precio del balde se reparte entre las que elija,
+                  en proporción a su precio normal, así que cada cerveza baja del inventario que es.
+                </p>
+                <input type="text" value={productSearch} onChange={e => setProductSearch(e.target.value)}
+                  placeholder="Buscar cerveza..."
+                  className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400 mb-2" />
+                <div className="border border-gray-200 rounded-xl overflow-y-auto max-h-40 divide-y divide-gray-50">
+                  {filteredProducts.map(p => (
+                    <label key={p.id} className="flex items-center gap-3 px-3 py-2 hover:bg-gray-50 cursor-pointer">
+                      <input type="checkbox" checked={form.product_ids.includes(p.id)} onChange={() => toggleProduct(p.id)}
+                        className="w-4 h-4 rounded text-amber-600" />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium text-gray-800 truncate">{p.name}</p>
+                        {p.sku && <p className="text-xs text-gray-400">{p.sku}</p>}
+                      </div>
+                      {precioDe(p) > 0 && <span className="text-xs font-mono text-gray-400">{col(precioDe(p))}</span>}
+                    </label>
+                  ))}
+                  {filteredProducts.length === 0 && (
+                    <p className="text-center py-4 text-sm text-gray-400">Sin resultados</p>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Combo: productos que forman el grupo */}
           {form.type === 'combo' && (
             <div>
@@ -581,8 +669,8 @@ export function FormModal({ editing, tenantId, onClose, onSaved }: FormModalProp
             </div>
           )}
 
-          {/* Aplica a (no aplica a combos ni regalías: definen su propio grupo). */}
-          {form.type !== 'combo' && form.type !== 'gift' && (
+          {/* Aplica a (no aplica a combos, regalías ni baldes: definen su propio grupo). */}
+          {form.type !== 'combo' && form.type !== 'gift' && form.type !== 'balde' && (
           <div>
             <label className="block text-xs font-bold text-gray-600 mb-2">¿A qué aplica? *</label>
             <div className="grid grid-cols-3 gap-2">
@@ -604,7 +692,7 @@ export function FormModal({ editing, tenantId, onClose, onSaved }: FormModalProp
           )}
 
           {/* Categoría */}
-          {form.type !== 'combo' && form.applies_to === 'category' && (
+          {form.type !== 'combo' && form.type !== 'balde' && form.applies_to === 'category' && (
             <div>
               <label className="block text-xs font-bold text-gray-600 mb-1">Categoría *</label>
               <select value={form.category_id ?? ''} onChange={e => set('category_id', e.target.value || null)}
@@ -616,7 +704,7 @@ export function FormModal({ editing, tenantId, onClose, onSaved }: FormModalProp
           )}
 
           {/* Productos específicos */}
-          {form.type !== 'combo' && form.applies_to === 'products' && (
+          {form.type !== 'combo' && form.type !== 'balde' && form.applies_to === 'products' && (
             <div>
               <label className="block text-xs font-bold text-gray-600 mb-1">
                 Productos * <span className="font-normal text-gray-400">({form.product_ids.length} seleccionados)</span>
