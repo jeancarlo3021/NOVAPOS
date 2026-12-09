@@ -800,7 +800,18 @@ const ElPrograma: React.FC<{
         min_purchase: Number(f.min_purchase) || 0,
         colones_per_point: Number(f.colones_per_point) || 1000,
       });
-      onGuardado(p, programa ? 'Programa actualizado.' : '¡Programa creado! Ya podés dar tarjetas.');
+      /* La plantilla de la billetera se reenvía sola al guardar; acá solo se
+         cuenta. Si Google falló, el programa SÍ se guardó —eso va primero— y
+         lo de la billetera queda como un aviso aparte, con el botón de
+         reenviar a mano ahí abajo. */
+      const w = (p as any).wallet as { enviada: boolean; error?: string } | undefined;
+      const base = programa ? 'Programa actualizado.' : '¡Programa creado! Ya podés dar tarjetas.';
+      if (w?.error) {
+        onGuardado(p, base);
+        onMsg({ ok: false, text: `Se guardó, pero la tarjeta de la billetera quedó con lo anterior: ${w.error}` });
+      } else {
+        onGuardado(p, w?.enviada ? `${base} La tarjeta de la billetera también se actualizó.` : base);
+      }
     } catch (e) {
       onMsg({ ok: false, text: e instanceof Error ? e.message : 'No se pudo guardar' });
     } finally { setGuardando(false); }
@@ -1145,11 +1156,14 @@ const ElPrograma: React.FC<{
  * este panel los nombra uno por uno — «falta configuración» obliga a alguien a
  * ir a buscar qué configuración.
  *
- * El botón crea la plantilla del programa en Google. Se hace a mano y no al
- * guardar el programa a propósito: mientras la cuenta de emisor esté en
- * revisión, la llamada puede fallar por motivos que no tienen nada que ver con
- * el color que alguien acaba de cambiar, y un botón que falla cuando uno
- * cambia un color enseña a desconfiar de la pantalla.
+ * La plantilla se reenvía SOLA cada vez que se guarda el programa: lo que el
+ * negocio cambia —el logo, el color, el premio— es justo lo que se ve en la
+ * tarjeta que el cliente ya tiene en el teléfono, y dejarlo para un segundo
+ * botón significa que casi siempre quedan distintos.
+ *
+ * El botón queda igual, para el caso en que Google haya fallado: el guardado
+ * no se cae por eso, así que tiene que haber una forma de reintentar sin
+ * tener que tocar y volver a guardar el programa.
  */
 const GoogleWallet: React.FC<{ onMsg: (m: { ok: boolean; text: string }) => void }> = ({ onMsg }) => {
   const [e, setE] = useState<EstadoWallet | null>(null);
@@ -1177,7 +1191,7 @@ const GoogleWallet: React.FC<{ onMsg: (m: { ok: boolean; text: string }) => void
             <p className="text-[11px] text-emerald-700 font-bold bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1.5">
               La plantilla del programa ya está en Google
               {e.sincronizado && ` (${new Date(e.sincronizado).toLocaleDateString('es-CR')})`}.
-              Volvé a enviarla si cambiaste el logo o el color.
+              Se reenvía sola cada vez que guardás el programa.
             </p>
           ) : (
             <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5">

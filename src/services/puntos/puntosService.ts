@@ -155,8 +155,11 @@ export interface EstadoWallet {
 export const puntosService = {
   programa: () => apiFetch<{ programa: Programa | null; aviso?: string }>('/puntos/programa'),
 
+  /* La respuesta trae `wallet`: al guardar, el servidor reenvía la plantilla
+     a Google solo, y cuenta si pudo. */
   guardarPrograma: (p: Partial<Programa>) =>
-    apiFetch<Programa>('/puntos/programa', { method: 'PUT', body: JSON.stringify(p) }),
+    apiFetch<Programa & { wallet?: { enviada: boolean; error?: string } }>(
+      '/puntos/programa', { method: 'PUT', body: JSON.stringify(p) }),
 
   tarjetas: (q?: string) =>
     apiFetch<{ items: Tarjeta[]; aviso?: string }>(
