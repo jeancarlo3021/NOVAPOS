@@ -338,6 +338,9 @@ export const AltaTarjeta: React.FC = () => {
   const [nombre, setNombre] = useState('');
   const [correo, setCorreo] = useState('');
   const [cumple, setCumple] = useState('');
+  /* «Ya tengo tarjeta»: el que vuelve no trae código —lo guardó la billetera—
+     pero sí se acuerda del correo con el que la sacó. */
+  const [buscando, setBuscando] = useState(false);
   const [creando, setCreando] = useState(false);
   const [lista, setLista] = useState<VistaTarjeta | null>(null);
 
@@ -360,6 +363,18 @@ export const AltaTarjeta: React.FC = () => {
       }));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo crear la tarjeta');
+    } finally { setCreando(false); }
+  };
+
+  const buscar = async () => {
+    setCreando(true); setError('');
+    try {
+      setLista(await pedir<VistaTarjeta>(`/alta/${encodeURIComponent(String(slug ?? ''))}/buscar`, {
+        method: 'POST',
+        body: JSON.stringify({ holder_email: correo.trim().toLowerCase() }),
+      }));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo buscar la tarjeta');
     } finally { setCreando(false); }
   };
 
@@ -413,8 +428,8 @@ export const AltaTarjeta: React.FC = () => {
      no se habilita, porque una tarjeta sin correo ni cumpleaños no recuerda
      nada a nadie. */
   const hoy = new Date().toISOString().slice(0, 10);
-  const datosListos = nombre.trim().length > 1
-    && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(correo.trim())
+  const correoListo = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(correo.trim());
+  const datosListos = nombre.trim().length > 1 && correoListo
     && /^\d{4}-\d{2}-\d{2}$/.test(cumple) && cumple <= hoy;
 
   const ejemplo: EstadoTarjeta = {
@@ -439,34 +454,51 @@ export const AltaTarjeta: React.FC = () => {
         nombrePrograma={p.nombre} premio={p.premio} />
 
       <div className="mt-4 rounded-2xl bg-white border border-gray-200 p-4 space-y-2.5">
-        <p className="text-sm font-black text-gray-900">Sacá la tuya</p>
-        <p className="text-[12px] text-gray-500 leading-snug">
-          Con el correo y el cumpleaños te avisamos cuando te falten pocos sellos y te
-          felicitamos el día. No se usan para nada más.
+        <p className="text-sm font-black text-gray-900">
+          {buscando ? 'Ya tengo tarjeta' : 'Sacá la tuya'}
         </p>
-        <input value={nombre} onChange={e => setNombre(e.target.value)}
-          autoComplete="name" placeholder="Tu nombre"
-          className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
+        <p className="text-[12px] text-gray-500 leading-snug">
+          {buscando
+            ? 'Escribí el correo con el que la sacaste y te la volvemos a mostrar, con tus sellos y todo.'
+            : 'Con el correo y el cumpleaños te avisamos cuando te falten pocos sellos y te felicitamos el día. No se usan para nada más.'}
+        </p>
+        {!buscando && (
+          <input value={nombre} onChange={e => setNombre(e.target.value)}
+            autoComplete="name" placeholder="Tu nombre"
+            className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
+        )}
         <input value={correo} onChange={e => setCorreo(e.target.value)}
           type="email" inputMode="email" autoComplete="email" placeholder="Tu correo"
           className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
-        <label className="block">
-          <span className="text-[12px] font-semibold text-gray-500">Tu fecha de nacimiento</span>
-          <input value={cumple} onChange={e => setCumple(e.target.value)}
-            type="date" max={hoy} min="1900-01-01" autoComplete="bday"
-            className="mt-1 w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
-        </label>
+        {!buscando && (
+          <label className="block">
+            <span className="text-[12px] font-semibold text-gray-500">Tu fecha de nacimiento</span>
+            <input value={cumple} onChange={e => setCumple(e.target.value)}
+              type="date" max={hoy} min="1900-01-01" autoComplete="bday"
+              className="mt-1 w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
+          </label>
+        )}
         {error && <p className="text-sm font-semibold text-red-600">{error}</p>}
-        <button onClick={() => void crear()} disabled={creando || !datosListos}
+        <button onClick={() => void (buscando ? buscar() : crear())}
+          disabled={creando || !(buscando ? correoListo : datosListos)}
           className="w-full py-3 rounded-2xl text-white font-black disabled:opacity-60 inline-flex items-center justify-center gap-2"
           style={{ background: p.diseno?.color || '#0c8f63' }}>
-          <Wallet size={16} /> {creando ? 'Un momento…' : 'Añadir a la Wallet'}
+          <Wallet size={16} />
+          {creando ? 'Un momento…' : buscando ? 'Volver a añadirla' : 'Añadir a la Wallet'}
         </button>
-        {!datosListos && (
+        {!buscando && !datosListos && (
           <p className="text-[12px] text-gray-400 text-center">
             Faltan los tres datos para crearla.
           </p>
         )}
+
+        {/* El que vuelve no trae el código: la billetera se lo guardó y él no
+            lo vio nunca. Sin esta puerta, su único camino es sacar una tarjeta
+            nueva y empezar de cero. */}
+        <button onClick={() => { setBuscando(!buscando); setError(''); }}
+          className="w-full text-[12px] font-bold text-gray-500 underline underline-offset-2 pt-0.5">
+          {buscando ? 'Mejor sacar una nueva' : 'Ya tengo tarjeta, quiero volver a añadirla'}
+        </button>
       </div>
     </Marco>
   );
