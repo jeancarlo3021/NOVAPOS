@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Stamp, Plus, Search, Loader2, AlertTriangle, QrCode, Gift, History,
-  Eye, ScanLine, Users, TrendingUp, Copy, Check, ImagePlus, Printer, FileDown, FlaskConical, Nfc, X, Wallet,
+  Eye, ScanLine, Users, TrendingUp, Copy, Check, ImagePlus, Printer, FileDown, FlaskConical, Nfc, X, Wallet, MapPin,
 } from 'lucide-react';
 import {
   puntosService, type Programa, type Tarjeta, type Resumen, type Movimiento,
@@ -763,6 +763,10 @@ const ElPrograma: React.FC<{
          = el nombre del negocio y el del programa, que es lo normal. */
       wallet_negocio: programa?.design?.wallet_negocio ?? '',
       wallet_programa: programa?.design?.wallet_programa ?? '',
+      wallet_lat: programa?.design?.wallet_lat ?? null,
+      wallet_lng: programa?.design?.wallet_lng ?? null,
+      cumple_activo: programa?.design?.cumple_activo ?? false,
+      cumple_regalo: programa?.design?.cumple_regalo ?? 1,
     } as DisenoTarjeta,
   });
   const [guardando, setGuardando] = useState(false);
@@ -1037,6 +1041,72 @@ const ElPrograma: React.FC<{
             className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm mt-1.5" />
           <p className="text-[11px] text-gray-400 mt-1">
             El de arriba es quién la emite; el de abajo, cómo se llama la tarjeta.
+          </p>
+        </div>
+
+        {/* ── El regalo de cumpleaños ───────────────────────────────────
+            Se le SUMA saldo en vez de regalarle el premio entero: el premio
+            se canjea restando la meta completa, y eso le borraría lo que
+            venía juntando. Lo que el negocio regala es un empujón. */}
+        <div className="rounded-xl border-2 border-gray-200 p-3">
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" checked={!!f.design.cumple_activo}
+              onChange={e => setF({ ...f, design: { ...f.design, cumple_activo: e.target.checked } })}
+              className="w-4 h-4 accent-emerald-600" />
+            <span className="text-xs font-bold text-gray-700">Regalo de cumpleaños</span>
+          </label>
+          {f.design.cumple_activo && (
+            <>
+              <div className="flex items-center gap-2 mt-2">
+                <input type="number" min={1} max={100}
+                  value={f.design.cumple_regalo ?? 1}
+                  onChange={e => setF({ ...f, design: { ...f.design,
+                    cumple_regalo: Math.max(1, Math.min(100, Number(e.target.value) || 1)) } })}
+                  className="w-20 border border-gray-200 rounded-lg px-3 py-2 text-sm" />
+                <span className="text-xs text-gray-600">
+                  {f.mode === 'sellos' ? 'sellos' : 'puntos'} el día del cumpleaños
+                </span>
+              </div>
+              <p className="text-[11px] text-gray-400 mt-1.5 leading-snug">
+                Una vez al año y solo a quien dio su fecha al sacar la tarjeta. Se le suma al
+                saldo —no se le canjea el premio—, así que no pierde lo que venía juntando, y
+                el cajero lo ve al buscar su código.
+              </p>
+            </>
+          )}
+        </div>
+
+        {/* ── Dónde queda el local ──────────────────────────────────────
+            Con esto Google le muestra la tarjeta al cliente que pasa cerca,
+            en la pantalla de bloqueo. Es la función que más trabaja sola. */}
+        <div className="rounded-xl border-2 border-gray-200 p-3">
+          <p className="text-xs font-bold text-gray-700">Avisar cuando pase cerca</p>
+          <div className="grid grid-cols-2 gap-2 mt-2">
+            <input type="number" step="any" placeholder="Latitud"
+              value={f.design.wallet_lat ?? ''}
+              onChange={e => setF({ ...f, design: { ...f.design,
+                wallet_lat: e.target.value === '' ? null : Number(e.target.value) } })}
+              className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm" />
+            <input type="number" step="any" placeholder="Longitud"
+              value={f.design.wallet_lng ?? ''}
+              onChange={e => setF({ ...f, design: { ...f.design,
+                wallet_lng: e.target.value === '' ? null : Number(e.target.value) } })}
+              className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <button
+            onClick={() => navigator.geolocation?.getCurrentPosition(
+              pos => setF(a => ({ ...a, design: { ...a.design,
+                wallet_lat: Number(pos.coords.latitude.toFixed(6)),
+                wallet_lng: Number(pos.coords.longitude.toFixed(6)) } })),
+              () => onMsg({ ok: false, text: 'El navegador no dio la ubicación. Escribila a mano.' }),
+              { enableHighAccuracy: true, timeout: 10_000 })}
+            className="w-full mt-2 py-2 rounded-lg border-2 border-gray-200 text-xs font-black text-gray-600 inline-flex items-center justify-center gap-1.5">
+            <MapPin size={13} /> Usar donde estoy ahora
+          </button>
+          <p className="text-[11px] text-gray-400 mt-1.5 leading-snug">
+            Tocalo estando en el local. <b>El radio no se elige</b>: Google recibe el punto y
+            decide él cuándo alguien está cerca, así que no se le puede pedir «5 km» ni ninguna
+            otra distancia. Solo le llega a quien tenga la tarjeta guardada en el teléfono.
           </p>
         </div>
 

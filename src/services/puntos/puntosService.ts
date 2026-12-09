@@ -28,6 +28,12 @@ export interface DisenoTarjeta {
    */
   wallet_negocio?: string | null;
   wallet_programa?: string | null;
+  /** Dónde queda el local, para que la tarjeta aparezca al pasar cerca. */
+  wallet_lat?: number | null;
+  wallet_lng?: number | null;
+  /** El regalo de cumpleaños: cuántos sellos o puntos se le suman ese día. */
+  cumple_activo?: boolean;
+  cumple_regalo?: number;
 }
 
 export interface Programa {
