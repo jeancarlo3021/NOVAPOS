@@ -135,7 +135,7 @@ export const TarjetaPublica: React.FC = () => {
  * cliente eso no es un error —es que esa función no existe todavía— y un botón
  * que falla al tocarlo enseña a no tocar ninguno.
  */
-const GuardarEnWallet: React.FC<{ codigo: string }> = ({ codigo }) => {
+const GuardarEnWallet: React.FC<{ codigo: string; respaldo?: React.ReactNode }> = ({ codigo, respaldo }) => {
   const [enlace, setEnlace] = useState<string | null>(null);
 
   useEffect(() => {
@@ -146,11 +146,11 @@ const GuardarEnWallet: React.FC<{ codigo: string }> = ({ codigo }) => {
     return () => { vivo = false; };
   }, [codigo]);
 
-  if (!enlace) return null;
+  if (!enlace) return <>{respaldo ?? null}</>;
   return (
     <a href={enlace} target="_blank" rel="noopener noreferrer"
       className="mt-3 w-full py-3 rounded-2xl bg-gray-900 hover:bg-black text-white font-black text-sm inline-flex items-center justify-center gap-2">
-      <Wallet size={16} /> Guardar en Google Wallet
+      <Wallet size={16} /> Añadir a la Wallet
     </a>
   );
 };
@@ -336,7 +336,8 @@ export const AltaTarjeta: React.FC = () => {
   const [p, setP] = useState<VistaAlta | null>(null);
   const [error, setError] = useState('');
   const [nombre, setNombre] = useState('');
-  const [tel, setTel] = useState('');
+  const [correo, setCorreo] = useState('');
+  const [cumple, setCumple] = useState('');
   const [creando, setCreando] = useState(false);
   const [lista, setLista] = useState<VistaTarjeta | null>(null);
 
@@ -351,7 +352,11 @@ export const AltaTarjeta: React.FC = () => {
     try {
       setLista(await pedir<VistaTarjeta>(`/alta/${encodeURIComponent(String(slug ?? ''))}`, {
         method: 'POST',
-        body: JSON.stringify({ holder_name: nombre.trim() || null, holder_phone: tel.trim() || null }),
+        body: JSON.stringify({
+          holder_name: nombre.trim(),
+          holder_email: correo.trim().toLowerCase(),
+          holder_birthdate: cumple,
+        }),
       }));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo crear la tarjeta');
@@ -370,12 +375,17 @@ export const AltaTarjeta: React.FC = () => {
           premio={lista.programa.premio} codigo={lista.tarjeta.codigo}
           titular={lista.tarjeta.nombre}
         />
-        <div className="mt-3 rounded-2xl bg-white border border-gray-200 p-3.5">
-          <p className="text-sm text-gray-700 leading-snug">
-            Guardá esta página en la pantalla de inicio de tu teléfono. Tu código es{' '}
-            <b className="font-mono">{lista.tarjeta.codigo}</b> — con eso te sellan en la caja.
-          </p>
-        </div>
+        {/* La billetera, no el código: el cliente no tiene que memorizar nada.
+            Si el negocio no tiene la billetera configurada, en su lugar se le
+            dice qué hacer con la página —no se le deja la pantalla muda. */}
+        <GuardarEnWallet codigo={lista.tarjeta.codigo} respaldo={
+          <div className="mt-3 rounded-2xl bg-white border border-gray-200 p-3.5">
+            <p className="text-sm text-gray-700 leading-snug">
+              Guardá esta página en la pantalla de inicio de tu teléfono y mostrala en la caja
+              para que te sellen.
+            </p>
+          </div>
+        } />
       </Marco>
     );
   }
@@ -398,6 +408,14 @@ export const AltaTarjeta: React.FC = () => {
       </Marco>
     );
   }
+
+  /* Los tres datos son los que después permiten escribirle: sin ellos el botón
+     no se habilita, porque una tarjeta sin correo ni cumpleaños no recuerda
+     nada a nadie. */
+  const hoy = new Date().toISOString().slice(0, 10);
+  const datosListos = nombre.trim().length > 1
+    && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(correo.trim())
+    && /^\d{4}-\d{2}-\d{2}$/.test(cumple) && cumple <= hoy;
 
   const ejemplo: EstadoTarjeta = {
     modo: p.modo, saldo: 0, meta: p.meta, falta: p.meta, premios: 0,
@@ -423,21 +441,32 @@ export const AltaTarjeta: React.FC = () => {
       <div className="mt-4 rounded-2xl bg-white border border-gray-200 p-4 space-y-2.5">
         <p className="text-sm font-black text-gray-900">Sacá la tuya</p>
         <p className="text-[12px] text-gray-500 leading-snug">
-          Los dos campos son opcionales: podés sacarla sin dar ningún dato. El teléfono sirve
-          solo para recuperarla si cambiás de celular.
+          Con el correo y el cumpleaños te avisamos cuando te falten pocos sellos y te
+          felicitamos el día. No se usan para nada más.
         </p>
         <input value={nombre} onChange={e => setNombre(e.target.value)}
-          placeholder="Tu nombre (opcional)"
+          autoComplete="name" placeholder="Tu nombre"
           className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
-        <input value={tel} onChange={e => setTel(e.target.value)} inputMode="tel"
-          placeholder="Tu teléfono (opcional)"
+        <input value={correo} onChange={e => setCorreo(e.target.value)}
+          type="email" inputMode="email" autoComplete="email" placeholder="Tu correo"
           className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
+        <label className="block">
+          <span className="text-[12px] font-semibold text-gray-500">Tu fecha de nacimiento</span>
+          <input value={cumple} onChange={e => setCumple(e.target.value)}
+            type="date" max={hoy} min="1900-01-01" autoComplete="bday"
+            className="mt-1 w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
+        </label>
         {error && <p className="text-sm font-semibold text-red-600">{error}</p>}
-        <button onClick={() => void crear()} disabled={creando}
-          className="w-full py-3 rounded-xl text-white font-black disabled:opacity-60"
+        <button onClick={() => void crear()} disabled={creando || !datosListos}
+          className="w-full py-3 rounded-2xl text-white font-black disabled:opacity-60 inline-flex items-center justify-center gap-2"
           style={{ background: p.diseno?.color || '#0c8f63' }}>
-          {creando ? 'Un momento…' : 'Quiero mi tarjeta'}
+          <Wallet size={16} /> {creando ? 'Un momento…' : 'Añadir a la Wallet'}
         </button>
+        {!datosListos && (
+          <p className="text-[12px] text-gray-400 text-center">
+            Faltan los tres datos para crearla.
+          </p>
+        )}
       </div>
     </Marco>
   );
