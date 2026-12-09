@@ -511,6 +511,17 @@ try {
   ok(suma(ls) === 7000 && ls.length === 1 && ls[0].unit_price === 1400,
     `5 Imperial en ₡7.000 → ₡1.400 cada una (${ls[0].unit_price})`);
 
+  // En colones NO hay céntimos: el subtotal de cada línea es entero.
+  ls = M.repartirPrecioDelBalde(10000, [
+    { product_id: 'cor', name: 'Corona',   unit_price: 2500, quantity: 2 },
+    { product_id: 'imp', name: 'Imperial', unit_price: 1500, quantity: 4 },
+  ]);
+  ok(ls.every(l => Number.isInteger(l.subtotal)),
+    `cada línea suma colones enteros (${ls.map(l => l.subtotal).join(' + ')})`);
+  ok(suma(ls) === 10000, 'y aun así la suma da el precio del balde');
+  ok(ls.every(l => Math.round(l.unit_price * l.quantity * 100) / 100 === l.subtotal),
+    'unitario × cantidad devuelve el subtotal exacto');
+
   // Cervezas sin precio: el reparto por peso sería una división por cero.
   ls = M.repartirPrecioDelBalde(6000, [
     { product_id: 'x', name: 'X', unit_price: 0, quantity: 2 },

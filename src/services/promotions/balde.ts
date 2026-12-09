@@ -117,28 +117,30 @@ export function repartirPrecioDelBalde(
     const parte = pesoTotal > 0
       ? precioTotal * (peso(c) / pesoTotal)
       : precioTotal * (qty / cervezas);
-    return {
-      product_id: c.product_id,
-      name: c.name,
-      quantity: qty,
-      unit_price: r2(parte / qty),
-      subtotal: 0,
-    };
+    /**
+     * EL SUBTOTAL DE LA LÍNEA VA EN COLONES ENTEROS.
+     *
+     * En Costa Rica no hay céntimos: una cuenta que dice «2 Corona ₡4.545,46»
+     * es un número que el cliente lee dos veces y el cajero no puede cobrar.
+     * Lo que lleva decimales es el precio UNITARIO —que casi nunca se mira—, no
+     * lo que suma la línea.
+     */
+    return { product_id: c.product_id, name: c.name, quantity: qty, unit_price: 0, subtotal: Math.round(parte) };
   });
-  for (const l of lineas) l.subtotal = r2(l.unit_price * l.quantity);
 
-  /* El ajuste va en la línea de MÁS cervezas: repartido entre más unidades, el
-     céntimo que sobra mueve el precio unitario lo menos posible. */
-  const sobra = r2(precioTotal - lineas.reduce((s, l) => s + l.subtotal, 0));
+  /* El ajuste del redondeo va en la línea de MÁS cervezas: repartido entre más
+     unidades, el colón que sobra mueve el precio unitario lo menos posible. Y
+     con él la suma da EXACTAMENTE el precio del balde, que es lo único que el
+     cliente ve. */
+  const sobra = Math.round(precioTotal) - lineas.reduce((s, l) => s + l.subtotal, 0);
   if (sobra !== 0) {
     const gorda = lineas.reduce((a, b) => (b.quantity > a.quantity ? b : a), lineas[0]);
-    gorda.subtotal = r2(gorda.subtotal + sobra);
-    gorda.unit_price = r2(gorda.subtotal / gorda.quantity);
-    /* Y se vuelve a cuadrar: redondear el unitario puede volver a mover el
-       subtotal. El subtotal manda, porque es lo que el cliente paga. */
-    gorda.subtotal = r2(precioTotal - lineas.filter(l => l !== gorda)
-      .reduce((s, l) => s + l.subtotal, 0));
+    gorda.subtotal += sobra;
   }
+  /* El unitario SALE del subtotal, no al revés: así `unit_price × cantidad`
+     devuelve el subtotal al céntimo y la cuenta de la mesa cuadra con el
+     comprobante. */
+  for (const l of lineas) l.unit_price = r2(l.subtotal / l.quantity);
   return lineas;
 }
 
