@@ -2,7 +2,7 @@ import React, { useState, useRef } from 'react';
 import {
   X, Upload, Download, AlertCircle, CheckCircle2, Loader2, FileSpreadsheet, Trash2,
 } from 'lucide-react';
-import { createProduct, categoriesService, unitTypesService } from '@/services/Inventory/InventoryProductsService';
+import { createProductsBulk, categoriesService, unitTypesService } from '@/services/Inventory/InventoryProductsService';
 import { apiFetch } from '@/lib/api';
 import { BULK_CHUNK_SIZE, chunked, mapWithConcurrency } from '@/utils/bulkChunks';
 import { ChequeoIA } from '@/components/ia/ChequeoIA';
@@ -1089,55 +1089,75 @@ export const BulkProductImportModal: React.FC<Props> = ({ tenantId, onClose, onD
       }
     };
 
-    // 2. Importar EN LOTES de 50, resolviendo cat + unidad.
-    //
-    // Antes era una fila detrás de otra: 250 productos eran 250 esperas
-    // encadenadas y la importación se hacía eterna (y el usuario, creyéndola
-    // colgada, cerraba el modal a medio camino). Ahora van de a 50, con 5
-    // simultáneas dentro de cada lote.
-    //
-    // El primer lote se hace de a UNA petición: las categorías y unidades nuevas
-    // se crean bajo demanda, y si 5 filas de la misma categoría entran a la vez
-    // se crearía cinco veces la misma. Con la primera tanda en serie los caches
-    // ya quedan llenos y el resto puede ir en paralelo sin duplicar nada.
+    /* 2. Resolver categorías y unidades, y mandar los productos POR LOTES.
+     *
+     * Antes era una petición por producto. Cada una paga el autenticado, el
+     * estado del negocio y el permiso antes de llegar al insert, así que un
+     * catálogo grande sostenía ese costo durante minutos y agotaba las
+     * conexiones de la base: las primeras filas entraban con 201 y de un
+     * momento a otro todo pasaba a responder 500.
+     *
+     * La resolución de categorías y unidades sí va fila por fila, pero cuesta
+     * una petición por nombre NUEVO y nada por los repetidos —el caché está
+     * unas líneas más arriba—, así que un catálogo con doce categorías son
+     * doce peticiones, no dos mil.
+     */
     let okCount = 0, errCount = 0;
-    const batches = chunked(validRows, BULK_CHUNK_SIZE);
-    for (let b = 0; b < batches.length; b++) {
-      const results = await mapWithConcurrency(
-        batches[b],
-        async (r) => {
-          const [category_id, unit_type_id] = await Promise.all([
-            resolveCategory(r.category),
-            resolveUnit(r.unit_type),
-          ]);
-          await createProduct(tenantId, {
-            name:            r.name,
-            sku:             r.sku ?? '',
-            sku2:            r.sku2 ?? null,
-            description:     r.description,
-            // El impuesto, según lo contestado en la pantalla (ver `precioNeto`).
-            unit_price:      precioNeto(r.unit_price, r.iva_rate),
-            cost_price:      r.cost_price == null ? r.cost_price : precioNeto(r.cost_price, r.iva_rate),
-            stock_quantity:  r.stock_quantity ?? 0,
-            min_stock_level: r.min_stock_level ?? 0,
-            max_stock_level: r.max_stock_level ?? 100,
-            tracks_stock:    r.tracks_stock !== false,
-            category_id,
-            unit_type_id,
-            cabys_code:      r.cabys_code ?? null,
-            iva_rate:        r.iva_rate ?? 13,
-          } as any);
-        },
-        {
-          concurrency: b === 0 ? 1 : 5,
-          onProgress: (doneInBatch) =>
-            setProgress({ done: okCount + errCount + doneInBatch, total: validRows.length, errors: errCount }),
-        },
-      );
-      results.forEach((res, i) => {
-        if (res.ok) okCount++;
-        else { errCount++; console.warn('[bulk-import] fallo:', batches[b][i].name, res.error); }
+    const preparadas: any[] = [];
+    for (const r of validRows) {
+      const [category_id, unit_type_id] = await Promise.all([
+        resolveCategory(r.category),
+        resolveUnit(r.unit_type),
+      ]);
+      preparadas.push({
+        name:            r.name,
+        sku:             r.sku ?? '',
+        sku2:            r.sku2 ?? null,
+        description:     r.description,
+        // El impuesto, según lo contestado en la pantalla (ver `precioNeto`).
+        unit_price:      precioNeto(r.unit_price, r.iva_rate),
+        cost_price:      r.cost_price == null ? r.cost_price : precioNeto(r.cost_price, r.iva_rate),
+        stock_quantity:  r.stock_quantity ?? 0,
+        min_stock_level: r.min_stock_level ?? 0,
+        max_stock_level: r.max_stock_level ?? 100,
+        tracks_stock:    r.tracks_stock !== false,
+        category_id,
+        unit_type_id,
+        cabys_code:      r.cabys_code ?? null,
+        iva_rate:        r.iva_rate ?? 13,
       });
+      setProgress({ done: 0, total: validRows.length, errors: 0 });
+    }
+
+    const batches = chunked(preparadas, BULK_CHUNK_SIZE);
+    /* Si el servidor se cae, no se sigue golpeando.
+     *
+     * Antes, cuando empezaban los 500, el importador recorría los lotes que
+     * quedaban igual de rápido, los marcaba todos como error y dejaba al
+     * negocio con medio catálogo y sin saber dónde se cortó. Dos lotes
+     * seguidos caídos es el servidor, no los datos: se para y se dice. */
+    let caidosSeguidos = 0;
+    for (let b = 0; b < batches.length; b++) {
+      try {
+        const res = await createProductsBulk(tenantId, batches[b]);
+        okCount += res.creados.length;
+        errCount += res.fallos.length;
+        res.fallos.forEach(f => console.warn('[bulk-import] fallo:', batches[b][f.indice]?.name, f.error));
+        caidosSeguidos = 0;
+      } catch (e) {
+        errCount += batches[b].length;
+        caidosSeguidos++;
+        console.warn('[bulk-import] lote caído:', e);
+        if (caidosSeguidos >= 2) {
+          setProgress({ done: okCount + errCount, total: validRows.length, errors: errCount });
+          setImporting(false);
+          onDone(okCount);
+          return;
+        }
+        /* Una pausa antes del siguiente: si lo que se agotó son las
+           conexiones, insistir de inmediato es lo que lo mantiene agotado. */
+        await new Promise(r => setTimeout(r, 2000 * caidosSeguidos));
+      }
       setProgress({ done: okCount + errCount, total: validRows.length, errors: errCount });
     }
     setImporting(false);

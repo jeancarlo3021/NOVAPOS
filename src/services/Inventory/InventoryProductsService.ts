@@ -125,6 +125,29 @@ export async function createProduct(
   });
 }
 
+/**
+ * Un LOTE de productos en una sola petición.
+ *
+ * Crear de a uno es una petición por producto, y cada una paga el
+ * autenticado, el estado del negocio y el permiso antes de llegar al insert.
+ * Un catálogo grande importado así sostiene ese costo durante minutos y agota
+ * las conexiones de la base: las primeras filas entran bien y de pronto todo
+ * empieza a fallar.
+ *
+ * El servidor responde qué entró y qué no, por índice dentro del lote, porque
+ * tres filas con un dato malo no pueden impedir que carguen las demás.
+ */
+export async function createProductsBulk(
+  _tenantId: string,
+  items: Array<Omit<Product, 'id' | 'tenant_id' | 'created_at' | 'updated_at'>>,
+): Promise<{ creados: Product[]; fallos: Array<{ indice: number; error: string }> }> {
+  return withRetry(async () => {
+    const r = await apiFetch<{ creados: Product[]; fallos: Array<{ indice: number; error: string }> }>(
+      '/products/bulk', { method: 'POST', body: JSON.stringify({ items }) });
+    return { creados: r?.creados ?? [], fallos: r?.fallos ?? [] };
+  });
+}
+
 // ============================================
 // UPDATE PRODUCT
 // ============================================
@@ -213,6 +236,7 @@ export const inventoryProductsService = {
   getProductById,
   searchProducts,
   createProduct,
+  createProductsBulk,
   updateProduct,
   deleteProduct,
   updateStock,
