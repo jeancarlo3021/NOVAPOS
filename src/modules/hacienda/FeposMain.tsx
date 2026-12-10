@@ -35,6 +35,7 @@ import { useExchangeRate } from '@/hooks/useExchangeRate';
 import { POSCustomerSearch } from '@/modules/pos/POSCustomerSearch';
 import { ReprintInvoiceModal } from '@/modules/pos/ReprintInvoiceModal';
 import { useAuth } from '@/context/AuthContext';
+import { EmisorActual } from './EmisorActual';
 import { PuntosPOSModal } from '@/modules/puntos/PuntosPOSModal';
 import { CabysPicker } from '@/modules/inventory/products/CabysPicker';
 import type { Customer } from '@/services/customers/customersService';
@@ -554,6 +555,10 @@ export const FeposMain: React.FC = () => {
             </span>
           )}
         </div>
+
+        {/* A nombre de quién sale: justo encima del cliente, que es el otro
+            lado del comprobante, y sobre el botón de emitir. */}
+        <EmisorActual />
 
         {/* Cliente + tipo */}
         <div className="p-3 border-b border-gray-100 space-y-2">
