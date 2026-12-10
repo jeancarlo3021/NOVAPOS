@@ -9,11 +9,29 @@ import { haciendaService } from '@/services/hacienda/haciendaService';
 const fmtColones = (n?: number) =>
   n == null ? '—' : `₡${Number(n).toLocaleString('es-CR', { minimumFractionDigits: 0 })}`;
 
+/**
+ * El ciclo de cobro, en español.
+ *
+ * Lo que la base guarda son palabras en inglés («monthly», «lifetime»), y
+ * esta pantalla se la enseña al negocio. Lo que no esté acá NO se muestra:
+ * mejor omitir el ciclo que escribirle «lifetime» a alguien que factura en
+ * Cartago.
+ */
 const CYCLE_LABEL: Record<string, string> = {
   monthly: 'mensual', month: 'mensual', mensual: 'mensual',
   yearly: 'anual', annual: 'anual', year: 'anual', anual: 'anual',
-  weekly: 'semanal', quarterly: 'trimestral',
+  weekly: 'semanal', semanal: 'semanal',
+  biweekly: 'quincenal', quincenal: 'quincenal',
+  quarterly: 'trimestral', trimestral: 'trimestral',
+  semiannual: 'semestral', semestral: 'semestral',
 };
+
+/**
+ * Los planes que no vencen. No llevan «/ ciclo» sino que lo dicen con
+ * palabras: «₡0 / vitalicio» se lee como un cobro que se repite, que es
+ * justo lo contrario de lo que significa.
+ */
+const SIN_VENCIMIENTO = new Set(['lifetime', 'perpetual', 'vitalicio', 'once', 'unico', 'único']);
 
 const fmtDate = (iso?: string) =>
   iso ? new Date(iso).toLocaleDateString('es-CR', { day: '2-digit', month: 'long', year: 'numeric' }) : '—';
@@ -68,7 +86,11 @@ export const InfoDashboard: React.FC = () => {
     gray:    { bg: 'bg-gray-50',    border: 'border-gray-200',    text: 'text-gray-600',    chip: 'bg-gray-500' },
   };
   const t = toneCls[state.tone];
-  const cycle = CYCLE_LABEL[String(plan?.billing_cycle ?? '').toLowerCase()] ?? plan?.billing_cycle ?? '';
+  const cicloCrudo = String(plan?.billing_cycle ?? '').trim().toLowerCase();
+  const vitalicio = SIN_VENCIMIENTO.has(cicloCrudo);
+  /* Sin `?? plan.billing_cycle`: ese respaldo es justamente el que dejaba
+     salir la palabra en inglés cuando el ciclo no estaba traducido. */
+  const cycle = CYCLE_LABEL[cicloCrudo] ?? '';
 
   return (
     <div className="max-w-4xl mx-auto p-4 sm:p-6 space-y-5">
@@ -115,7 +137,9 @@ export const InfoDashboard: React.FC = () => {
           </div>
           <div className="mt-4 flex items-end gap-1">
             <span className="text-3xl font-black text-gray-900">{fmtColones(plan?.price)}</span>
-            {cycle && <span className="mb-1 text-sm font-semibold text-gray-500">/ {cycle}</span>}
+            {vitalicio
+              ? <span className="mb-1 text-sm font-semibold text-gray-500">(sin vencimiento)</span>
+              : cycle && <span className="mb-1 text-sm font-semibold text-gray-500">/ {cycle}</span>}
           </div>
         </div>
       </div>
@@ -177,7 +201,7 @@ export const InfoDashboard: React.FC = () => {
           <h2 className="text-sm font-black uppercase tracking-wider text-gray-700">Términos y condiciones</h2>
         </div>
         <ol className="list-decimal pl-5 space-y-2 text-sm text-gray-600 leading-relaxed">
-          <li><b>Suscripción y vigencia.</b> El servicio se presta bajo una suscripción {cycle || 'periódica'} y permanece activo mientras la cuenta esté al día con el pago.</li>
+          <li><b>Suscripción y vigencia.</b> El servicio se presta bajo una suscripción {vitalicio ? 'vitalicia' : (cycle || 'periódica')} y permanece activo mientras la cuenta esté al día con el pago.</li>
           <li><b>Renovación.</b> El plan debe renovarse antes de la fecha de vencimiento para mantener el acceso sin interrupciones. Se le notificará cuando falten pocos días y, vencido el plazo, todos los días mientras corra la gracia.</li>
           <li><b>Suspensión por falta de pago.</b> Vencida la fecha, la cuenta entra en un período de gracia de <b>6 días</b>; pasado ese plazo el sistema queda en <b>solo lectura</b> —se puede consultar la información, pero no vender ni facturar— hasta regularizar el pago.</li>
           <li><b>Valor del plan.</b> El precio indicado corresponde al plan contratado y puede ajustarse notificándolo con anticipación. Los pagos realizados no son reembolsables.</li>
