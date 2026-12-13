@@ -33,7 +33,20 @@ export const C = {
   /** El azul oscuro del logo. Titulares y pie. */
   tinta: '#111926',
   texto: '#44505F',
-  suave: '#78848F',
+  /**
+   * El gris de los textos secundarios.
+   *
+   * Era #78848F y NO cumplía: 3,82:1 sobre blanco, cuando el mínimo para
+   * texto chico es 4,5:1. Sobre el menta de las secciones destacadas caía a
+   * 3,41:1. O sea que las aclaraciones de precio —«+ IVA», «por sucursal»,
+   * «costo adicional»— eran justo lo que peor se leía, y son las que uno no
+   * puede darse el lujo de que no se lean.
+   *
+   * #646E7A da 5,18:1 sobre blanco, 4,62:1 sobre el menta y 4,89:1 sobre el
+   * fondo alterno: pasa AA sobre los tres fondos del sitio y sigue leyéndose
+   * como un gris secundario, no como texto principal.
+   */
+  suave: '#646E7A',
   linea: '#E4E9ED',
   fondo: '#FFFFFF',
   fondoAlt: '#F6F9F8',
