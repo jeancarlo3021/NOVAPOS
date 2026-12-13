@@ -1,5 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { traerContenido, enviarInteresado, contar } from './api';
+/**
+ * LO QUE LA PORTADA GANÓ AL EMPEZAR A RECIBIR ANUNCIOS.
+ *
+ * Antes la única salida era el formulario («Pedir una demostración»): la
+ * persona dejaba su teléfono y esperaba a que la llamaran. Funciona con quien
+ * ya está decidido, pero quien viene de un anuncio está comparando tres
+ * pestañas y no deja su número en ninguna. Por eso ahora el camino principal
+ * es WhatsApp, que es donde esta clientela sí escribe, y el formulario queda
+ * como segunda opción para quien lo prefiera.
+ */
+import {
+  BotonWhatsApp, WhatsAppFlotante, BannerCookies, Preguntas,
+} from './piezas';
+import { ParaQuien, Pasos, ProductosNFC } from './bloques';
+import { iniciarMedicion } from './medicion';
 import { C, T, E, R, S, FUENTE, FUENTE_TITULO, ANCHO, ANCHO_TEXTO } from './estilos';
 import { ComparadorPlanes } from './ComparadorPlanes';
 import { Demos } from './Demos';
@@ -274,6 +289,8 @@ export const Landing: React.FC = () => {
       try { setC((await traerContenido())?.contenido ?? null); } catch { setC(null); }
     })();
     contar('visita');
+    /* Google Ads y Meta. Sin identificadores configurados no hace nada. */
+    iniciarMedicion();
   }, []);
 
   /**
@@ -380,6 +397,16 @@ export const Landing: React.FC = () => {
         .cta { transition: background .15s ease, transform .15s ease; }
         .tarjeta { transition: box-shadow .2s ease, transform .2s ease; }
         .tarjeta:hover { box-shadow: ${S.elevada}; transform: translateY(-2px); }
+        /* Las preguntas frecuentes usan <details> nativo —abre, cierra y se
+           encuentra con Ctrl+F sin una línea de JavaScript—, pero el triángulo
+           que el navegador dibuja solo choca con el «+» nuestro. */
+        details summary::-webkit-details-marker { display: none; }
+        details summary { list-style: none; }
+        details summary span[aria-hidden] { transition: transform .15s ease; display: inline-block; }
+        details[open] summary span[aria-hidden] { transform: rotate(45deg); }
+        /* El flotante es del celular: en pantalla grande el botón del primer
+           pantallazo ya está a la vista y dos iguales compiten entre sí. */
+        @media (min-width: 900px) { .wa-flotante { display: none !important; } }
         /* El plan recomendado se nota sin leer: un escalón arriba de los
            demás. En teléfono NO —apilados, el que sobresale solo descoloca—. */
         @media (min-width: 900px) { .tarjeta-destacada { transform: translateY(-8px); }
@@ -479,11 +506,21 @@ export const Landing: React.FC = () => {
                 {txt.bajada ?? ''}
               </p>
               <div style={{ display: 'flex', gap: E.sm, flexWrap: 'wrap', alignItems: 'center' }}>
-                <a href="#contacto" className="cta"
+                {/* WhatsApp PRIMERO, y grande. Es el único botón que el
+                    visitante que viene de un anuncio toca de verdad: dejar el
+                    teléfono en un formulario es un compromiso mucho más
+                    grande que mandar un mensaje. */}
+                <BotonWhatsApp
+                  mensaje="Hola, quiero información de ColónClick"
+                  producto="portada"
+                  tamano="grande"
+                />
+                <a href="#contacto"
                   style={{
-                    display: 'inline-block', background: C.marca, color: C.blanco,
-                    textDecoration: 'none', fontWeight: 800, padding: '14px 28px',
-                    borderRadius: R.md, fontSize: T.cuerpo, boxShadow: S.tarjeta,
+                    display: 'inline-flex', alignItems: 'center', minHeight: 48,
+                    color: C.texto, fontWeight: 700, padding: '14px 18px',
+                    borderRadius: R.md, fontSize: T.chico, textDecoration: 'none',
+                    border: `1px solid ${C.linea}`, background: C.blanco,
                   }}>
                   {txt.cta_texto ?? 'Pedir una demostración'}
                 </a>
@@ -1167,6 +1204,86 @@ export const Landing: React.FC = () => {
         </div>
       )}
 
+      {/* ── PARA QUIÉN ES ─────────────────────────────────────────────
+          Quien llega por un anuncio genérico necesita reconocerse en dos
+          segundos. «Sistema de gestión comercial» no le dice nada; «sodas,
+          ferreterías, salones» sí. */}
+      <ParaQuien rubros={[
+        'Sodas', 'Restaurantes', 'Cafeterías', 'Tiendas', 'Ferreterías',
+        'Salones de belleza', 'Panaderías', 'Veterinarias', 'Minisúper',
+        'Talleres', 'Distribuidoras',
+      ]} />
+
+      {/* ── CÓMO EMPEZAR ── */}
+      <Pasos pasos={[
+        {
+          titulo: 'Escribinos por WhatsApp',
+          detalle: 'Nos contás qué vendés y cómo cobrás hoy. Te decimos qué plan te sirve.',
+        },
+        {
+          titulo: 'Lo dejamos listo',
+          detalle: 'Cargamos tus productos y configuramos tu facturación. De eso nos encargamos nosotros.',
+        },
+        {
+          titulo: 'Empezás a cobrar',
+          detalle: 'Te acompañamos la primera venta para que quien atiende quede sabiendo usarlo.',
+        },
+      ]} />
+
+      {/* ── LOS NFC ──────────────────────────────────────────────────────
+          Un adelanto que lleva a /nfc. Van acá porque es lo más barato que
+          vendemos y mucha gente entra por ahí: compra un llavero de ₡1.500 y
+          seis meses después pregunta por el sistema. */}
+      <ProductosNFC datos={txt} compacto />
+
+      {/* ── PREGUNTAS FRECUENTES ── */}
+      <Seccion fondo={C.fondoAlt}>
+        <h2 style={{
+          fontSize: T.h2, margin: `0 0 ${E.lg}px`, letterSpacing: '-.02em',
+          color: C.tinta, fontWeight: 800,
+        }}>
+          Preguntas frecuentes
+        </h2>
+        <Preguntas items={[
+          {
+            p: '¿Qué necesito para facturar electrónicamente?',
+            r: <>Estar inscrito ante Hacienda y tener tu certificado de firma digital (.p12)
+              con su contraseña. Lo configuramos nosotros por vos.</>,
+          },
+          {
+            p: '¿Funciona si se me cae el internet?',
+            r: <>Sí. Seguís cobrando y todo se sincroniza solo cuando vuelve la conexión.</>,
+          },
+          {
+            p: '¿Tengo que comprar equipo?',
+            r: <>Funciona en el celular, en una tablet o en cualquier computadora con
+              navegador. Para imprimir tiquetes hace falta una impresora térmica.</>,
+          },
+          {
+            p: '¿Puedo verlo desde mi casa?',
+            r: <>Sí, las ventas del día se ven desde el celular aunque el local esté cerrado.</>,
+          },
+          {
+            p: '¿Tengo que firmar contrato?',
+            r: <>No. Se paga mes a mes y podés cambiar de plan o darte de baja cuando querás.</>,
+          },
+          {
+            p: '¿Y si tengo varias sucursales?',
+            r: <>Se puede. El precio es por sucursal: escribinos y te lo calculamos según
+              cuántas sean.</>,
+          },
+          /*
+           * TODO: estas las tenés que contestar vos. No las pongo inventadas
+           * porque una respuesta equivocada en la portada se paga con un
+           * cliente enojado el primer mes:
+           *   · ¿Hay periodo de prueba? ¿De cuántos días?
+           *   · ¿Cuánto tarda la puesta en marcha desde que escribo?
+           *   · ¿Qué horario tiene el soporte?
+           *   · ¿Migran los datos del sistema que uso hoy?
+           */
+        ]} />
+      </Seccion>
+
       {/* ── CONTACTO ── */}
       <Seccion id="contacto">
         <div style={{
@@ -1296,12 +1413,26 @@ export const Landing: React.FC = () => {
                 WhatsApp
               </a>
             )}
+            <a href="/nfc" style={{ color: '#fff', opacity: .75, fontSize: T.chico, textDecoration: 'none' }}>
+              Reseñas y NFC
+            </a>
+            {/* Obligatoria para anunciar: Google Ads y Meta piden que la
+                política esté visible, y la cuenta se suspende sin aviso. */}
+            <a href="/privacidad" style={{ color: '#fff', opacity: .75, fontSize: T.chico, textDecoration: 'none' }}>
+              Privacidad
+            </a>
             <a href="/login" style={{ color: '#fff', opacity: .75, fontSize: T.chico, textDecoration: 'none' }}>
               Entrar al sistema
             </a>
           </span>
         </div>
       </footer>
+
+      {/* El chat siempre a mano en el teléfono, y el aviso de cookies. El
+          flotante aparece recién después de bajar un poco: encima del titular
+          tapa justo lo que se vino a leer. */}
+      <WhatsAppFlotante mensaje="Hola, quiero información de ColónClick" producto="portada" />
+      <BannerCookies />
     </div>
   );
 };
