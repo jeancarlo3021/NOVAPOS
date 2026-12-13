@@ -31,6 +31,86 @@
     <meta name="twitter:card" content="summary_large_image" />
 
     <!--
+      LOS DATOS ESTRUCTURADOS.
+
+      Es lo que le permite a Google entender que esto es una empresa de Costa
+      Rica que vende un programa con un precio mensual, en vez de un texto
+      cualquiera. Sin esto el resultado sale como una línea más; con esto puede
+      salir con el precio.
+
+      El precio es el del plan de entrada, que es lo que Google muestra como
+      «desde». Si cambia el plan más barato en el panel, hay que cambiarlo acá
+      también: este archivo es HTML estático y no lee la base de datos.
+    -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://colonclick.com/#organizacion",
+            "name": "ColónClick",
+            "url": "https://colonclick.com/",
+            "logo": "https://colonclick.com/icon-512.png",
+            "image": "https://colonclick.com/og-image.png",
+            "description": "Punto de venta y facturación electrónica para negocios de Costa Rica.",
+            "areaServed": {
+              "@type": "Country",
+              "name": "Costa Rica"
+            },
+            "contactPoint": [
+              {
+                "@type": "ContactPoint",
+                "telephone": "+506-7161-7910",
+                "contactType": "sales",
+                "availableLanguage": [
+                  "es"
+                ],
+                "areaServed": "CR"
+              }
+            ]
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://colonclick.com/#sitio",
+            "url": "https://colonclick.com/",
+            "name": "ColónClick",
+            "inLanguage": "es-CR",
+            "publisher": {
+              "@id": "https://colonclick.com/#organizacion"
+            }
+          },
+          {
+            "@type": "SoftwareApplication",
+            "name": "ColónClick",
+            "description": "Sistema de punto de venta y facturación electrónica para comercios de Costa Rica.",
+            "url": "https://colonclick.com/",
+            "applicationCategory": "BusinessApplication",
+            "operatingSystem": "Android, Web",
+            "publisher": {
+              "@id": "https://colonclick.com/#organizacion"
+            },
+            "offers": {
+              "@type": "Offer",
+              "price": "10000",
+              "priceCurrency": "CRC",
+              "priceSpecification": {
+                "@type": "UnitPriceSpecification",
+                "price": "10000",
+                "priceCurrency": "CRC",
+                "unitText": "MES",
+                "billingDuration": 1,
+                "billingIncrement": 1
+              },
+              "availability": "https://schema.org/InStock",
+              "url": "https://colonclick.com/"
+            }
+          }
+        ]
+      }
+    </script>
+
+    <!--
       ESTA PÁGINA NO CARGA LA APLICACIÓN.
 
       Tiene su propio punto de entrada, chiquito, y ese es el punto: el bundle

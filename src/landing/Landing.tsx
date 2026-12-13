@@ -442,7 +442,7 @@ export const Landing: React.FC = () => {
           display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: E.md,
         }}>
           <a href="/" style={{
-            display: 'flex', alignItems: 'center', gap: E.sm,
+            display: 'flex', alignItems: 'center', gap: E.sm, minHeight: 44,
             textDecoration: 'none', color: C.tinta,
           }}>
             <Logo alto={30} />
@@ -451,14 +451,18 @@ export const Landing: React.FC = () => {
             </strong>
           </a>
           <nav style={{ display: 'flex', alignItems: 'center', gap: E.sm }}>
+            {/* 44 px de alto: es el mínimo para que un dedo acierte sin
+                apuntar. Medía 31 y en el teléfono se fallaba seguido. */}
             <a href="#contacto" style={{
               textDecoration: 'none', color: C.texto, fontWeight: 600,
-              fontSize: T.chico, padding: '8px 10px',
+              fontSize: T.chico, padding: '12px 12px', minHeight: 44,
+              display: 'flex', alignItems: 'center',
             }}>Contacto</a>
             <a href="/login" onClick={() => contar('clic_entrar')}
               style={{
                 textDecoration: 'none', color: C.marca, fontWeight: 700, fontSize: T.chico,
-                border: `1.5px solid ${C.marca}`, padding: '8px 16px', borderRadius: R.md,
+                border: `1.5px solid ${C.marca}`, padding: '12px 16px', borderRadius: R.md,
+                minHeight: 44, display: 'flex', alignItems: 'center',
               }}>
               Entrar
             </a>
@@ -526,7 +530,8 @@ export const Landing: React.FC = () => {
                 </a>
                 <a href="/login" style={{
                   color: C.texto, fontWeight: 700, fontSize: T.chico,
-                  textDecoration: 'none', padding: '14px 10px',
+                  textDecoration: 'none', padding: '14px 10px', minHeight: 48,
+                  display: 'flex', alignItems: 'center',
                 }}>
                   Ya soy cliente →
                 </a>
@@ -663,7 +668,8 @@ export const Landing: React.FC = () => {
                   <button key={etiqueta} onClick={() => setAnual(v)}
                     style={{
                       border: 'none', cursor: 'pointer', fontFamily: 'inherit',
-                      padding: '8px 20px', borderRadius: R.pill, fontSize: T.chico, fontWeight: 700,
+                      padding: '12px 20px', minHeight: 44,
+                      borderRadius: R.pill, fontSize: T.chico, fontWeight: 700,
                       background: anual === v ? C.marca : 'transparent',
                       color: anual === v ? C.blanco : C.texto,
                       transition: 'background .15s ease, color .15s ease',
@@ -785,7 +791,8 @@ export const Landing: React.FC = () => {
                           style={{
                             marginTop: E.sm, border: 'none', background: 'transparent',
                             color: C.marca, fontFamily: 'inherit', fontSize: T.chico,
-                            fontWeight: 700, cursor: 'pointer', padding: 0,
+                            fontWeight: 700, cursor: 'pointer', padding: '10px 0',
+                            minHeight: 44,
                             display: 'inline-flex', alignItems: 'center', gap: 4,
                           }}>
                           {abierto ? 'Ver menos' : `Ver las otras ${ocultas}`}
@@ -811,7 +818,9 @@ export const Landing: React.FC = () => {
                         background: p.destacado ? C.marca : 'transparent',
                         color: p.destacado ? C.blanco : C.marca,
                         border: p.destacado ? 'none' : `1.5px solid ${C.marca}`,
-                        fontWeight: 700, padding: '11px 16px', borderRadius: R.md, fontSize: T.chico,
+                        fontWeight: 700, padding: '13px 16px', minHeight: 44,
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        borderRadius: R.md, fontSize: T.chico,
                       }}>
                       Lo quiero
                     </a>
@@ -831,7 +840,8 @@ export const Landing: React.FC = () => {
                 style={{
                   border: `1.5px solid ${C.linea}`, background: C.blanco, color: C.tinta,
                   fontFamily: 'inherit', fontSize: T.chico, fontWeight: 700,
-                  padding: '11px 20px', borderRadius: R.pill, cursor: 'pointer',
+                  padding: '13px 20px', minHeight: 44,
+                  borderRadius: R.pill, cursor: 'pointer',
                   boxShadow: S.tarjeta,
                 }}>
                 Comparar los {productos.length} planes lado a lado
@@ -892,7 +902,8 @@ export const Landing: React.FC = () => {
                   <button key={etiqueta} onClick={() => setAnual(v)}
                     style={{
                       border: 'none', cursor: 'pointer', fontFamily: 'inherit',
-                      padding: '8px 20px', borderRadius: R.pill, fontSize: T.chico, fontWeight: 700,
+                      padding: '12px 20px', minHeight: 44,
+                      borderRadius: R.pill, fontSize: T.chico, fontWeight: 700,
                       background: anual === v ? C.marca : 'transparent',
                       color: anual === v ? C.blanco : C.texto,
                       transition: 'background .15s ease, color .15s ease',
@@ -988,11 +999,13 @@ export const Landing: React.FC = () => {
                     <a href={l.href} className="cta"
                       {...(l.externo ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
                       style={{
-                        display: 'block', marginTop: E.md, textAlign: 'center', textDecoration: 'none',
+                        marginTop: E.md, textAlign: 'center', textDecoration: 'none',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
                         background: p.destacado ? C.marca : 'transparent',
                         color: p.destacado ? C.blanco : C.marca,
                         border: p.destacado ? 'none' : `1.5px solid ${C.marca}`,
-                        fontWeight: 700, padding: '10px 14px', borderRadius: R.md, fontSize: T.chico,
+                        fontWeight: 700, padding: '12px 14px', minHeight: 44,
+                        borderRadius: R.md, fontSize: T.chico,
                       }}>
                       Lo quiero
                     </a>
@@ -1406,22 +1419,26 @@ export const Landing: React.FC = () => {
               {txt.pie ?? 'ColónClick · Costa Rica'}
             </span>
           </span>
-          <span style={{ display: 'flex', gap: E.md, alignItems: 'center' }}>
+          <span style={{ display: 'flex', gap: E.md, alignItems: 'center', flexWrap: 'wrap' }}>
             {contacto.whatsapp && (
               <a href={`https://wa.me/${String(contacto.whatsapp).replace(/\D/g, '')}`}
-                style={{ color: C.marcaViva, fontSize: T.chico, fontWeight: 700, textDecoration: 'none' }}>
+                style={{ color: C.marcaViva, fontSize: T.chico, fontWeight: 700, textDecoration: 'none',
+                  minHeight: 44, display: 'flex', alignItems: 'center' }}>
                 WhatsApp
               </a>
             )}
-            <a href="/nfc" style={{ color: '#fff', opacity: .75, fontSize: T.chico, textDecoration: 'none' }}>
+            <a href="/nfc" style={{ color: '#fff', opacity: .75, fontSize: T.chico, textDecoration: 'none',
+              minHeight: 44, display: 'flex', alignItems: 'center' }}>
               Reseñas y NFC
             </a>
             {/* Obligatoria para anunciar: Google Ads y Meta piden que la
                 política esté visible, y la cuenta se suspende sin aviso. */}
-            <a href="/privacidad" style={{ color: '#fff', opacity: .75, fontSize: T.chico, textDecoration: 'none' }}>
+            <a href="/privacidad" style={{ color: '#fff', opacity: .75, fontSize: T.chico, textDecoration: 'none',
+              minHeight: 44, display: 'flex', alignItems: 'center' }}>
               Privacidad
             </a>
-            <a href="/login" style={{ color: '#fff', opacity: .75, fontSize: T.chico, textDecoration: 'none' }}>
+            <a href="/login" style={{ color: '#fff', opacity: .75, fontSize: T.chico, textDecoration: 'none',
+              minHeight: 44, display: 'flex', alignItems: 'center' }}>
               Entrar al sistema
             </a>
           </span>

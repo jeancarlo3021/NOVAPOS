@@ -226,7 +226,8 @@ export const BarraSuperior: React.FC<{ mensaje: string }> = ({ mensaje }) => (
       maxWidth: ANCHO, margin: '0 auto', padding: '10px max(18px, 5vw)',
       display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: E.sm,
     }}>
-      <a href="/" style={{ textDecoration: 'none' }} aria-label="ColónClick, ir al inicio">
+      <a href="/" aria-label="ColónClick, ir al inicio"
+        style={{ textDecoration: 'none', display: 'flex', alignItems: 'center', minHeight: 44 }}>
         <Logo />
       </a>
       <nav style={{ display: 'flex', alignItems: 'center', gap: E.xs }}>
@@ -272,8 +273,8 @@ export const PieDePagina: React.FC<{ correo?: string }> = ({ correo }) => (
           ['/nfc', 'Reseñas de Google y NFC'],
         ].map(([href, texto]) => (
           <a key={href} href={href} style={{
-            display: 'block', color: '#9FB0C2', fontSize: T.chico,
-            textDecoration: 'none', padding: '7px 0',
+            display: 'flex', alignItems: 'center', minHeight: 44,
+            color: '#9FB0C2', fontSize: T.chico, textDecoration: 'none',
           }}>
             {texto}
           </a>
@@ -285,28 +286,29 @@ export const PieDePagina: React.FC<{ correo?: string }> = ({ correo }) => (
         </p>
         <a href="https://wa.me/50671617910" target="_blank" rel="noopener"
           onClick={() => conversionWhatsApp(location.pathname, 'pie')}
-          style={{ display: 'block', color: '#9FB0C2', fontSize: T.chico, textDecoration: 'none', padding: '7px 0' }}>
+          style={{ display: 'flex', alignItems: 'center', minHeight: 44,
+            color: '#9FB0C2', fontSize: T.chico, textDecoration: 'none' }}>
           WhatsApp 7161-7910
         </a>
         {/* El correo sale del panel (contacto.correo). Si está vacío no se
             inventa uno: un correo que rebota es peor que ninguno. */}
         {correo && (
           <a href={`mailto:${correo}`} style={{
-            display: 'block', color: '#9FB0C2', fontSize: T.chico,
-            textDecoration: 'none', padding: '7px 0',
+            display: 'flex', alignItems: 'center', minHeight: 44,
+            color: '#9FB0C2', fontSize: T.chico, textDecoration: 'none',
           }}>
             {correo}
           </a>
         )}
         <a href="/privacidad" style={{
-          display: 'block', color: '#9FB0C2', fontSize: T.chico,
-          textDecoration: 'none', padding: '7px 0',
+          display: 'flex', alignItems: 'center', minHeight: 44,
+          color: '#9FB0C2', fontSize: T.chico, textDecoration: 'none',
         }}>
           Política de privacidad
         </a>
         <a href="/login" style={{
-          display: 'block', color: '#9FB0C2', fontSize: T.chico,
-          textDecoration: 'none', padding: '7px 0',
+          display: 'flex', alignItems: 'center', minHeight: 44,
+          color: '#9FB0C2', fontSize: T.chico, textDecoration: 'none',
         }}>
           Entrar al sistema
         </a>
@@ -345,7 +347,10 @@ export const Preguntas: React.FC<{ items: Pregunta[] }> = ({ items }) => (
         <summary style={{
           cursor: 'pointer', fontWeight: 800, color: C.tinta,
           fontSize: T.h3, lineHeight: 1.45, listStyle: 'none',
-          display: 'flex', justifyContent: 'space-between', gap: E.sm, minHeight: 28,
+          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+          /* 44 px: es el destino táctil de la pregunta entera, no solo del
+             «+». Una pregunta de una línea medía 28 y había que apuntarle. */
+          gap: E.sm, minHeight: 44,
         }}>
           {p}
           <span aria-hidden style={{ color: C.marca, fontWeight: 900, flexShrink: 0 }}>+</span>
