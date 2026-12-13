@@ -1,26 +1,53 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Las páginas públicas de ColónClick.
+
+  Acá va SOLO lo que se quiere en Google. El sistema interno (/pos,
+  /inventory, /settings…) está fuera a propósito: son pantallas detrás de un
+  login que para un robot solo devuelven una redirección, y listarlas gasta el
+  presupuesto de rastreo en páginas que nunca van a aparecer en un resultado.
+
+  /login tampoco va: tiene noindex en vercel.json.
+-->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
-        xmlns:xhtml="http://www.w3.org/1999/xhtml"
         xmlns:image="http://www.google.com/schemas/sitemap-image/0.9">
 
-  <!-- Página principal — landing pública que redirige al login si no hay sesión -->
   <url>
     <loc>https://colonclick.com/</loc>
-    <lastmod>2026-06-06</lastmod>
+    <lastmod>2026-12-12</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
     <image:image>
-      <image:loc>https://colonclick.com/og-image.jpg</image:loc>
-      <image:title>ColónClick — Punto de Venta y Facturación Electrónica en Costa Rica</image:title>
+      <image:loc>https://colonclick.com/og-image.png</image:loc>
+      <image:title>ColónClick — Punto de venta y facturación electrónica en Costa Rica</image:title>
     </image:image>
   </url>
 
-  <!-- Login: punto de entrada de usuarios existentes -->
+  <!-- Las landings de los anuncios. Prioridad alta: son las que tienen que
+       posicionar por las palabras que la gente busca. -->
   <url>
-    <loc>https://colonclick.com/login</loc>
-    <lastmod>2026-06-06</lastmod>
+    <loc>https://colonclick.com/facturacion-electronica</loc>
+    <lastmod>2026-12-12</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://colonclick.com/punto-de-venta</loc>
+    <lastmod>2026-12-12</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://colonclick.com/nfc</loc>
+    <lastmod>2026-12-12</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
 
+  <url>
+    <loc>https://colonclick.com/privacidad</loc>
+    <lastmod>2026-12-12</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.2</priority>
+  </url>
 </urlset>

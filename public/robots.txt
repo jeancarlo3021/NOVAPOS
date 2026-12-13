@@ -6,6 +6,15 @@ User-agent: *
 Allow: /$
 Allow: /login
 
+# Las landings de los anuncios. Van explícitas aunque el «Disallow» de abajo
+# no las toque: si alguna vez alguien agrega una regla más ancha, estas
+# quedan a salvo. Una landing de Google Ads bloqueada por robots.txt hace que
+# el anuncio se desapruebe entero, y el aviso llega tarde.
+Allow: /facturacion-electronica
+Allow: /punto-de-venta
+Allow: /nfc
+Allow: /privacidad
+
 Disallow: /pos
 Disallow: /inventory
 Disallow: /settings

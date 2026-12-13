@@ -7,6 +7,22 @@
       "destination": "/index.html"
     },
     {
+      "source": "/facturacion-electronica",
+      "destination": "/facturacion-electronica.html"
+    },
+    {
+      "source": "/punto-de-venta",
+      "destination": "/punto-de-venta.html"
+    },
+    {
+      "source": "/nfc",
+      "destination": "/nfc.html"
+    },
+    {
+      "source": "/privacidad",
+      "destination": "/privacidad.html"
+    },
+    {
       "source": "/((?!.*\\.).*)",
       "destination": "/app.html"
     }
@@ -93,6 +109,15 @@
         {
           "key": "Cache-Control",
           "value": "no-cache, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/(facturacion-electronica|punto-de-venta|nfc|privacidad)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, s-maxage=300, must-revalidate"
         }
       ]
     }

@@ -16,10 +16,32 @@ import path from 'path'
  * Tiene que leerse igual que vercel.json. Si uno cambia, el otro también, o
  * las cosas andan en producción y no en la máquina (o peor, al revés).
  */
+/**
+ * Las páginas públicas y el archivo que las sirve.
+ *
+ * Esta tabla y las reescrituras de `vercel.json` son la MISMA lista escrita
+ * dos veces, porque viven en dos mundos que no se hablan: Vercel no lee este
+ * archivo y Vite no lee aquel. Si agregás una landing, va en los dos lados o
+ * anda en producción y no en tu máquina (o al revés, que es peor porque no se
+ * nota hasta que alguien toca el anuncio).
+ */
+const PAGINAS_PUBLICAS: Record<string, string> = {
+  '/facturacion-electronica': '/facturacion-electronica.html',
+  '/punto-de-venta': '/punto-de-venta.html',
+  '/nfc': '/nfc.html',
+  '/privacidad': '/privacidad.html',
+};
+
 function repartirRutas() {
   const aLaApp = (url: string) => {
     const ruta = url.split('?')[0];
     if (ruta === '/' || ruta === '/index.html') return null;   // la página pública
+    /* Las landings de anuncios: cada una es su propio HTML. Sin esto, en
+       `npm run dev` entrar a /nfc servía la aplicación entera y la página no
+       se podía ni ver en la máquina. Tiene que decir lo mismo que las
+       reescrituras de vercel.json. */
+    const landing = PAGINAS_PUBLICAS[ruta];
+    if (landing) return landing;
     if (/\.[a-z0-9]+$/i.test(ruta)) return null;               // un archivo: se sirve tal cual
     if (ruta.startsWith('/@') || ruta.startsWith('/src/') || ruta.startsWith('/node_modules/')) return null;
     return '/app.html';                                        // /login, /pos, /m/…, /c/…
@@ -250,6 +272,23 @@ export default defineConfig({
       input: {
         main: path.resolve(__dirname, 'index.html'),
         app: path.resolve(__dirname, 'app.html'),
+        /**
+         * LAS LANDINGS DE ANUNCIOS, cada una su propio archivo.
+         *
+         * No son rutas de un router: son páginas HTML de verdad, con su
+         * título, su descripción y su JSON-LD escritos en el HTML. Esa es la
+         * razón de que sean entradas aparte y no una sola aplicación con
+         * rutas — el robot de Google y, sobre todo, quien arma la tarjeta de
+         * WhatsApp o de Facebook, leen el HTML sin correr el JavaScript.
+         *
+         * Cuesta una entrada más por página en este archivo y una reescritura
+         * en vercel.json. A cambio cada landing pesa lo suyo y nada más: quien
+         * entra por el anuncio de NFC no descarga la página de facturación.
+         */
+        facturacion: path.resolve(__dirname, 'facturacion-electronica.html'),
+        puntoDeVenta: path.resolve(__dirname, 'punto-de-venta.html'),
+        nfc: path.resolve(__dirname, 'nfc.html'),
+        privacidad: path.resolve(__dirname, 'privacidad.html'),
       },
       output: {
         // Chunking manual: separa libs grandes para mejor caching.
