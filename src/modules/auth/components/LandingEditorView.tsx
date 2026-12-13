@@ -388,6 +388,50 @@ export const LandingEditorView: React.FC = () => {
               </>
             )} />
 
+          {/* ── PRODUCTOS NFC ──────────────────────────────────────────
+              Sección propia y no filas del catálogo, porque tienen su propia
+              página de anuncios (/nfc) y se le venden también a quien no es
+              cliente del sistema. Lo que se escriba acá sale en /nfc, en la
+              portada y en la página de punto de venta, los tres a la vez. */}
+          <div className="bg-white border border-gray-200 rounded-xl p-4 space-y-3">
+            <h3 className="text-sm font-black text-gray-900">Reseñas de Google y NFC</h3>
+            <p className="text-xs text-gray-500">
+              Las plaquitas, llaveros y stands. Estos precios salen en la página{' '}
+              <span className="font-bold">/nfc</span>, que es a donde llega la publicidad
+              de reseñas de Google.
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <div><label className={etiqueta}>Título</label>
+                <input className={campo} value={b.nfc_titulo ?? ''}
+                  placeholder="Reseñas de Google y productos NFC"
+                  onChange={e => set({ nfc_titulo: e.target.value })} /></div>
+              <div><label className={etiqueta}>Texto debajo</label>
+                <input className={campo} value={b.nfc_bajada ?? ''}
+                  placeholder="El cliente acerca el celular y le abre tu página de reseñas."
+                  onChange={e => set({ nfc_bajada: e.target.value })} /></div>
+            </div>
+          </div>
+
+          <Lista titulo="Productos NFC" items={b.nfc ?? []}
+            onChange={(v) => set({ nfc: v })}
+            vacio={{ nombre: '', precio: '', descripcion: '', imagen: '' }}
+            render={(it, cambiar, indice) => (
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  <input className={campo} placeholder="Nombre (Llavero NFC de reseñas)"
+                    value={it.nombre ?? ''}
+                    onChange={e => cambiar({ ...it, nombre: e.target.value })} />
+                  <input className={campo} placeholder="Precio (₡1.500)" value={it.precio ?? ''}
+                    onChange={e => cambiar({ ...it, precio: e.target.value })} />
+                </div>
+                <input className={campo} placeholder="Para qué sirve, en una línea"
+                  value={it.descripcion ?? ''}
+                  onChange={e => cambiar({ ...it, descripcion: e.target.value })} />
+                <ImagenCampo etiqueta="Foto (opcional)" uso={`nfc-${indice}`}
+                  valor={it.imagen} onChange={url => cambiar({ ...it, imagen: url })} />
+              </>
+            )} />
+
           {/* EL CATÁLOGO: lo que se compra una vez. */}
           <div className="bg-white border border-gray-200 rounded-xl p-4 space-y-3">
             <h3 className="text-sm font-black text-gray-900">Catálogo (pago único)</h3>
