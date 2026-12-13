@@ -33,3 +33,7 @@ dist-ssr
 # banco de pruebas: salida del empaquetado
 .tmp-pruebas/
 .tmp-auth/
+
+# Capturas de las landings para revisar. Se regeneran con Playwright; no van
+# al repositorio porque son 10 PNG grandes que cambian con cada retoque.
+capturas-landing/
