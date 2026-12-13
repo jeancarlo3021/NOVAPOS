@@ -2,7 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { C, E } from '../estilos';
 import { Seccion, H2, PaginaDeVenta, CierreWhatsApp, Preguntas } from '../piezas';
-import { Encabezado, Beneficios, Planes, Pasos, ParaQuien, ProductosNFC } from '../bloques';
+import { Encabezado, Beneficios, Planes, Pasos, ParaQuien, ProductosNFC, AsiSeVe } from '../bloques';
 import { usarContenido } from '../usarContenido';
 import { enLaAppInstalada } from '../nativo';
 
@@ -70,6 +70,11 @@ const PuntoDeVenta: React.FC = () => {
           },
         ]}
       />
+
+      {/* Las pantallas van ANTES de los planes: quien busca un punto de
+          venta quiere ver la caja funcionando, no leer qué incluye el plan.
+          Decidir el precio es el paso siguiente, no el primero. */}
+      <AsiSeVe />
 
       {/* ── POR TIPO DE NEGOCIO ──────────────────────────────────────────
           Quien busca «POS para restaurante» quiere leer la palabra

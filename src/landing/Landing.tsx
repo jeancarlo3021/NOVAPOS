@@ -13,7 +13,7 @@ import { traerContenido, enviarInteresado, contar } from './api';
 import {
   BotonWhatsApp, WhatsAppFlotante, BannerCookies, Preguntas,
 } from './piezas';
-import { ParaQuien, Pasos, ProductosNFC } from './bloques';
+import { ParaQuien, Pasos, ProductosNFC, AsiSeVe, Pantallazo } from './bloques';
 import { iniciarMedicion } from './medicion';
 import { C, T, E, R, S, FUENTE, FUENTE_TITULO, ANCHO, ANCHO_TEXTO } from './estilos';
 import { ComparadorPlanes } from './ComparadorPlanes';
@@ -58,120 +58,20 @@ const Logo: React.FC<{ alto?: number }> = ({ alto = 30 }) => (
     style={{ display: 'block', borderRadius: 7 }} />
 );
 
-/**
- * LA MAQUETA DEL PRODUCTO, dibujada acá.
+/*
+ * ACÁ VIVÍA UNA MAQUETA DIBUJADA A MANO, en HTML y CSS.
  *
- * Es lo que se muestra cuando el negocio todavía no subió una imagen de
- * portada —que va a ser casi siempre—. Sin esto, la mitad derecha del
- * encabezado queda vacía y la página se ve como un documento, no como el
- * sitio de un producto: el visitante llega sin saber qué es esto y lo
- * primero que necesita es VER algo.
+ * Se mostraba en el encabezado cuando el negocio no había subido imagen,
+ * que era casi siempre. Pesaba cero bytes y se veía prolija, pero no se
+ * parecía al sistema: cajitas grises y una factura de mentira.
  *
- * Va en HTML y CSS, no en una imagen: pesa cero bytes de descarga, se ve
- * nítida en cualquier pantalla y se adapta al ancho sin recortarse.
+ * La reemplaza una captura real del punto de venta (ver `Pantallazo` en
+ * `bloques.tsx`). A quien está por pagar una mensualidad lo convence ver la
+ * caja que va a usar, no la ilustración de una caja; y un dibujo que después
+ * no se parece al producto se paga con la devolución del primer mes.
+ *
+ * Si alguna vez hace falta, está en el historial de git.
  */
-const Maqueta: React.FC = () => {
-  // `string` y no el literal del token: TypeScript infiere el tipo del valor
-  // por omisión y después rechaza cualquier otro color.
-  const linea = (ancho: string, tono: string = C.linea) => (
-    <div style={{ height: 7, width: ancho, background: tono, borderRadius: 4 }} />
-  );
-  const fila = (nombre: string, monto: string) => (
-    <div style={{
-      display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-      padding: '8px 0', borderBottom: `1px solid ${C.linea}`, fontSize: 11,
-    }}>
-      <span style={{ color: C.texto }}>{nombre}</span>
-      <span style={{ color: C.tinta, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{monto}</span>
-    </div>
-  );
-  return (
-    // El relleno de abajo y de la derecha es el lugar donde se apoya el
-    // tiquete. Sin él, el tiquete se montaba encima del botón «Cobrar y
-    // facturar» y le cortaba el texto: la pieza que cuenta qué hace el
-    // sistema tapaba justo la que lo dice con palabras.
-    <div aria-hidden style={{ position: 'relative', paddingBottom: 46, paddingLeft: 22 }}>
-      {/* Resplandor detrás: separa la maqueta del fondo sin una caja dura. */}
-      <div style={{
-        position: 'absolute', inset: '8% 4% 14% 8%', borderRadius: '50%',
-        background: C.marcaViva, opacity: .18, filter: 'blur(46px)',
-      }} />
-
-      {/* La pantalla del sistema */}
-      <div style={{
-        position: 'relative', background: C.blanco, borderRadius: R.lg,
-        border: `1px solid ${C.linea}`, boxShadow: S.elevada, padding: E.md,
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: E.md }}>
-          <span style={{ width: 9, height: 9, borderRadius: 99, background: '#FF5F57' }} />
-          <span style={{ width: 9, height: 9, borderRadius: 99, background: '#FEBC2E' }} />
-          <span style={{ width: 9, height: 9, borderRadius: 99, background: '#28C840' }} />
-          <div style={{ marginLeft: 'auto' }}>{linea('74px')}</div>
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.25fr', gap: E.md }}>
-          <div style={{ display: 'grid', gap: 9, alignContent: 'start' }}>
-            {[1, 2, 3, 4].map(i => (
-              <div key={i} style={{
-                background: C.fondoAlt, borderRadius: R.sm, padding: 9,
-                display: 'grid', gap: 6, border: `1px solid ${C.linea}`,
-              }}>
-                {linea('100%')}
-                {linea('58%', C.marcaSuave)}
-              </div>
-            ))}
-          </div>
-          <div style={{ display: 'grid', gap: 2, alignContent: 'start' }}>
-            {fila('Café americano', '₡1.200')}
-            {fila('Gallo pinto', '₡2.500')}
-            {fila('Jugo natural', '₡1.100')}
-            <div style={{
-              display: 'flex', justifyContent: 'space-between', paddingTop: 10,
-              fontSize: 13, fontWeight: 800, color: C.tinta,
-            }}>
-              <span>Total</span><span>₡4.800</span>
-            </div>
-            <div style={{
-              marginTop: 10, background: C.marca, color: C.blanco, textAlign: 'center',
-              padding: '9px 0', borderRadius: R.sm, fontSize: 11, fontWeight: 800,
-            }}>
-              Cobrar y facturar
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* El tiquete saliendo, apoyado sobre la pantalla. Es el gesto que
-          cuenta, en una imagen, qué hace el sistema. */}
-      {/* El tiquete va a la IZQUIERDA, debajo de la lista de productos.
-          A la derecha se montaba encima del botón «Cobrar y facturar» y le
-          cortaba el texto: la pieza que muestra qué hace el sistema tapaba
-          justo a la que lo dice con palabras. Acá abajo solo hay barras
-          grises, así que no esconde nada. */}
-      <div style={{
-        position: 'absolute', left: 0, bottom: 0, width: 138,
-        background: C.blanco, borderRadius: R.sm, border: `1px solid ${C.linea}`,
-        boxShadow: S.elevada, padding: 11, transform: 'rotate(-3.5deg)',
-      }}>
-        <div style={{
-          fontSize: 9, fontWeight: 800, color: C.marca, textAlign: 'center',
-          letterSpacing: '.06em', marginBottom: 7,
-        }}>
-          FACTURA ELECTRÓNICA
-        </div>
-        <div style={{ display: 'grid', gap: 5 }}>
-          {linea('100%')}{linea('82%')}{linea('66%')}
-          <div style={{ height: 1, background: C.linea, margin: '3px 0' }} />
-          {linea('48%', C.marcaViva)}
-        </div>
-        <div style={{
-          marginTop: 8, fontSize: 8, color: C.suave, textAlign: 'center',
-        }}>
-          Aceptada por Hacienda ✓
-        </div>
-      </div>
-    </div>
-  );
-};
 
 /**
  * EL PRIMER NÚMERO DE UN TEXTO.
@@ -503,11 +403,20 @@ export const Landing: React.FC = () => {
               }}>
                 {txt.titulo ?? 'El punto de venta y la facturación electrónica de tu negocio'}
               </h1>
+              {/* La bajada venía vacía hasta que contestaba el servidor, y
+                  entonces empujaba hacia abajo todo lo que sigue —la captura
+                  del sistema incluida—. Eso es exactamente lo que Google mide
+                  como CLS. Dos arreglos: un texto de respaldo igual al
+                  publicado, para que el alto de la primera pintada ya sea el
+                  bueno, y un alto mínimo de dos renglones por si el dueño
+                  deja el campo en blanco. */}
               <p style={{
                 fontSize: T.cuerpoGrande, color: C.texto, lineHeight: 1.6,
                 margin: `0 0 ${E.lg}px`, maxWidth: ANCHO_TEXTO,
+                minHeight: '3.2em',
               }}>
-                {txt.bajada ?? ''}
+                {txt.bajada
+                  || 'Facturá a Hacienda, controlá tu inventario y mirá tus números desde el celular. Hecho en Costa Rica, para negocios de Costa Rica.'}
               </p>
               <div style={{ display: 'flex', gap: E.sm, flexWrap: 'wrap', alignItems: 'center' }}>
                 {/* WhatsApp PRIMERO, y grande. Es el único botón que el
@@ -555,7 +464,20 @@ export const Landing: React.FC = () => {
                   borderRadius: R.xl, display: 'block', background: C.fondoAlt,
                   boxShadow: S.elevada,
                 }} />
-            ) : <Maqueta />}
+            ) : (
+              /* LA PANTALLA DE VERDAD, no un dibujo.
+                 Acá había una maqueta dibujada a mano. Se veía prolija, pero
+                 no se parecía al sistema, y lo que convence a alguien que
+                 está por pagar una mensualidad es ver la caja que va a usar.
+                 `prioritaria` porque es lo que Google mide como LCP: baja
+                 primero y con el hueco ya reservado, así nada salta. */
+              <Pantallazo
+                nombre="pos-super"
+                alt="Pantalla del punto de venta de ColónClick con una venta de supermercado en curso: arroz, leche, huevos y papel higiénico en el carrito, con el IVA desglosado."
+                prioritaria
+                medidas="(min-width: 900px) 540px, 94vw"
+              />
+            )}
           </div>
         </Seccion>
       </div>
@@ -622,9 +544,11 @@ export const Landing: React.FC = () => {
                 }}>
                   <Tilde />
                 </div>
-                <h3 style={{ fontSize: T.h3, margin: `0 0 ${E.xs}px`, color: C.tinta, fontWeight: 700 }}>
+                {/* h2 y no h3: esta franja es el primer nivel debajo del h1,
+                    no cuelga de ninguna sección con título propio. */}
+                <h2 style={{ fontSize: T.h3, margin: `0 0 ${E.xs}px`, color: C.tinta, fontWeight: 700 }}>
                   {b.titulo}
-                </h3>
+                </h2>
                 <p style={{ color: C.texto, fontSize: T.cuerpo, lineHeight: 1.6, margin: 0 }}>
                   {b.detalle}
                 </p>
@@ -1056,7 +980,6 @@ export const Landing: React.FC = () => {
             {catalogo.map((a: any, i: number) => (
               <div key={i} className="tarjeta"
                 role="button" tabIndex={0}
-                aria-label={`Ver detalles de ${a.nombre}`}
                 onClick={() => setVerArticulo(a)}
                 onKeyDown={e => {
                   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setVerArticulo(a); }
@@ -1216,6 +1139,10 @@ export const Landing: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Las del restaurante. La del súper ya está arriba, en el encabezado:
+          repetirla sería hacer bajar al visitante para ver lo mismo. */}
+      <AsiSeVe titulo="Y si lo tuyo es una soda o un restaurante" omitirArticulos />
 
       {/* ── PARA QUIÉN ES ─────────────────────────────────────────────
           Quien llega por un anuncio genérico necesita reconocerse en dos

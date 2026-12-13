@@ -564,3 +564,149 @@ export const Encabezado: React.FC<{
     </Seccion>
   </div>
 );
+
+// ══════════════════════════════════════════════════════════════════════════
+// EL SISTEMA, EN PANTALLA
+// ══════════════════════════════════════════════════════════════════════════
+
+/**
+ * UNA CAPTURA DEL SISTEMA DE VERDAD.
+ *
+ * Son pantallas reales del POS, no dibujos: la misma tipografía, los mismos
+ * botones y el mismo desglose de IVA que va a ver quien compre. Un dibujo
+ * bonito que después no se parece al producto genera la devolución del primer
+ * mes, que es la más cara de todas.
+ *
+ * Los datos SÍ son de ejemplo —un surtido de súper, una cuenta de soda—
+ * porque publicar el catálogo y los precios de un cliente real no es decisión
+ * nuestra.
+ *
+ * ── Tres cosas que esta pieza resuelve ───────────────────────────────────
+ *  · `width`/`height` reales y `aspectRatio`: el hueco queda reservado antes
+ *    de que baje la imagen, así nada salta (CLS). En una página de anuncios
+ *    el salto ocurre justo cuando el dedo va bajando hacia el botón.
+ *  · WebP con respaldo JPG: la mitad del peso en los navegadores que lo leen,
+ *    y los que no, igual ven la imagen.
+ *  · `loading` elegible: la del primer pantallazo va `eager` porque es lo que
+ *    Google mide como LCP; las de más abajo, `lazy`.
+ */
+export const Pantallazo: React.FC<{
+  /** Sin extensión: se buscan `<nombre>.webp` y `<nombre>.jpg`. */
+  nombre: string;
+  alt: string;
+  pie?: React.ReactNode;
+  prioritaria?: boolean;
+  /**
+   * Cuánto va a medir la imagen en pantalla, para que el navegador elija el
+   * archivo. En el encabezado comparte fila con el texto (media pantalla);
+   * en una sección va sola y ocupa el ancho de lectura.
+   */
+  medidas?: string;
+}> = ({ nombre, alt, pie, prioritaria, medidas = '(min-width: 900px) 1040px, 94vw' }) => (
+  <figure style={{ margin: 0 }}>
+    <div style={{
+      borderRadius: R.lg, overflow: 'hidden', border: `1px solid ${C.linea}`,
+      boxShadow: S.elevada, background: C.fondoAlt, lineHeight: 0,
+    }}>
+      <picture>
+        {/* DOS TAMAÑOS, Y EL NAVEGADOR ELIGE.
+            La imagen grande es de 1600 px porque en un monitor se quiere leer
+            el texto de la pantalla. Pero en un teléfono la caja mide unos 330
+            px: mandarle los 1600 es hacerle bajar cinco veces lo que necesita,
+            con datos que paga. El `sizes` dice cuánto va a medir de verdad, y
+            con eso el navegador se trae la chica. */}
+        <source
+          type="image/webp"
+          sizes={medidas}
+          srcSet={`/sistema/${nombre}-800.webp 800w, /sistema/${nombre}.webp 1600w`}
+        />
+        <img
+          src={`/sistema/${nombre}.jpg`}
+          srcSet={`/sistema/${nombre}-800.jpg 800w, /sistema/${nombre}.jpg 1600w`}
+          sizes={medidas}
+          alt={alt}
+          width={1600}
+          height={1003}
+          loading={prioritaria ? 'eager' : 'lazy'}
+          decoding="async"
+          {...(prioritaria ? { fetchPriority: 'high' as any } : {})}
+          style={{ width: '100%', height: 'auto', aspectRatio: '1600 / 1003', display: 'block' }}
+        />
+      </picture>
+    </div>
+    {pie && (
+      <figcaption style={{
+        marginTop: E.sm, fontSize: T.chico, color: C.suave, lineHeight: 1.6,
+      }}>
+        {pie}
+      </figcaption>
+    )}
+  </figure>
+);
+
+/**
+ * LA SECCIÓN «ASÍ SE VE», con las dos cajas que no son la misma.
+ *
+ * El punto de venta de ARTÍCULOS y el de RESTAURANTE son dos módulos
+ * distintos y se venden a gente distinta: quien tiene un súper no quiere
+ * oír de comandas, y quien tiene una soda necesita justamente eso. Mostrar
+ * una sola pantalla obligaba a la mitad de los visitantes a imaginarse la
+ * suya, y lo que uno se imagina nunca convence tanto como lo que ve.
+ */
+export const AsiSeVe: React.FC<{
+  titulo?: string;
+  soloArticulos?: boolean;
+  /** La portada ya muestra la del súper en el encabezado: acá sobraría. */
+  omitirArticulos?: boolean;
+}> = ({ titulo = 'Así se ve por dentro', soloArticulos, omitirArticulos }) => (
+    <Seccion fondo={C.fondoAlt}>
+      <div style={{ maxWidth: 680, marginBottom: E.xl }}>
+        <H2>{titulo}</H2>
+        <Parrafo>
+          Pantallas del sistema funcionando. Los productos y los precios son de ejemplo;
+          lo demás es tal cual lo vas a usar.
+        </Parrafo>
+      </div>
+
+      <div style={{ display: 'grid', gap: E.xl }}>
+        {!omitirArticulos && <Pantallazo
+          nombre="pos-super"
+          alt="Pantalla del punto de venta de ColónClick con productos de supermercado: arroz, leche, huevos y papel higiénico en el carrito, con el IVA del 1% y del 13% desglosado aparte."
+          pie={
+            <>
+              <strong style={{ color: C.tinta }}>Punto de venta de artículos.</strong>{' '}
+              Código de barras, existencias a la vista y el IVA separado por tasa: el 1 % de la
+              canasta básica no se mezcla con el 13 % del resto.
+            </>
+          }
+        />}
+
+        {!soloArticulos && (
+          <>
+            <Pantallazo
+              nombre="pos-restaurante"
+              alt="Pantalla del punto de venta de ColónClick en modo restaurante, con una cuenta de tres platos y los extras de cada uno anotados debajo."
+              pie={
+                <>
+                  <strong style={{ color: C.tinta }}>Punto de venta de restaurante.</strong>{' '}
+                  Cada plato lleva sus extras anotados en la cuenta, y la cocina recibe la
+                  comanda con esa misma letra.
+                </>
+              }
+            />
+            <Pantallazo
+              nombre="pos-modificadores"
+              alt="Ventana para elegir los extras de un casado con pollo: a la plancha o empanizado, huevo frito, doble porción de arroz y una nota para la cocina."
+              pie={
+                <>
+                  <strong style={{ color: C.tinta }}>Los extras, sin gritarlos a la cocina.</strong>{' '}
+                  «A la plancha», «con huevo frito», «sin cebolla». El precio se ajusta solo y
+                  queda escrito en la comanda.
+                </>
+              }
+            />
+          </>
+        )}
+      </div>
+    </Seccion>
+  );

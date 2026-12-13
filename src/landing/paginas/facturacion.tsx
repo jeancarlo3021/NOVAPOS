@@ -2,7 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { C, T, E } from '../estilos';
 import { Seccion, H2, Parrafo, PaginaDeVenta, CierreWhatsApp, Preguntas } from '../piezas';
-import { Encabezado, Beneficios, Planes, PaquetesFE, Pasos, ParaQuien } from '../bloques';
+import { Encabezado, Beneficios, Planes, PaquetesFE, Pasos, ParaQuien, Pantallazo } from '../bloques';
 import { usarContenido } from '../usarContenido';
 import { enLaAppInstalada } from '../nativo';
 
@@ -71,6 +71,26 @@ const FacturacionElectronica: React.FC = () => {
           },
         ]}
       />
+
+      {/* ── LA PANTALLA ──────────────────────────────────────────────────
+          Acá va la del súper y no la del restaurante, a propósito: es la que
+          muestra el IVA del 1 % separado del 13 %, que es exactamente la duda
+          de quien busca «facturación electrónica» y vende canasta básica. */}
+      <Seccion fondo={C.fondoAlt}>
+        <div style={{ maxWidth: 680, marginBottom: E.lg }}>
+          <H2>Cada tasa de IVA, donde va</H2>
+          <Parrafo>
+            El arroz y la leche van al 1 %, el papel y el jabón al 13 %. El sistema los
+            separa en la venta y los declara así en el comprobante, sin que tengás que
+            acordarte de cuál es cuál.
+          </Parrafo>
+        </div>
+        <Pantallazo
+          nombre="pos-super"
+          alt="Pantalla de venta de ColónClick con el detalle del IVA al 1 por ciento y al 13 por ciento separados en el total."
+          pie="Pantalla real del sistema. Los productos y los precios son de ejemplo."
+        />
+      </Seccion>
 
       {/* ── QUÉ HACE FALTA PARA EMPEZAR ──────────────────────────────────
           Es la pregunta que más frena a quien busca esto: la gente cree que
