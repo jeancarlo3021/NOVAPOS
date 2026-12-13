@@ -34,13 +34,22 @@ const P: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   </p>
 );
 
-const H3: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <h3 style={{
+/**
+ * Los apartados de la política.
+ *
+ * Son `h2` aunque se vean chicos: van colgados directo del `h1` de la página
+ * y saltar de h1 a h3 deja un escalón vacío. Para quien ve la página da igual;
+ * para quien la recorre con un lector de pantalla —que navega saltando de
+ * encabezado en encabezado— un nivel que falta se siente como contenido
+ * perdido. El tamaño es cosa del estilo, no del nivel.
+ */
+const Apartado: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <h2 style={{
     fontSize: '1.0625rem', fontWeight: 800, color: C.tinta,
     fontFamily: FUENTE_TITULO, margin: `${E.lg}px 0 ${E.sm}px`,
   }}>
     {children}
-  </h3>
+  </h2>
 );
 
 const Lista: React.FC<{ items: React.ReactNode[] }> = ({ items }) => (
@@ -149,7 +158,7 @@ const Privacidad: React.FC = () => {
             </p>
           </div>
 
-          <H3>Quién es el responsable</H3>
+          <Apartado>Quién es el responsable</Apartado>
           <P>
             {/* TODO: razón social + cédula jurídica + dirección fiscal. */}
             ColónClick, <em>[pendiente: razón social y cédula jurídica]</em>, Costa Rica.
@@ -160,7 +169,7 @@ const Privacidad: React.FC = () => {
               : <> <em>[pendiente: correo de contacto]</em>.</>}
           </P>
 
-          <H3>Qué información recogemos</H3>
+          <Apartado>Qué información recogemos</Apartado>
           <Lista items={[
             <><strong>Lo que nos escribís por WhatsApp.</strong> Cuando tocás un botón de
               WhatsApp se abre una conversación con un mensaje ya escrito. Desde ese momento
@@ -175,7 +184,7 @@ const Privacidad: React.FC = () => {
               el nombre del negocio, el teléfono, el correo y lo que escribas en las notas.</>,
           ]} />
 
-          <H3>Las cookies de Google y de Meta</H3>
+          <Apartado>Las cookies de Google y de Meta</Apartado>
           <P>
             Usamos Google Analytics, Google Ads y el píxel de Meta (Facebook e Instagram) para
             medir qué anuncios traen visitas. Esas herramientas guardan cookies en tu navegador
@@ -199,7 +208,7 @@ const Privacidad: React.FC = () => {
               Meta</a>{' '}para manejar la publicidad que te muestran.
           </P>
 
-          <H3>Con quién se comparte</H3>
+          <Apartado>Con quién se comparte</Apartado>
           <P>
             No vendemos ni alquilamos tu información a nadie. La comparten únicamente los
             servicios que necesitamos para funcionar: Google (Analytics y Ads), Meta (el píxel),
@@ -208,7 +217,7 @@ const Privacidad: React.FC = () => {
             política.
           </P>
 
-          <H3>Cuánto tiempo la guardamos</H3>
+          <Apartado>Cuánto tiempo la guardamos</Apartado>
           <P>
             Las conversaciones de WhatsApp y los datos del formulario se guardan mientras
             exista la posibilidad de atenderte o mientras seas cliente. Si nos pedís que los
@@ -216,7 +225,7 @@ const Privacidad: React.FC = () => {
             herramienta y se borran antes si vaciás tu navegador o rechazás el consentimiento.
           </P>
 
-          <H3>Cómo pedir que se borren tus datos</H3>
+          <Apartado>Cómo pedir que se borren tus datos</Apartado>
           <P>
             Escribinos al WhatsApp{' '}
             <a href="https://wa.me/50671617910" target="_blank" rel="noopener">7161-7910</a>
@@ -231,7 +240,7 @@ const Privacidad: React.FC = () => {
             conservarlas.
           </P>
 
-          <H3>Cambios en esta política</H3>
+          <Apartado>Cambios en esta política</Apartado>
           <P>
             Si cambia algo, se actualiza esta página y la fecha de arriba. No avisamos uno por
             uno, así que si te importa, revisala de vez en cuando.
