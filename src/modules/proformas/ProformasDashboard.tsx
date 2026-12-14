@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   FileText, Plus, RefreshCw, Printer, Trash2, Ban, X, Search, Loader2,
-  ShoppingCart, CheckCircle2, User, Calendar, Receipt, Download,
+  ShoppingCart, CheckCircle2, User, Calendar, Receipt, Download, Banknote,
 } from 'lucide-react';
 import { useTenantId } from '@/hooks/useTenant';
 import { useSettings } from '@/hooks/useSettings';
@@ -13,7 +13,8 @@ import { KitSustitucionModal, kitNecesitaCambios, type SustitucionKit } from '@/
 import type { Product } from '@/types/Pos.types';
 import { POSCustomerSearch } from '@/modules/pos/POSCustomerSearch';
 import type { Customer } from '@/services/customers/customersService';
-import { proformasService, type Proforma, type ProformaItem } from '@/services/proformas/proformasService';
+import { proformasService, saldoDeProforma, type Proforma, type ProformaItem } from '@/services/proformas/proformasService';
+import { AdelantoModal } from './AdelantoModal';
 import { netoDeLinea } from '@/utils/descuentosVenta';
 import { printProforma, printProformaTicket } from './printProforma';
 import { downloadProformaPdf } from './downloadProformaPdf';
@@ -29,6 +30,8 @@ export const ProformasDashboard: React.FC = () => {
   const [filter, setFilter] = useState<Status>('open');
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<Partial<Proforma> | null>(null);
+  /** La cotización a la que se le está anotando un adelanto. */
+  const [abonando, setAbonando] = useState<Proforma | null>(null);
   const [err, setErr] = useState('');
 
   const load = async () => {
@@ -96,6 +99,11 @@ export const ProformasDashboard: React.FC = () => {
                   <th className="text-left px-4 py-3">Cliente</th>
                   <th className="text-left px-4 py-3">Vence</th>
                   <th className="text-right px-4 py-3">Total</th>
+                  {/* Lo adelantado y lo que queda: es lo que se le dice al
+                      cliente cuando vuelve, y lo primero que se busca en esta
+                      lista cuando alguien dejó plata. */}
+                  <th className="text-right px-4 py-3">Abonado</th>
+                  <th className="text-right px-4 py-3">Falta</th>
                   <th className="text-left px-4 py-3">Estado</th>
                   <th className="px-4 py-3"></th>
                 </tr>
@@ -108,6 +116,18 @@ export const ProformasDashboard: React.FC = () => {
                     <td className="px-4 py-2.5 text-gray-800 max-w-52 truncate">{p.customer_name || 'Cliente de contado'}</td>
                     <td className="px-4 py-2.5 text-gray-500 text-xs">{fmtDate(p.valid_until)}</td>
                     <td className="px-4 py-2.5 text-right font-black text-gray-900">{fmt(p.total)}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums">
+                      {Number(p.paid ?? 0) > 0
+                        ? <span className="font-black text-emerald-700">{fmt(Number(p.paid))}</span>
+                        : <span className="text-gray-300">—</span>}
+                    </td>
+                    <td className="px-4 py-2.5 text-right tabular-nums">
+                      {Number(p.paid ?? 0) > 0
+                        ? (saldoDeProforma(p) > 0
+                            ? <span className="font-black text-amber-700">{fmt(saldoDeProforma(p))}</span>
+                            : <span className="text-[11px] font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">PAGADA</span>)
+                        : <span className="text-gray-300">—</span>}
+                    </td>
                     <td className="px-4 py-2.5">{badge(p.status)}</td>
                     <td className="px-4 py-2.5">
                       <div className="flex items-center justify-end gap-1">
@@ -117,6 +137,11 @@ export const ProformasDashboard: React.FC = () => {
                               className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold text-cyan-700 bg-cyan-50 border border-cyan-200 hover:bg-cyan-100"><ShoppingCart size={12} /> POS</button>
                             <button onClick={() => toSale(p, true)} title="Pasar a venta (POS electrónico)"
                               className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100">FE</button>
+                            {/* Recibir plata ANTES de pasarla a venta: el
+                                adelanto entra a la caja con su medio de pago,
+                                así el cierre no encuentra plata sin explicar. */}
+                            <button onClick={() => setAbonando(p)} title="Recibir un adelanto"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 hover:bg-amber-100"><Banknote size={12} /> Abono</button>
                           </>
                         )}
                         <button onClick={() => downloadProformaPdf(p, tenantId).catch(e => alert(e instanceof Error ? e.message : 'Error al descargar'))} className="p-1.5 rounded-lg text-blue-600 hover:bg-blue-50" title="Descargar PDF"><Download size={15} /></button>
@@ -134,6 +159,14 @@ export const ProformasDashboard: React.FC = () => {
           </div>
         )}
       </div>
+
+      {abonando && (
+        <AdelantoModal
+          proforma={abonando}
+          onClose={() => setAbonando(null)}
+          onCambio={load}
+        />
+      )}
 
       {editing && (
         <ProformaEditor

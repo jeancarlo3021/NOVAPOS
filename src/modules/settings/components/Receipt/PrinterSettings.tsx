@@ -216,26 +216,35 @@ export const PrinterSettings: React.FC<Props> = ({ config, setConfig }) => {
       </div>
 
       {/* Abrir cajón al cobrar (aplica a QZ Tray y Bluetooth).
-          Viene APAGADO: una gaveta que se abre sola es una gaveta que se queda
-          abierta, y el botón «Cajón» del POS no depende de esta opción. */}
+          Viene ENCENDIDO (`openDrawer !== false`): la configuración de un
+          negocio que nunca tocó la opción no tiene el campo guardado, y con
+          `=== true` la gaveta no se abría en NINGUNA caja. El botón «Cajón» del
+          POS no depende de esta opción. */}
       {config.printerType !== 'browser' && (
-        <label className="flex items-start justify-between gap-4 p-4 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 cursor-pointer shadow-sm">
+        /* El interruptor se mueve SOLO con la casilla, no con el bloque entero.
+           Era un <label> completo: tocar el párrafo que explica la opción
+           —justo lo que uno hace para leerlo en una tablet— la apagaba, y
+           apagada no hay nada en el POS que lo diga. Quedó una caja sin gaveta
+           sin que nadie lo hubiera decidido. */
+        <div className="flex items-start justify-between gap-4 p-4 bg-white border border-slate-200 rounded-xl shadow-sm">
           <div>
             <p className="font-semibold text-slate-800 text-sm">Abrir el cajón al cobrar</p>
             <p className="text-xs text-slate-400 mt-0.5">
-              Viene <b>encendido</b>: la gaveta se abre al cobrar, con cualquier medio de
-              pago. Apagalo en los equipos que no tienen gaveta —la tablet del mesero, la
-              computadora de la oficina—, donde el golpe suena en un cuarto vacío.
-              Reimprimir un comprobante y el aviso de anulación nunca la abren. El botón{' '}
-              <b>Cajón</b> del POS funciona igual, aunque esto esté apagado.
+              Viene <b>encendido</b>: la gaveta se abre en los cobros con <b>efectivo</b>
+              —y en un pago mixto que lleve parte en efectivo—. En tarjeta y SINPE no,
+              que ahí no hay vuelto que dar. Apagalo en los equipos que no tienen gaveta
+              —la tablet del mesero, la computadora de la oficina—, donde el golpe suena
+              en un cuarto vacío. Reimprimir un comprobante y el aviso de anulación nunca
+              la abren. El botón <b>Cajón</b> del POS funciona igual, aunque esto esté
+              apagado.
             </p>
           </div>
           <input type="checkbox"
             checked={config.openDrawer !== false}
             onChange={e => setConfig({ ...config, openDrawer: e.target.checked })}
-            className="w-5 h-5 mt-0.5 shrink-0 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+            className="w-5 h-5 mt-0.5 shrink-0 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
           />
-        </label>
+        </div>
       )}
 
       {/* Métodos que imprimen doble factura (ORIGINAL/COPIA) */}

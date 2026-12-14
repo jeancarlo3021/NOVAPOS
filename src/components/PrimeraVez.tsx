@@ -74,7 +74,7 @@ export function marcarPrimeraVez(clave: string): void {
  * carrito, por ejemplo) sin que el componente de arriba tenga que llevar la
  * cuenta.
  */
-export function usePrimeraVez(clave: string, cuando = true) {
+export function usePrimeraVez(clave: string, cuando = true, tambien: string[] = []) {
   /* El estado se decide en el PRIMER render, no en un efecto: decidido después,
      la pantalla de abajo alcanza a dibujarse y la pregunta entra con un
      parpadeo —y en la apertura de caja, el parpadeo es la caja entera—. */
@@ -100,8 +100,23 @@ export function usePrimeraVez(clave: string, cuando = true) {
     /* Mostrada: queda anotada. No se espera a que la contesten, porque lo que
        molesta es que vuelva, no que quede sin contestar. */
     marcarPrimeraVez(clave);
+    /**
+     * Y LAS HERMANAS, TAMBIÉN AL MOSTRARSE, no al contestarse.
+     *
+     * La del carrito se daba por contestada en el `onListo` de la de los
+     * productos. Pero el cuadro no se cierra solo: quien lo deja abierto y se
+     * va a otra pantalla nunca pasa por ese `onListo`, así que la del carrito
+     * quedaba viva y aparecía DESPUÉS, en otra sesión, en medio de una venta.
+     * Para el cajero eso es la misma pregunta de la vista del POS saliendo dos
+     * veces, en dos días distintos.
+     *
+     * Marcándolas acá, basta con que la primera SE HAYA MOSTRADO: la vista del
+     * POS se pregunta una sola vez por equipo, pase lo que pase con el cuadro.
+     */
+    for (const otra of tambien) marcarPrimeraVez(otra);
     setPendiente(true);
-  }, [clave, cuando]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clave, cuando, tambien.join('|')]);
 
   const listo = useCallback(() => {
     setPendiente(false);

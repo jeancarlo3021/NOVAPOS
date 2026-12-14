@@ -561,6 +561,25 @@ let sinQzHasta = 0;
 export function qzOlvidarQueNoEsta(): void { sinQzHasta = 0; }
 
 /**
+ * ¿HAY UN INTENTO DE CONEXIÓN EN CURSO AHORA MISMO?
+ *
+ * Lo pregunta el aviso de pantalla, y le hacía falta: sin esto, «no está
+ * conectado» y «todavía está conectándose» se ven igual desde afuera, y el
+ * aviso trataba el segundo como el primero.
+ *
+ * Eso importa justo en el caso más lento, que es el normal la primera vez del
+ * día: sin firma, QZ Tray saca un cuadro pidiendo permiso y ESPERA A UNA
+ * PERSONA. Durante todo ese rato el intento está vivo y el canal todavía no
+ * está abierto. El aviso salía con el cuadro de QZ en pantalla, diciéndole al
+ * cajero que la computadora está apagada mientras la computadora le está
+ * pidiendo permiso. Con eso, el único mensaje que el sistema da sobre las
+ * impresoras era falso casi siempre, que es peor que no darlo.
+ */
+export function qzConectando(): boolean {
+  return intentoVivo !== null || connectInFlight !== null;
+}
+
+/**
  * `true` si hace poco se comprobó que no hay QZ y no vale la pena reintentar.
  *
  * Pero si el canal está ABIERTO, QZ obviamente sí está: la memoria quedó vieja

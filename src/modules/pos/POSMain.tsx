@@ -78,6 +78,9 @@ import type { CartItem, Product } from '@/types/Types_POS';
 
 
 
+/** La del carrito se da por contestada junto con la de los productos. */
+const HERMANAS_DE_VISTA = ['pos_vista_carrito'];
+
 export const POSMain = () => {
   const { user, planFeatures } = useAuth();
   const { tenantId, loading: tenantLoading, error: tenantError } = useTenantId();
@@ -112,11 +115,13 @@ export const POSMain = () => {
    *
    * En el salón la pantalla se usa casi toda para buscar el plato, y lo que se
    * hace al final es mandar la comanda —no cobrar—. El carrito fijo a la
-   * derecha se comía una columna del menú y había que entrar a él para mandar
-   * el pedido: estorbaba justo en el momento en que se usa.
+   * derecha se comía una columna del menú.
    *
    * Solo si este aparato NO eligió: quien puso «al lado» a propósito lo
-   * mantiene.
+   * mantiene. Y el cajón ya no es un formato de segunda: muestra la cuenta
+   * entera, con su título y su resumen, igual que el panel de la derecha (ver
+   * `anchoLleno` en POSCart). Antes había que mandarlo a la derecha para
+   * poder leerla.
    */
   const esRestaurante = (planFeatures as any)?.restaurant === true;
   const carritoEnCajon = (enCajon || (esRestaurante && !ubicacionElegida)) && !isListLayout;
@@ -149,6 +154,24 @@ export const POSMain = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const proformaToConvert = useRef<string | null>(null);
+  /**
+   * EL ADELANTO QUE YA PAGÓ, A LA VISTA HASTA QUE SE COBRE.
+   *
+   * El carrito se arma con el TOTAL cotizado, que es lo correcto: la factura
+   * tiene que decir lo que se vendió. Pero si el cliente ya dejó un adelanto,
+   * cobrarle el total otra vez es cobrarle dos veces, y el aviso de «proforma
+   * cargada» se va a los tres segundos y medio —justo cuando el cajero está
+   * mirando el carrito, no el mensaje—.
+   *
+   * Así que el saldo se queda fijo arriba hasta que la venta se cobre o el
+   * carrito se vacíe. La resta NO se hace sola: el monto a cobrar lo teclea el
+   * cajero en el cobro, porque el adelanto ya entró a la caja en su día y
+   * descontarlo del carrito dejaría la factura por menos de lo vendido.
+   */
+  const [adelantoCargado, setAdelantoCargado] =
+    useState<{ numero: string | null; pagado: number; saldo: number } | null>(null);
+  /* Si el carrito queda vacío (se canceló, se cambió de pestaña), el aviso sobra. */
+  useEffect(() => { if (cartItems.length === 0) setAdelantoCargado(null); }, [cartItems.length]);
   useEffect(() => {
     const pid = searchParams.get('proforma');
     if (!pid || productsLoading || products.length === 0) return;
@@ -229,6 +252,10 @@ export const POSMain = () => {
         }
       })();
       proformaToConvert.current = pf.id;
+      const yaPagado = Number((pf as any).paid ?? 0);
+      setAdelantoCargado(yaPagado > 0
+        ? { numero: pf.number, pagado: yaPagado, saldo: Math.max(0, Number(pf.total ?? 0) - yaPagado) }
+        : null);
       const ahorro = brutos.reduce((t, b) => t + b, 0) - cart.reduce((t, it) => t + it.subtotal, 0);
       setSuccess(`Proforma ${pf.number} cargada`
         + (ahorro > 0.5 ? ` · con ₡${Math.round(ahorro).toLocaleString('es-CR')} de descuento` : '')
@@ -531,7 +558,11 @@ export const POSMain = () => {
    * pantalla: si hay que abrir la caja, cobrar o cerrar, esperan.
    */
   const sinOtraPantalla = !showOpenModal && !showCloseModal && !showPaymentModal;
-  const vistaProductos = usePrimeraVez('pos_vista_productos', sinOtraPantalla);
+  /* Una sola pregunta sobre la vista del POS por equipo: en cuanto se muestra
+     la de los productos, la del carrito queda contestada. Ver `tambien` en
+     `usePrimeraVez`: antes se marcaba al CERRAR el cuadro, y el que no lo
+     cerraba se topaba con la segunda días después, en media venta. */
+  const vistaProductos = usePrimeraVez('pos_vista_productos', sinOtraPantalla, HERMANAS_DE_VISTA);
   const vistaCarrito = usePrimeraVez(
     'pos_vista_carrito', sinOtraPantalla && cartItems.length > 0 && !vistaProductos.pendiente);
 
@@ -1979,6 +2010,7 @@ export const POSMain = () => {
       if (proformaToConvert.current) {
         proformasService.convert(proformaToConvert.current, invoiceNumber).catch(() => {});
         proformaToConvert.current = null;
+        setAdelantoCargado(null);
       }
       posOfflineService.addCachedInvoice({
         id: invoiceNumber, invoice_number: invoiceNumber, issued_at: localNowISO(),
@@ -2121,6 +2153,7 @@ export const POSMain = () => {
         if (proformaToConvert.current) {
           proformasService.convert(proformaToConvert.current, invoice.invoice_number).catch(() => {});
           proformaToConvert.current = null;
+          setAdelantoCargado(null);
         }
         // Re-chequear la cuota de comprobantes (aviso de 50/20/10) tras emitir.
         if (documentType === 'factura_electronica' || documentType === 'tiquete_electronico') {
@@ -2324,6 +2357,27 @@ export const POSMain = () => {
           : undefined}
         onSync={isOnline ? syncOfflineInvoices : undefined}
       />
+
+      {/* ── EL ADELANTO DE LA COTIZACIÓN, A LA VISTA ───────────────────────
+           Se queda acá hasta que la venta se cobre o el carrito se vacíe: el
+           carrito tiene el TOTAL cotizado (la factura debe decir lo que se
+           vendió), así que el saldo a cobrar lo teclea el cajero.  */}
+      {adelantoCargado && (
+        <div className="shrink-0 flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 bg-amber-50 border-b-2 border-amber-300 text-amber-900">
+          <span className="text-xs font-black uppercase tracking-wider">
+            Cotización {adelantoCargado.numero ?? ''} con adelanto
+          </span>
+          <span className="text-sm font-bold tabular-nums">
+            Ya abonó ₡{Math.round(adelantoCargado.pagado).toLocaleString('es-CR')}
+          </span>
+          <span className="text-sm font-black tabular-nums text-amber-950">
+            Cobrá solo ₡{Math.round(adelantoCargado.saldo).toLocaleString('es-CR')}
+          </span>
+          <span className="text-[11px] text-amber-700">
+            (el carrito muestra el total cotizado — digitá el saldo en el cobro)
+          </span>
+        </div>
+      )}
 
       <POSDesktopBar
         showInvoicePreview={!!(planFeatures as any).pos_invoice_preview && posViewMode === 'desktop'}
@@ -2529,7 +2583,10 @@ export const POSMain = () => {
             onSendKitchen={(windowMode || !isCaja) ? sendKitchen : undefined}
             canCharge={isCaja}
             onSaveProforma={saveProforma}
-            expanded
+            /* Llena el cajón, pero con el formato de columna. Pedía `expanded`,
+               que es el formato LISTA —una tabla con columnas— apretada en 384
+               px, y sin el título ni el resumen de la venta. Ver `anchoLleno`. */
+            anchoLleno
             deliveryEnabled={deliveryEnabled || windowMode}
             saleMode={saleMode}
             windowMode={windowMode}

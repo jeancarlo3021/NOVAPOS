@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, CheckCircle2, WifiOff, AlertTriangle, X, MonitorDown } from 'lucide-react';
 import {
-  onQzStatus, qzIsConnected, qzConnect, qzOlvidarQueNoEsta, type QzStatus,
+  onQzStatus, qzIsConnected, qzConnect, qzOlvidarQueNoEsta, qzConectando,
+  qzPermisoRedLocal, type QzStatus,
 } from '@/services/pos/qzTrayService';
 import { useTenantId } from '@/hooks/useTenant';
 
@@ -11,7 +12,7 @@ import { useTenantId } from '@/hooks/useTenant';
  * forma de saberlo —no sabe si este negocio imprime por computadora—, y es
  * justo el caso que no avisaba nada.
  */
-type EstadoAviso = QzStatus | 'sin-equipo';
+type EstadoAviso = QzStatus | 'sin-equipo' | 'red-bloqueada';
 
 interface ToastState {
   status: EstadoAviso;
@@ -60,6 +61,10 @@ export function QzReconnectToast() {
         setWasDown(true);
         setToast({ status, attempt });
       } else if (status === 'failed') {
+        /* Un intento fallido también cuenta como «estuvo caído»: sin esto, la
+           reconexión posterior no avisaba que ya se arregló, y el cajero se
+           quedaba con el último mensaje que vio, que era el rojo. */
+        setWasDown(true);
         setToast({ status, attempt });
       } else if (status === 'connected') {
         if (wasDown) setToast({ status });
@@ -88,22 +93,71 @@ export function QzReconnectToast() {
    *
    * Se revisa cada 5 segundos y no cada uno: lo que se está esperando es que
    * alguien encienda una máquina o abra un programa, y eso no pasa en un
-   * segundo. No se intenta conectar desde acá —eso lo decide la persona con el
-   * botón—: un intento automático cada 5 segundos contra una máquina apagada
-   * es la forma de trabar la caja entera.
+   * segundo. Se intenta conectar UNA vez al entrar —sin eso el aviso acusaba
+   * sin haber probado nada— y nunca dentro del bucle: un intento automático
+   * cada 5 segundos contra una máquina apagada es la forma de trabar la caja
+   * entera.
    */
   useEffect(() => {
     if (usaQz !== true) return;
+    let vivo = true;
+
     const revisar = () => {
+      if (!vivo) return;
       if (qzIsConnected()) return;
       if (Date.now() < calladoHasta.current) return;
-      /* Si el servicio ya está contando su propia historia —reintentando o
-         recién caído— se respeta ese mensaje, que es más preciso. */
-      setToast(t => (t && t.status !== 'sin-equipo' ? t : { status: 'sin-equipo' }));
+      /* UN INTENTO EN CURSO NO ES UNA FALLA. Es el caso normal de la primera
+         vez del día: el cuadro de permiso de QZ está en pantalla esperando a
+         una persona. Acusar ahí es acusar en falso. */
+      if (qzConectando()) return;
+      /**
+       * ¿ES LA MÁQUINA O ES EL NAVEGADOR?
+       *
+       * Desde Chrome 147 un sitio HTTPS necesita permiso para hablar con
+       * `localhost`, y QZ Tray corre justamente ahí. Visto desde el mostrador
+       * las dos fallas son idénticas, pero se arreglan en lugares distintos: una
+       * encendiendo una computadora, la otra tocando el candado de la barra de
+       * direcciones. Mandar a la persona al lugar equivocado le cuesta la mañana
+       * —ya nos pasó buscando del lado del certificado—, así que se pregunta.
+       */
+      void qzPermisoRedLocal().then(permiso => {
+        if (!vivo) return;
+        const cual: EstadoAviso = permiso === 'denied' ? 'red-bloqueada' : 'sin-equipo';
+        /* Si el servicio ya está contando su propia historia —reintentando o
+           recién caído— se respeta ese mensaje, que es más preciso. */
+        setToast(t => (t && t.status !== 'sin-equipo' && t.status !== 'red-bloqueada'
+          ? t : { status: cual }));
+      });
     };
+
+    /**
+     * PRIMERO PROBAR, DESPUÉS ACUSAR.
+     *
+     * Este aviso vive en toda la app (`App.tsx`), pero la conexión solo la
+     * levantan el inicio y el punto de venta. En cualquier otra pantalla
+     * —inventario, clientes, reportes, configuración— nadie había intentado
+     * conectar nunca, así que `qzIsConnected()` daba `false` por no haberlo
+     * probado, y el aviso lo leía como «la computadora está apagada». Era una
+     * acusación sin ninguna evidencia detrás.
+     *
+     * Un intento, una sola vez, al entrar. No en el bucle: reintentar cada
+     * cinco segundos contra una máquina apagada es lo que traba la caja, y eso
+     * sigue siendo cierto. Si este intento falla, ahí sí el mensaje está
+     * ganado, y de ahí en adelante decide la persona con el botón.
+     */
+    const probarUnaVez = async () => {
+      if (qzIsConnected() || qzConectando()) return;
+      try { await qzConnect(); } catch { /* el bucle de abajo lo dirá */ }
+    };
+
     const id = setInterval(revisar, 5000);
-    const t0 = setTimeout(revisar, 1500);   // el primero, sin esperar los 5 s
-    return () => { clearInterval(id); clearTimeout(t0); };
+    /* Ocho segundos antes del primer aviso, no uno y medio: el intento de
+       arriba tiene que haber terminado. Con 1,5 s el aviso salía SIEMPRE,
+       incluso en los negocios donde QZ conectaba bien un segundo después. */
+    const t0 = setTimeout(revisar, 8000);
+    void probarUnaVez();
+
+    return () => { vivo = false; clearInterval(id); clearTimeout(t0); };
   }, [usaQz]);
 
   /** Reconectar a mano: borra la memoria de «no está» y prueba de una. */
@@ -144,6 +198,9 @@ export function QzReconnectToast() {
        mirar —la computadora y el programa—, porque «no conecta» no le dice a
        nadie dónde pararse. */
     'sin-equipo': { bg: 'bg-slate-800', icon: <MonitorDown size={18} />, text: 'No encuentro la computadora de las impresoras. Revisá que esté encendida y que QZ Tray esté abierto.', conBoton: true },
+    /* La misma falla vista desde el mostrador, pero se arregla en otro lado: acá
+       la computadora está bien y es el navegador el que no deja pasar. */
+    'red-bloqueada': { bg: 'bg-slate-800', icon: <MonitorDown size={18} />, text: 'El navegador está bloqueando las impresoras. Tocá el candado al lado de la dirección y permití el acceso a la red local.', conBoton: true },
   } as Record<EstadoAviso, { bg: string; icon: React.ReactNode; text: string; conBoton: boolean }>)[toast.status];
 
   if (!cfg) return null;

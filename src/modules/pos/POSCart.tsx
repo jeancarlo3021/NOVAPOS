@@ -114,6 +114,20 @@ interface POSCartPanelProps {
   canCharge?: boolean;
   /** Cuando true, el carrito se expande para ocupar el área principal (modo lista). */
   expanded?: boolean;
+  /**
+   * OCUPAR TODO EL ANCHO, PERO CON EL FORMATO DE SIEMPRE.
+   *
+   * El cajón deslizable venía pidiendo `expanded`, que es lo único que había
+   * para decir «llená el espacio». Pero `expanded` es el formato LISTA: una
+   * TABLA con columnas —Producto, Disp., Cantidad, Precio, Total— metida en un
+   * panel de 384 px, con los encabezados encimados y los números cortados. Y
+   * de paso se llevaba el título «Carrito» con su contador y el resumen de la
+   * venta, que en el cajón son lo único que hay.
+   *
+   * `anchoLleno` dice solo lo del ancho. El formato se queda como el de la
+   * derecha, que es el que está hecho para una columna angosta.
+   */
+  anchoLleno?: boolean;
   /** El plan permite delivery: muestra el selector Mesa/Delivery. */
   deliveryEnabled?: boolean;
   /** Modo de venta actual. */
@@ -173,6 +187,7 @@ export const POSCartPanel: React.FC<POSCartPanelProps> = ({
   onSendKitchen,
   canCharge = true,
   expanded = false,
+  anchoLleno = false,
   deliveryEnabled = false,
   saleMode = 'mesa',
   onSaleModeChange,
@@ -226,14 +241,12 @@ export const POSCartPanel: React.FC<POSCartPanelProps> = ({
   const { compacta } = useCartDensity();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   /**
-   * Línea bajo el mouse: se ABRE para mostrar el nombre completo.
+   * Línea bajo el mouse o elegida: se RESALTA, y nada más.
    *
-   * El carrito es angosto y los nombres largos salían cortados («Coca Cola 2.5
-   * L Retorn…»), que es justo lo que hay que leer para confirmar que se marcó
-   * el producto correcto. Al pasar el mouse la línea se expande y se ve entero,
-   * con sus extras y su nota, sin tener que agrandar el panel ni cambiar de
-   * formato. Se abre TAMBIÉN la línea seleccionada: en pantalla táctil no hay
-   * mouse, y ahí se elige con el dedo o con las flechas.
+   * Antes también servía para ver el nombre completo, porque las líneas se
+   * truncaban («Coca Cola 2.5 L Retorn…») y había que tocarlas para leerlas.
+   * Ahora los nombres envuelven solos y la cuenta se lee entera sin tocar
+   * nada; el resaltado queda para saber en cuál línea está el teclado.
    */
   const [hoverId, setHoverId] = useState<string | null>(null);
   const lineaAbierta = (id: string) => hoverId === id || selectedId === id;
@@ -339,7 +352,10 @@ export const POSCartPanel: React.FC<POSCartPanelProps> = ({
   };
 
   return (
-    <div className={`flex flex-col bg-white ${expanded ? 'flex-1' : 'w-60 sm:w-72 lg:w-96 shrink-0 border-l-2 border-gray-200'}`}>
+    <div className={`flex flex-col bg-white ${
+      expanded ? 'flex-1'
+      : anchoLleno ? 'w-full flex-1 min-w-0'
+      : 'w-60 sm:w-72 lg:w-96 xl:w-[27rem] shrink-0 border-l-2 border-gray-200'}`}>
 
       {/* ── Header (oculto en formato lista para ganar espacio) ── */}
       {!expanded && (
@@ -439,9 +455,7 @@ export const POSCartPanel: React.FC<POSCartPanelProps> = ({
                     }`}>
                     <td className="px-3 py-1.5">
                       <div className="flex items-start gap-2 min-w-0">
-                        <span className={`font-bold text-gray-900 text-base ${
-                          lineaAbierta(item.product_id) ? 'whitespace-normal break-words' : 'truncate'
-                        }`}>{item.product.name}</span>
+                        <span className="font-bold text-gray-900 text-base whitespace-normal break-words">{item.product.name}</span>
                         {hasPromo && (
                           <span className="shrink-0 inline-flex items-center gap-0.5 text-[10px] bg-violet-100 text-violet-700 font-bold px-1.5 py-0.5 rounded">
                             <Tag size={9} />
@@ -484,15 +498,13 @@ export const POSCartPanel: React.FC<POSCartPanelProps> = ({
                       </div>
                       {/* Extras elegidos (ya incluidos en el precio unitario). */}
                       {item.modifiers && item.modifiers.length > 0 && (
-                        <p className={`text-xs text-violet-700 font-semibold pl-0.5 ${
-                          lineaAbierta(item.product_id) ? 'whitespace-normal break-words' : 'truncate'}`}>
+                        <p className="text-xs text-violet-700 font-semibold pl-0.5 whitespace-normal break-words">
                           + {item.modifiers.map(m => m.name).join(', ')}
                         </p>
                       )}
                       {/* Nota guardada, visible bajo el nombre. */}
                       {item.notes && !item.modifiers?.length && notingId !== item.product_id && (
-                        <p className={`text-xs text-amber-700 font-semibold pl-0.5 ${
-                          lineaAbierta(item.product_id) ? 'whitespace-normal break-words' : 'truncate'}`}>↳ {item.notes}</p>
+                        <p className="text-xs text-amber-700 font-semibold pl-0.5 whitespace-normal break-words">↳ {item.notes}</p>
                       )}
                       {notingId === item.product_id && (
                         <input
@@ -618,9 +630,7 @@ export const POSCartPanel: React.FC<POSCartPanelProps> = ({
                       {item.quantity}×
                     </span>
                   )}
-                  <span className={`flex-1 min-w-0 text-gray-900 font-bold leading-snug ${compacta ? 'text-sm' : 'text-base'} ${
-                    lineaAbierta(item.product_id) ? 'whitespace-normal break-words' : 'truncate'
-                  }`}>
+                  <span className={`flex-1 min-w-0 text-gray-900 font-bold leading-snug whitespace-normal break-words ${compacta ? 'text-sm' : 'text-base'}`}>
                     {item.product.name}
                     {hasPromo && (
                       <span className="ml-1 inline-flex items-center gap-0.5 text-[11px] bg-violet-100 text-violet-700 font-bold px-1 py-0.5 rounded align-middle">

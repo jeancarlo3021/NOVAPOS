@@ -329,7 +329,7 @@ export const CashCloseModal: React.FC<CashCloseModalProps> = ({ session, onSucce
      * de oficina o por depósito no pasó por esta gaveta y no se le reclama al
      * cajero.
      */
-    abonos: Array<{ tipo: 'apartado' | 'credito'; numero: string | null; cliente: string | null; method: string; amount: number; time: string; ligado?: boolean }>;
+    abonos: Array<{ tipo: 'apartado' | 'credito' | 'proforma'; numero: string | null; cliente: string | null; method: string; amount: number; time: string; ligado?: boolean }>;
     abonosTotal: number;
     /**
      * LAS VENTAS A CRÉDITO DEL TURNO, una por una.
@@ -400,7 +400,7 @@ export const CashCloseModal: React.FC<CashCloseModalProps> = ({ session, onSucce
         } catch { /* sin mapeo: se usa el id tal cual */ }
 
         let fallo: string | null = null;
-        const [invRes, movRes, abonosRes, cxcRes] = await Promise.all([
+        const [invRes, movRes, abonosRes, cxcRes, adelantosRes] = await Promise.all([
           apiFetch<{ invoices: any[]; source?: string }>(`/cash-sessions/${sessionId}/invoices`)
             .catch((e) => {
               fallo = e instanceof Error ? e.message : 'error de conexión';
@@ -415,6 +415,17 @@ export const CashCloseModal: React.FC<CashCloseModalProps> = ({ session, onSucce
           // Abonos de CUENTAS POR COBRAR cobrados con esta caja abierta.
           import('@/services/accountsReceivable/accountsReceivableService')
             .then(({ accountsReceivableService }) => accountsReceivableService.paymentsOfSession(sessionId))
+            .catch(() => [] as any[]),
+          /**
+           * ADELANTOS SOBRE COTIZACIONES.
+           *
+           * Es plata que entró al cajón sin factura —el cliente dejó algo para
+           * que le encarguen el repuesto— y sin esto el arqueo marcaba un
+           * sobrante que nadie podía explicar. Si falla, el cierre sigue: se
+           * avisa abajo como con las otras dos fuentes.
+           */
+          import('@/services/proformas/proformasService')
+            .then(({ proformasService }) => proformasService.paymentsOfSession(sessionId))
             .catch(() => [] as any[]),
         ]);
 
@@ -557,6 +568,12 @@ export const CashCloseModal: React.FC<CashCloseModalProps> = ({ session, onSucce
             /* `false` = no quedó ligado a la caja; entró porque lo cobró el
                mismo cajero en su turno. Se dice, no se esconde. */
             ligado: p.ligado !== false,
+          })),
+          ...(Array.isArray(adelantosRes) ? adelantosRes : []).map((p: any) => ({
+            tipo: 'proforma' as const,
+            numero: p.numero ?? null, cliente: p.cliente ?? null,
+            method: String(p.method ?? 'cash'), amount: Number(p.amount || 0),
+            time: String(p.created_at ?? ''),
           })),
         ].sort((a, b) => a.time.localeCompare(b.time));
         const abonosTotal = abonos.reduce((t, a) => t + a.amount, 0);
@@ -1192,7 +1209,7 @@ export const CashCloseModal: React.FC<CashCloseModalProps> = ({ session, onSucce
               `Por ${ETIQUETA_MEDIO_PAGO[d.method] ?? d.method} (${d.count})`, m(d.amount),
             ] as [string, string]),
             ...sys.abonos.map(a => [
-              `${a.tipo === 'credito' ? 'Crédito' : 'Apartado'} ${[a.numero, a.cliente].filter(Boolean).join(' · ')} · ${ETIQUETA_MEDIO_PAGO[a.method] ?? a.method}`.trim(),
+              `${a.tipo === 'credito' ? 'Crédito' : a.tipo === 'proforma' ? 'Cotización' : 'Apartado'} ${[a.numero, a.cliente].filter(Boolean).join(' · ')} · ${ETIQUETA_MEDIO_PAGO[a.method] ?? a.method}`.trim(),
               m(a.amount),
             ] as [string, string]),
             ['Total abonos', m(sys.abonosTotal)],
@@ -1543,8 +1560,9 @@ export const CashCloseModal: React.FC<CashCloseModalProps> = ({ session, onSucce
 
         {/* ── Abonos cobrados en el turno ──
             Plata que entró al cajón sin ser una venta: el apartado se factura
-            cuando el cliente retira, y la cuenta a crédito se facturó el día
-            del despacho. Ya está sumada en los totales por método de arriba, y
+            cuando el cliente retira, la cuenta a crédito se facturó el día del
+            despacho, y el adelanto de una cotización se factura cuando esa
+            cotización se pasa a venta. Ya está sumada en los totales por método de arriba, y
             se muestra acá para que el cajero sepa POR QUÉ el esperado subió:
             antes este dinero no aparecía en ninguna parte del cierre. */}
         {sys.abonos.length > 0 && (
@@ -1583,7 +1601,7 @@ export const CashCloseModal: React.FC<CashCloseModalProps> = ({ session, onSucce
                       ? 'bg-violet-50 text-violet-700 ring-1 ring-violet-300'
                       : 'bg-violet-50 text-violet-700'}`}>
                   {a.ligado === false && '• '}
-                  {a.tipo === 'credito' ? 'Crédito' : 'Apartado'}
+                  {a.tipo === 'credito' ? 'Crédito' : a.tipo === 'proforma' ? 'Cotización' : 'Apartado'}
                   {[a.numero, a.cliente].filter(Boolean).length > 0 && ` · ${[a.numero, a.cliente].filter(Boolean).join(' · ')}`}
                   {' · ₡'}{a.amount.toLocaleString()}
                   {` · ${ETIQUETA_MEDIO_PAGO[a.method] ?? a.method}`}

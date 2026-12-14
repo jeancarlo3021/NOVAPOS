@@ -5,6 +5,7 @@ import { Printer } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { posPrinterService, FE_RESOLUTION_FOOTER } from '@/services/pos/posPrinterService';
 import { useSettings } from '@/hooks/useSettings';
+import { ArticulosDePrueba, type LineaPrueba } from './components/ArticulosDePrueba';
 
 interface ReceiptConfig {
   paperWidth: number | 'a4' | 'carta';
@@ -130,9 +131,41 @@ export const ReceiptPreview: React.FC<Props> = ({ config }) => {
     return widths[config.paperWidth as keyof typeof widths] || 'w-80';
   };
 
-  const sub = 7000;
-  const tax = taxEnabled ? Math.round(sub * (taxPct / 100)) : 0;
+  /**
+   * LOS ARTÍCULOS DE PRUEBA: del inventario, no inventados.
+   *
+   * Vacío = el tiquete de muestra de siempre, que sirve para ver la forma del
+   * papel. Con productos elegidos, el tiquete pasa a mostrar precios y totales
+   * REALES, que es lo que permite contestar «¿le voy a cobrar bien?» antes de
+   * que lo conteste un cliente.
+   */
+  const [lineas, setLineas] = useState<LineaPrueba[]>([]);
+  const conProductos = lineas.length > 0;
+
+  /**
+   * El impuesto se suma POR PRODUCTO, con la tarifa de cada uno.
+   *
+   * El tiquete de muestra usaba una sola tarifa, la global de Configuración →
+   * General. Pero al vender, cada línea lleva la tarifa de SU producto, y los
+   * dos números no tienen por qué coincidir: un catálogo con artículos al 13%,
+   * al 1% y exentos daba acá un total que el papel nunca iba a imprimir. Con
+   * productos de verdad se calcula como se cobra.
+   */
+  const sub = conProductos
+    ? lineas.reduce((s, l) => s + l.unit_price * l.quantity, 0)
+    : 7000;
+  const tax = conProductos
+    ? Math.round(lineas.reduce((s, l) => s + l.unit_price * l.quantity * (l.iva_rate / 100), 0))
+    : (taxEnabled ? Math.round(sub * (taxPct / 100)) : 0);
   const total = sub + tax;
+  /** Para el renglón del impuesto: una tarifa sola si todas coinciden. */
+  const tarifaUnica = (() => {
+    if (!conProductos) return taxPct;
+    const t = [...new Set(lineas.map(l => l.iva_rate))];
+    return t.length === 1 ? t[0] : null;
+  })();
+  const money = (n: number) =>
+    Number(n).toLocaleString('es-CR', { maximumFractionDigits: 2 });
 
   return (
     <div className="space-y-6">
@@ -154,6 +187,14 @@ export const ReceiptPreview: React.FC<Props> = ({ config }) => {
         }`}>
           {printMsg.ok ? '✓ ' : '✕ '}{printMsg.text}
         </div>
+      )}
+
+      {user?.tenant_id && (
+        <ArticulosDePrueba
+          tenantId={user.tenant_id}
+          lineas={lineas}
+          onChange={setLineas}
+        />
       )}
 
       {/* Preview Container */}
@@ -254,31 +295,48 @@ export const ReceiptPreview: React.FC<Props> = ({ config }) => {
           {/* Items */}
           <div className="font-bold mb-1">ARTÍCULOS:</div>
           <div className="text-xs mb-2">
-            <div className="flex justify-between">
-              <span>Arroz con Pollo</span>
-              <span>₡5,500</span>
-            </div>
-            <div className="text-xs text-gray-600">1x ₡5,500</div>
-            <div className="flex justify-between mt-1">
-              <span>Refresco</span>
-              <span>₡1,500</span>
-            </div>
-            <div className="text-xs text-gray-600">1x ₡1,500</div>
+            {conProductos ? lineas.map(l => (
+              <div key={l.id} className="mb-1">
+                <div className="flex justify-between gap-2">
+                  <span className="min-w-0 break-words">{l.name}</span>
+                  <span className="shrink-0">₡{money(l.unit_price * l.quantity)}</span>
+                </div>
+                <div className="text-xs text-gray-600">
+                  {l.quantity}x ₡{money(l.unit_price)}
+                  {l.iva_rate > 0 ? ` (IVA ${l.iva_rate}%)` : ' (exento)'}
+                </div>
+              </div>
+            )) : (
+              <>
+                <div className="flex justify-between">
+                  <span>Arroz con Pollo</span>
+                  <span>₡5,500</span>
+                </div>
+                <div className="text-xs text-gray-600">1x ₡5,500</div>
+                <div className="flex justify-between mt-1">
+                  <span>Refresco</span>
+                  <span>₡1,500</span>
+                </div>
+                <div className="text-xs text-gray-600">1x ₡1,500</div>
+              </>
+            )}
           </div>
 
           <div className="border-b border-gray-300 mb-2" />
 
           {/* Totales - solo si hay impuesto */}
-          {tax > 0 && (
+          {(tax > 0 || conProductos) && (
             <>
               <div className="text-xs mb-1">
                 <div className="flex justify-between">
                   <span>Subtotal:</span>
-                  <span>₡{sub.toLocaleString()}</span>
+                  <span>₡{money(sub)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Impuesto ({taxPct}%):</span>
-                  <span>₡{tax.toLocaleString()}</span>
+                  <span>
+                    Impuesto{tarifaUnica !== null ? ` (${tarifaUnica}%)` : ' (varias tarifas)'}:
+                  </span>
+                  <span>₡{money(tax)}</span>
                 </div>
               </div>
               <div className="border-b border-gray-300 mb-2" />
@@ -286,7 +344,7 @@ export const ReceiptPreview: React.FC<Props> = ({ config }) => {
           )}
 
           <div className="text-center font-bold text-sm mb-2">
-            TOTAL: ₡{total.toLocaleString()}
+            TOTAL: ₡{money(total)}
           </div>
 
           {/* Método de Pago */}
@@ -335,6 +393,15 @@ export const ReceiptPreview: React.FC<Props> = ({ config }) => {
       </div>
 
       <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 space-y-2">
+        {conProductos ? (
+          <p className="text-blue-800 text-sm">
+            <strong>Artículos reales:</strong> el tiquete de arriba usa el precio guardado de
+            cada producto y <b>su propia tarifa</b>. Si el TOTAL no es el que esperás cobrar,
+            el problema está en el producto, no en el papel: lo más común es que el precio esté
+            guardado sin impuesto —el sistema se lo suma al vender— y la tarifa en cero, y
+            entonces se cobra un 11,5% menos de lo pensado.
+          </p>
+        ) : null}
         <p className="text-blue-800 text-sm">
           <strong>💡 Nota:</strong> Esta vista previa usa los datos reales de tu negocio configurados en <strong>Configuración → General</strong>. Si falta algún dato, actualízalo allí.
         </p>

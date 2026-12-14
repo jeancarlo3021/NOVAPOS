@@ -6,6 +6,7 @@ import { FichajeModal } from '@/modules/hr/fichaje/FichajeModal';
 import { useAuth } from '@/context/AuthContext';
 import { useTenantId } from '@/hooks/useTenant';
 import { useRolePermissions } from '@/hooks/useRolePermissions';
+import { rutaCajaActiva } from '@/hooks/useCaja';
 import type { PlanFeatures } from '@/context/AuthContext';
 import { qzConnect, qzIsConnected } from '@/services/pos/qzTrayService';
 import { GroupBranchesPanel } from './components/GroupBranchesPanel';
@@ -20,6 +21,42 @@ function greeting(name?: string) {
   const h = new Date().getHours();
   const saludo = h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches';
   return name ? `${saludo}, ${name.split(' ')[0]}` : saludo;
+}
+
+/**
+ * EL DESGLOSE POR MEDIO DE PAGO, CON LOS PAGOS MIXTOS BIEN REPARTIDOS.
+ *
+ * Misma regla que `/reports/sales` en el servidor, para que el tablero y el
+ * reporte no digan cosas distintas: si la factura trae `payments`, manda el
+ * reparto; si no, todo va al medio de la factura. La venta de ₡23.500 marcada
+ * «tarjeta» que fueron ₡10.000 en efectivo y ₡13.500 con tarjeta no puede
+ * sumar ₡23.500 a tarjeta: el cajón no cuadraría contra el cierre.
+ */
+function desgloseDeMedios(facturas: any[]): Record<string, number> {
+  const por: Record<string, number> = {};
+  for (const f of facturas) {
+    const reparto = Array.isArray(f?.payments) && f.payments.length > 0
+      ? (f.payments as Array<{ method?: string; amount?: number }>) : null;
+    if (reparto) {
+      for (const pg of reparto) {
+        const m = String(pg.method ?? 'cash');
+        por[m] = (por[m] ?? 0) + Number(pg.amount ?? 0);
+      }
+      /* Si el reparto no suma el total, la diferencia se le asigna al medio
+         principal en vez de desaparecer: perderla haría que el desglose no
+         sumara el ingreso del turno. */
+      const sumado = reparto.reduce((t, pg) => t + Number(pg.amount ?? 0), 0);
+      const resto = Math.round((Number(f.total ?? 0) - sumado) * 100) / 100;
+      if (Math.abs(resto) >= 0.01) {
+        const m = String(f.payment_method ?? 'cash') === 'mixed' ? 'cash' : String(f.payment_method ?? 'cash');
+        por[m] = (por[m] ?? 0) + resto;
+      }
+    } else {
+      const m = String(f?.payment_method ?? 'cash');
+      por[m] = (por[m] ?? 0) + Number(f?.total ?? 0);
+    }
+  }
+  return por;
 }
 
 interface QuickStats {
@@ -39,6 +76,13 @@ interface QuickStats {
   pendingPurchases: number;
   /** Pedidos que mandaron los clientes por su enlace y nadie ha atendido. */
   portalPendientes: number;
+  /**
+   * Contando por turno y SIN caja abierta.
+   *
+   * Hay que distinguirlo de «el turno va en ₡0»: un ₡0 sin explicación se lee
+   * como que el tablero se quedó pegado, y lo que pasa es que no hay turno.
+   */
+  turnoCerrado?: boolean;
 }
 
 // ── Tiles del menú principal — estilo Eleventa ─────────────────────────────
@@ -153,11 +197,30 @@ export const Dashboard = () => {
    * tiene sentido.
    */
   const [ventasSoloAdmin, setVentasSoloAdmin] = useState(false);
+  /**
+   * ¿EL NÚMERO DE ARRIBA ES DEL TURNO O DEL DÍA?
+   *
+   * «Ventas hoy» sumaba el día natural, así que el cajero de la tarde veía la
+   * plata del turno de la mañana —ya contada, firmada y guardada— y la leía
+   * como si fuera lo que tiene en la gaveta. Con el interruptor encendido el
+   * número cuenta solo la CAJA ABIERTA: arranca en ₡0 en cada apertura y
+   * vuelve a ₡0 al cerrar.
+   *
+   * `null` mientras no se sabe: con `false` por omisión el tablero alcanzaba a
+   * pintar el total del día antes de que llegara la configuración, que es
+   * justo el número que no se quiere mostrar.
+   */
+  const [ventasPorTurno, setVentasPorTurno] = useState<boolean | null>(null);
   useEffect(() => {
     let vivo = true;
     void apiFetch<any>('/settings/general')
-      .then(g => { if (vivo) setVentasSoloAdmin((g?.config ?? g)?.ventasSoloAdmin === true); })
-      .catch(() => { /* sin respuesta se deja como está: mostrar */ });
+      .then(g => {
+        if (!vivo) return;
+        const cfg = g?.config ?? g;
+        setVentasSoloAdmin(cfg?.ventasSoloAdmin === true);
+        setVentasPorTurno(cfg?.ventasPorTurno === true);
+      })
+      .catch(() => { if (vivo) setVentasPorTurno(false); /* sin respuesta: el día, como siempre */ });
     return () => { vivo = false; };
   }, []);
   const { tenantId } = useTenantId();
@@ -182,6 +245,9 @@ export const Dashboard = () => {
       setLoading(false);
       return;
     }
+    /* Todavía no se sabe si el número es del turno o del día: se espera. Pintar
+       el total del día «mientras tanto» es mostrarlo, aunque sea un segundo. */
+    if (ventasPorTurno === null) return;
     setLoading(true);
 
     // Fecha LOCAL de la máquina (NO UTC). Con toISOString, después de las ~18:00
@@ -230,7 +296,43 @@ export const Dashboard = () => {
     // respuesta vino como array (formato viejo), caemos al cálculo manual.
     let todayTotal = 0, todayCount = 0;
     let todayByMethod: Record<string, number> = {};
-    if (salesR.status === 'fulfilled' && salesR.value) {
+    /**
+     * POR TURNO: se cuenta la CAJA ABIERTA, no el día.
+     *
+     * Se lee de la caja y no del reporte del día porque el vínculo de cada
+     * venta con su turno es `cash_session_id`, y es lo mismo con lo que se arma
+     * el arqueo: así el número de arriba y el cierre dicen lo mismo. Sin caja
+     * abierta no hay turno que contar y queda en ₡0 —que es lo que se pidió:
+     * cerrado el turno, el siguiente arranca de cero—.
+     */
+    /* Vale para TODOS, dueño incluido: lo que se pidió es que al cerrar el
+       tablero quede en ₡0 para el turno siguiente, y el dueño también hace
+       turno. El día completo no se pierde —sigue en Reportes y en el cierre
+       del día—, lo que cambia es el número de arriba. */
+    const porTurno = ventasPorTurno === true;
+    let turnoCerrado = false;
+    if (porTurno) {
+      turnoCerrado = true;
+      try {
+        /* La MISMA pregunta que hace el POS, con la terminal de esta máquina:
+           sin ella contesta la caja del usuario y no la de la gaveta que tiene
+           enfrente, y el tablero contaría otro turno. Ver `rutaCajaActiva`. */
+        const activa = await apiFetch<any>(rutaCajaActiva(), {}, QUICK_TIMEOUT).catch(() => null);
+        const sid = activa?.id ?? activa?.session?.id ?? null;
+        if (sid) {
+          turnoCerrado = false;
+          const r = await apiFetch<any>(
+            `/cash-sessions/${sid}/invoices`, {}, QUICK_TIMEOUT).catch(() => null);
+          const facturas: any[] = Array.isArray(r) ? r : (r?.invoices ?? []);
+          /* La anulada no se cuenta: el reporte del día tampoco la cuenta, y si
+             acá se contara el tablero diría más de lo que hay en la gaveta. */
+          const vivas = facturas.filter(f => String(f?.status ?? '') !== 'cancelled');
+          todayCount = vivas.length;
+          todayTotal = vivas.reduce((t, f) => t + Number(f.total ?? 0), 0);
+          todayByMethod = desgloseDeMedios(vivas);
+        }
+      } catch { /* si la caja no responde, queda en ₡0 y se dice que está cerrada */ }
+    } else if (salesR.status === 'fulfilled' && salesR.value) {
       const v = salesR.value as any;
       if (!Array.isArray(v) && typeof v?.total_revenue === 'number') {
         todayTotal = Number(v.total_revenue) || 0;
@@ -277,9 +379,9 @@ export const Dashboard = () => {
       portalPendientes = (portalR.value as any[]).filter(o => o?.origen === 'cliente').length;
     }
 
-    setStats({ todayTotal, todayCount, todayByMethod, lowStockCount, overdueAP, pendingPurchases, portalPendientes });
+    setStats({ todayTotal, todayCount, todayByMethod, lowStockCount, overdueAP, pendingPurchases, portalPendientes, turnoCerrado });
     setLoading(false);
-  }, [tenantId, isSaasAdmin, hasFullInventory, pf.accounts_payable, pf.purchases, pf.customer_portal]);
+  }, [tenantId, isSaasAdmin, hasFullInventory, pf.accounts_payable, pf.purchases, pf.customer_portal, ventasPorTurno]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -637,7 +739,9 @@ export const Dashboard = () => {
             gaveta, y al cajero le sirve para su propio control. */}
         <div className="bg-white/15 rounded-2xl px-5 py-3 text-center min-w-32">
           <p className="text-xs text-emerald-100 font-semibold uppercase tracking-wider">
-            {ventasSoloAdmin && !isAdmin ? 'Facturas hoy' : 'Ventas hoy'}
+            {ventasSoloAdmin && !isAdmin
+              ? (ventasPorTurno ? 'Facturas del turno' : 'Facturas hoy')
+              : (ventasPorTurno ? 'Ventas del turno' : 'Ventas hoy')}
           </p>
           <p className="text-2xl sm:text-3xl font-black mt-0.5 tabular-nums">
             {loading ? '…'
@@ -647,6 +751,9 @@ export const Dashboard = () => {
           </p>
           <p className="text-xs text-emerald-200 mt-0.5">
             {loading ? ''
+              /* Con la caja cerrada se DICE, porque un ₡0 pelado se lee como un
+                 tablero pegado y lo que pasa es que no hay turno abierto. */
+              : stats?.turnoCerrado ? 'Caja cerrada — abrí caja para empezar el turno'
               : ventasSoloAdmin && !isAdmin
                 ? 'El monto lo ve el dueño'
                 : `${stats?.todayCount ?? 0} factura${stats?.todayCount !== 1 ? 's' : ''}`}

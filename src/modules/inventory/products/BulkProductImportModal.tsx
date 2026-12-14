@@ -82,6 +82,32 @@ const HEADER_ALIASES: Record<string, string> = {
   iva: 'iva_rate', impuesto: 'iva_rate', tarifa: 'iva_rate',
 };
 
+/**
+ * ENCABEZADOS QUE NO SON EXACTOS. Por esto se perdía el impuesto.
+ *
+ * `HEADER_ALIASES` compara el encabezado COMPLETO, y los sistemas de punto de
+ * venta no exportan nombres limpios: Loyverse manda la columna de impuesto como
+ *
+ *     impuesto - "Impuestos" (13%)
+ *
+ * que normalizado queda `impuesto_impuestos_13` y no coincide con `impuesto`.
+ * La columna se descartaba EN SILENCIO y cada fila se quedaba con el 13% por
+ * omisión. En un catálogo con tarifas mezcladas —canasta básica al 1%, al 2%—
+ * eso pone todo al 13% sin que nada lo advierta.
+ *
+ * Pasó de verdad: un negocio con 881 productos quedó entero al 13%.
+ *
+ * Estas reglas corren SOLO si la comparación exacta falló, y van por orden. El
+ * precio va PRIMERO a propósito: «precio con IVA» lleva «iva» adentro pero es
+ * la columna de precio, y tratarla como tarifa corre todo el catálogo.
+ */
+const HEADER_REGLAS: Array<[RegExp, string]> = [
+  [/^(precio|p_venta|pvp|venta)/, 'unit_price'],
+  [/^(costo|p_costo|coste|compra)/, 'cost_price'],
+  [/(^|_)(iva|impuesto|impuestos|tarifa|tasa)(_|$)/, 'iva_rate'],
+  [/(^|_)cabys(_|$)/, 'cabys_code'],
+];
+
 /** Deja el encabezado comparable: sin tildes, sin espacios raros, en minúscula. */
 function normalizeHeader(h: string): string {
   const clean = String(h ?? '')
@@ -90,7 +116,11 @@ function normalizeHeader(h: string): string {
     .trim().toLowerCase()
     .replace(/[^a-z0-9]+/g, '_')                  // espacios y signos → _
     .replace(/^_+|_+$/g, '');
-  return HEADER_ALIASES[clean] ?? clean;
+  const exacto = HEADER_ALIASES[clean];
+  if (exacto) return exacto;
+  if (HEADERS.includes(clean)) return clean;       // ya venía con el nombre del sistema
+  for (const [re, campo] of HEADER_REGLAS) if (re.test(clean)) return campo;
+  return clean;
 }
 
 /** Limpia una celda: espacios normales, duros y comillas sueltas de Excel. */
@@ -175,6 +205,49 @@ function num(v: string | undefined, def?: number): number | undefined {
   s = s.replace(/[^\d.\-]/g, '');
   const n = parseFloat(s);
   return isNaN(n) ? def : n;
+}
+
+/**
+ * LA TARIFA CUANDO LA COLUMNA ES UNA MARCA, NO UN NÚMERO.
+ *
+ * Loyverse —y otros— no exportan el porcentaje en la celda: exportan si el
+ * producto lleva impuesto o no, y el porcentaje va en el NOMBRE de la columna:
+ *
+ *     encabezado:  impuesto - "Impuestos" (13%)
+ *     celdas:      Y / N
+ *
+ * Con `num()` a secas, «Y» y «N» devuelven lo mismo —nada— y las dos filas
+ * caían al 13% por omisión. O sea que un producto EXENTO quedaba gravado al
+ * 13%, en silencio, y el negocio empezaba a cobrarle impuesto a algo que no lo
+ * lleva. Al revés de lo que uno esperaría, la marca que dice «no» era la que
+ * salía peor.
+ *
+ * Así que: si la celda es una marca, manda la marca —«no» es 0— y el
+ * porcentaje se saca del encabezado. Si la celda es un número, manda el número,
+ * que es el caso de las plantillas propias.
+ */
+const MARCA_SI = ['y', 's', 'si', 'sí', 'yes', 'true', 'x', 'v'];
+const MARCA_NO = ['n', 'no', 'false', '-'];
+
+export function tarifaDeCelda(
+  celda: string | undefined, encabezado: string | undefined, porOmision = 13,
+): number {
+  const bruto = String(celda ?? '').trim().toLowerCase();
+  /* El porcentaje que anuncia el encabezado: «(13%)», «IVA 1%», «Impuesto 2 %». */
+  const delEncabezado = (() => {
+    const m = String(encabezado ?? '').match(/(\d{1,2}(?:[.,]\d+)?)\s*%/);
+    const v = m ? Number(String(m[1]).replace(',', '.')) : NaN;
+    return Number.isFinite(v) && v >= 0 && v <= 100 ? v : null;
+  })();
+
+  if (MARCA_NO.includes(bruto)) return 0;
+  if (MARCA_SI.includes(bruto)) return delEncabezado ?? porOmision;
+
+  const n = num(bruto);
+  if (n !== undefined && n >= 0 && n <= 100) return n;
+  /* Celda vacía o ilegible: si el encabezado anuncia una tarifa, esa; si no, la
+     de siempre. No se inventa un 0: exonerar por error es peor que gravar. */
+  return delEncabezado ?? porOmision;
 }
 
 export const BulkProductImportModal: React.FC<Props> = ({ tenantId, onClose, onDone, adminMode }) => {
@@ -353,6 +426,10 @@ export const BulkProductImportModal: React.FC<Props> = ({ tenantId, onClose, onD
           error: `${file.name}: faltan columnas obligatorias (${missing.join(', ')}). Usá la plantilla.` };
       }
 
+      /* El encabezado CRUDO de la columna de impuesto: ahí viene el porcentaje
+         cuando las celdas son marcas Y/N. Ver `tarifaDeCelda`. */
+      const crudoIva = idx('iva_rate') >= 0 ? String(grid[0][idx('iva_rate')] ?? '') : '';
+
       const parsed: ParsedRow[] = dataRows.map((r, i) => {
         const name = (r[idx('name')] ?? '').trim();
         const price = num(r[idx('unit_price')]);
@@ -374,7 +451,7 @@ export const BulkProductImportModal: React.FC<Props> = ({ tenantId, onClose, onD
           category:         idx('category') >= 0 ? (r[idx('category')] ?? '').trim() || undefined : undefined,
           unit_type:        idx('unit_type') >= 0 ? (r[idx('unit_type')] ?? '').trim() || undefined : undefined,
           cabys_code:       (r[idx('cabys_code')] ?? '').trim() || undefined,
-          iva_rate:         num(r[idx('iva_rate')]) ?? 13,
+          iva_rate:         tarifaDeCelda(r[idx('iva_rate')], crudoIva),
         };
 
         // ── Rescate de columnas corridas ──────────────────────────────────

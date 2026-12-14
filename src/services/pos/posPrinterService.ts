@@ -270,6 +270,29 @@ export function aperturaAutomatica(cfg: { openDrawer?: boolean } | null | undefi
   return (cfg as any)?.openDrawer !== false;
 }
 
+/**
+ * ¿ESTE COBRO ABRE LA GAVETA?
+ *
+ * La decisión estaba ESCRITA ADENTRO de `generateESCPOS`, donde el pulso viaja
+ * pegado al tiquete. Eso dejaba sin gaveta a todo cobro que no pasa por ahí,
+ * aunque el equipo tenga el canal crudo abierto y la impresora con el cajón
+ * colgando: el negocio que imprime en HOJA (A4 o carta) y el que tiene una
+ * PLANTILLA de tiquete diseñada —los dos salen por otra puerta y volvían
+ * antes de llegar al pulso—. El cajero cobraba en efectivo y abría con llave.
+ *
+ * Acá está una sola vez; cada camino la consulta y manda el pulso como pueda.
+ */
+export function debeAbrirGaveta(
+  r: { esReimpresion?: boolean; voidNotice?: boolean; paymentMethod?: string;
+       paymentMethodId?: string; payments?: Array<{ method?: string; amount?: number }> | null },
+  cfg: { openDrawer?: boolean } | null | undefined,
+): boolean {
+  return aperturaAutomatica(cfg)
+    && !r?.esReimpresion
+    && !r?.voidNotice
+    && cobroConEfectivo(r as any);
+}
+
 export function cobroConEfectivo(r: {
   paymentMethod?: string;
   paymentMethodId?: string;
@@ -279,7 +302,10 @@ export function cobroConEfectivo(r: {
   if (pays.length > 0) {
     return pays.some(p => String(p?.method ?? '') === 'cash' && Number(p?.amount || 0) > 0);
   }
-  const m = String(r?.paymentMethodId ?? r?.paymentMethod ?? '').trim().toLowerCase();
+  /* `||` y no `??`: un `paymentMethodId: ''` —la pantalla que arma el tiquete
+     sin medio de pago— no es «no hay dato», es un dato vacío, y con `??` se
+     quedaba ahí en vez de caer a la etiqueta impresa. */
+  const m = String(r?.paymentMethodId || r?.paymentMethod || '').trim().toLowerCase();
   if (!m) return false;
   if (m === 'cash' || m.startsWith('efectivo')) return true;
   /* Mixto SIN desglose: no se puede saber qué entró, y acá sí se abre. Es el
@@ -872,8 +898,30 @@ export class POSPrinterService {
   async qzConfigurado(tenantId: string): Promise<boolean> {
     try {
       const cfg = await this.loadReceiptConfig(tenantId);
-      if (cfg.printerType === 'qztray') return true;
-      /* O tiene estaciones que no son Bluetooth: esas salen por QZ. */
+      /**
+       * EL TIPO CONFIGURADO MANDA. Igual que en `bluetoothStatus` y que en el
+       * propio `printReceipt`.
+       *
+       * Acá se devolvía `true` por tener CUALQUIER estación activa que no fuera
+       * Bluetooth, sin mirar el tipo. Y la estación es un residuo muy común: se
+       * prueba QZ un día, no gusta, se pasa a navegador o a Bluetooth, y la fila
+       * de la estación queda en la configuración para siempre.
+       *
+       * El resultado era el aviso «No encuentro la computadora de las
+       * impresoras» cada cinco segundos, con un botón «Reconectar» que no podía
+       * funcionar —en esa máquina no hay QZ Tray y no tiene por qué haberlo—, en
+       * negocios que imprimen perfecto. Y a dos de ellos, que imprimen por
+       * BLUETOOTH, se les decía que encendieran una computadora que no existe.
+       * Medido en producción: cuatro negocios reales en ese estado.
+       *
+       * `thermal` sí entra: `printReceipt` manda la térmica por QZ (ver el corte
+       * `printerType === 'qztray' || printerType === 'thermal'`). Antes faltaba,
+       * así que esos negocios tenían el problema inverso —QZ caído y ni un
+       * aviso—, aunque hoy no haya ninguno así.
+       */
+      if (cfg.printerType === 'qztray' || cfg.printerType === 'thermal') return true;
+      if (cfg.printerType === 'browser' || cfg.printerType === 'bluetooth') return false;
+      /* Solo si se perdió el tipo se adivina por las estaciones. */
       return (cfg.printers ?? []).some(
         (p: any) => p.is_active && p.connection !== 'bluetooth');
     } catch { return false; }
@@ -1193,6 +1241,10 @@ export class POSPrinterService {
     // Hoja (A4 o carta): impresora normal → HTML por navegador, no ESC/POS.
     if (formatoHoja(cfg)) {
       for (let i = 0; i < copies; i++) await this.printBrowser(receiptData, cfg);
+      /* La hoja sale por el diálogo del navegador, que no manda bytes crudos:
+         el pulso del cajón hay que mandarlo aparte. Si el equipo no tiene canal
+         (impresión por navegador y nada más) devuelve false y no pasa nada. */
+      if (debeAbrirGaveta(receiptData as any, cfg as any)) void this.mandarPulso(cfg, true);
       return;
     }
 
@@ -1359,6 +1411,10 @@ export class POSPrinterService {
         /* El alto va en 0: QZ lo resuelve con el contenido. Declararle un alto
            fijo a un tiquete de largo variable lo corta o deja papel en blanco. */
         await qzPrintHTML(nombre, html, { widthMm: anchoMM, heightMm: 0, copies: copias });
+        /* La plantilla se manda rasterizada, no en ESC/POS, así que el pulso no
+           va adentro del trabajo: se manda aparte por el mismo QZ, que acá ya
+           está conectado. */
+        if (debeAbrirGaveta(receiptData as any, config as any)) void this.mandarPulso(config, true);
         return;
       }
       /* Sin impresora nombrada no se puede rasterizar a una en particular: se
@@ -1470,7 +1526,9 @@ export class POSPrinterService {
      */
     reservations_by_method?: Array<{ method: string; amount: number; count: number }>;
     /** Detalle de cada abono: sin esto, el total no se puede revisar contra nada. */
-    reservations?: Array<{ tipo?: 'apartado' | 'credito'; numero?: string | null; cliente?: string | null; method: string; amount: number; time?: string }>;
+    /* `proforma` = adelanto sobre una cotización (migración 171): plata que
+       entró sin factura, igual que el abono de un apartado. */
+    reservations?: Array<{ tipo?: 'apartado' | 'credito' | 'proforma'; numero?: string | null; cliente?: string | null; method: string; amount: number; time?: string }>;
     /** Detalle de las ventas del turno (para cotejar el arqueo una por una). */
     sales?: Array<{ number: string; time: string; method: string; total: number; kind?: string }>;
     /**
@@ -1618,7 +1676,7 @@ export class POSPrinterService {
           // se revisa en apartados y un crédito en cuentas por cobrar.
           ...(report.reservations ?? []).map(a => ({
             t: 'row' as const,
-            a: `   ${a.tipo === 'credito' ? 'Crédito' : 'Apartado'} ${[a.numero, a.cliente].filter(Boolean).join(' · ')}`.trimEnd(),
+            a: `   ${a.tipo === 'credito' ? 'Crédito' : a.tipo === 'proforma' ? 'Cotización' : 'Apartado'} ${[a.numero, a.cliente].filter(Boolean).join(' · ')}`.trimEnd(),
             b: `${this.etiquetaCortaMedio(a.method)} ${money(a.amount)}`,
           })),
         ] : []),
@@ -2221,7 +2279,7 @@ export class POSPrinterService {
        */
       for (const a of report.reservations ?? []) {
         const quien = [a.numero, a.cliente].filter(Boolean).join(' ');
-        const que = a.tipo === 'credito' ? 'Cred.' : 'Apart.';
+        const que = a.tipo === 'credito' ? 'Cred.' : a.tipo === 'proforma' ? 'Cotiz.' : 'Apart.';
         row(`  ${que} ${quien}`.trimEnd().slice(0, charWidth - 12), `${this.etiquetaCortaMedio(a.method)} ${fmt(a.amount)}`);
       }
     }
@@ -2496,7 +2554,7 @@ export class POSPrinterService {
     ${(report.reservations_count ?? 0) > 0 ? `<tr><td>Abonos cobrados:<br><span style="font-size:11px">(incluidos arriba)</span>${
       (report.reservations_by_method ?? []).map((d: any) => `<br><span style="font-size:11px">· por ${this.etiquetaCortaMedio(d.method)} (${d.count}): ${fmt(d.amount)}</span>`).join('')
     }</td><td style="text-align:right">${report.reservations_count} · ${fmt(report.reservations_total ?? 0)}</td></tr>` : ''}
-    ${(report.reservations ?? []).map((a: any) => `<tr><td style="font-size:11px;padding-left:8px">${`${a.tipo === 'credito' ? 'Crédito' : 'Apartado'} ${[a.numero, a.cliente].filter(Boolean).join(' · ')}`.trim()}</td><td style="text-align:right;font-size:11px">${this.etiquetaCortaMedio(a.method)} ${fmt(a.amount)}</td></tr>`).join('')}
+    ${(report.reservations ?? []).map((a: any) => `<tr><td style="font-size:11px;padding-left:8px">${`${a.tipo === 'credito' ? 'Crédito' : a.tipo === 'proforma' ? 'Cotización' : 'Apartado'} ${[a.numero, a.cliente].filter(Boolean).join(' · ')}`.trim()}</td><td style="text-align:right;font-size:11px">${this.etiquetaCortaMedio(a.method)} ${fmt(a.amount)}</td></tr>`).join('')}
   </table>
 
   ${(report.voids ?? []).length > 0 ? `
@@ -4520,10 +4578,7 @@ ${isA4 ? '' : `<script>
      * anulación. Ninguno de los dos es un cobro, y el tiquete de la mañana
      * reimpreso dejaría la plata a la vista sin que nadie esté cobrando.
      */
-    const abrirCajon = aperturaAutomatica(cfg as any)
-      && !receiptData.esReimpresion
-      && !receiptData.voidNotice
-      && cobroConEfectivo(receiptData as any);
+    const abrirCajon = debeAbrirGaveta(receiptData as any, cfg as any);
     if (abrirCajon) {
       push(0x1B, 0x70, 0x00, 0x19, 0xFA);
     }
@@ -4818,8 +4873,24 @@ ${isA4 ? '' : `<script>
          opción apagaba las dos cosas, así que quien no quería que se abriera
          sola se quedaba también sin poder abrirla. */
       if (opciones?.automatico && !aperturaAutomatica(cfg as any)) return false;
+      return await this.mandarPulso(cfg, !!opciones?.sinConectar);
+    } catch (e) {
+      console.warn('[drawer] no se pudo abrir la caja:', e);
+      return false;
+    }
+  }
+
+  /**
+   * El pulso, con la configuración YA cargada.
+   *
+   * Separado de `openCashDrawer` porque los caminos de impresión que no mandan
+   * ESC/POS —la hoja y la plantilla de tiquete— ya tienen la configuración en
+   * la mano y no siempre el `tenant_id`: volver a pedirla por el id era la
+   * razón por la que esos caminos no podían mandar el pulso.
+   */
+  private async mandarPulso(cfg: ReceiptConfig, sinConectar: boolean): Promise<boolean> {
+    try {
       const bytes = new Uint8Array([0x1B, 0x70, 0x00, 0x19, 0xFA]);
-      const sinConectar = !!opciones?.sinConectar;
 
       // QZ Tray / térmica: por el mismo canal crudo del recibo.
       if (cfg.printerType === 'qztray' || cfg.printerType === 'thermal') {

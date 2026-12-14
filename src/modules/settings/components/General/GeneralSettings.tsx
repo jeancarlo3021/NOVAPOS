@@ -62,6 +62,7 @@ const DEFAULTS = {
    * quien escribió el programa—.
    */
   ventasSoloAdmin: false,
+  ventasPorTurno: false,
   close_report_emails: '',
   // Régimen simplificado: imprime "Autorizado mediante oficio 1197" al pie.
   // Solo aplica si NO se emite Facturación Electrónica.
@@ -645,6 +646,54 @@ export const GeneralSettings: React.FC = () => {
                 <span
                   className={`pointer-events-none inline-block h-6 w-6 rounded-full bg-white shadow-md transform transition-transform duration-200 ${
                     formData.ventasSoloAdmin === true ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/**
+          * ¿EL TABLERO CUENTA EL DÍA O EL TURNO?
+          *
+          * «Ventas hoy» suma el día natural, así que el cajero que entra a las
+          * 2 de la tarde ve arriba la plata del turno de la mañana —que ya se
+          * contó, se firmó y se guardó— y la lee como si fuera lo que tiene en
+          * la gaveta. Con esto el número arranca en ₡0 en cada apertura de caja
+          * y cuenta solo el turno abierto; al cerrar vuelve a ₡0.
+          *
+          * No cambia los reportes: el día entero sigue entero en Reportes y en
+          * el cierre del día. Esto es el número de arriba del tablero, que es
+          * el que el cajero mira para saber cómo va SU turno.
+          */}
+        <div className="border-t border-gray-100 pt-5">
+          <div className="border border-gray-200 rounded-xl p-4">
+            <div className="flex items-center justify-between">
+              <div className="pr-3">
+                <p className="text-sm font-semibold text-gray-800">Las ventas del tablero son del turno</p>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  {formData.ventasPorTurno === true
+                    ? 'Cuenta solo la caja abierta: al cerrar, el tablero vuelve a ₡0'
+                    : 'Apagado — el tablero suma todo el día natural, de 00:00 a 23:59'}
+                </p>
+                <p className="text-[11px] text-blue-600 mt-1">
+                  ℹ Sirve donde se turnan dos cajeros: cada uno ve lo de su turno y no la plata
+                  del anterior. Con la caja cerrada el tablero muestra ₡0 y lo dice. Los reportes
+                  y el cierre del día no cambian: ahí el día sigue completo.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFormData(prev => ({
+                  ...prev, ventasPorTurno: prev.ventasPorTurno !== true,
+                }))}
+                className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none ${
+                  formData.ventasPorTurno === true ? 'bg-emerald-500' : 'bg-gray-300'
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-6 w-6 rounded-full bg-white shadow-md transform transition-transform duration-200 ${
+                    formData.ventasPorTurno === true ? 'translate-x-5' : 'translate-x-0'
                   }`}
                 />
               </button>
