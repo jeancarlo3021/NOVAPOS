@@ -823,25 +823,53 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         subscription: Array.isArray(raw.subscription) ? raw.subscription[0] ?? null : raw.subscription ?? null,
       });
 
-      // ── 1. Intento usar la nueva RPC `my_tenants` (multi-empresa real
-      //    vía user_tenants). Devuelve todos los tenants accesibles para el
-      //    user actual, sin importar si es owner directo o staff invitado.
+      // ── 1. Los negocios a los que el usuario tiene acceso salen de DOS
+      //    lugares, y hay que juntar los dos. `my_tenants` (sobre
+      //    `user_tenants`) trae donde lo invitaron; `tenants.owner_id` trae
+      //    los que son de él.
+      //
+      //    Esto antes era «uno O el otro»: si la función devolvía aunque
+      //    fuera una fila, lo de `owner_id` ni se consultaba. Y el negocio
+      //    propio NO tiene por qué tener fila en `user_tenants` —se crea sin
+      //    ella—, así que al contador que lleva la cartera de sus clientes le
+      //    aparecían los cuatro clientes y el suyo no, que es justamente con
+      //    el que factura. Quedaba trabado en el negocio de otra persona, sin
+      //    forma de cambiarse al propio desde el selector.
+      //
+      //    Las dos consultas viajan juntas; `misTenants` ya venía en vuelo.
+      const ownedPromise = supabase
+        .from('tenants')
+        .select(TENANT_SELECT)
+        .eq('owner_id', userId);
+
       let allTenants: Tenant[] = [];
+      let invitados: Tenant[] = [];
       try {
-        const { data: mt, error: mtErr } = await (misTenants ?? supabase.rpc('my_tenants'));
-        if (!mtErr && Array.isArray(mt) && mt.length > 0) {
+        const [mtRes, ownedRes] = await Promise.all([
+          (misTenants ?? supabase.rpc('my_tenants')) as PromiseLike<any>,
+          ownedPromise,
+        ]);
+        const mt = mtRes?.data;
+        if (!mtRes?.error && Array.isArray(mt) && mt.length > 0) {
           // Hidratar con la info completa (subscription + plan)
           const ids = mt.map((r: any) => r.tenant_id);
           const { data: full } = await supabase
             .from('tenants')
             .select(TENANT_SELECT)
             .in('id', ids);
-          allTenants = (full ?? []).map(toTenant);
+          invitados = (full ?? []).map(toTenant);
         }
-      } catch { /* RPC no existe aún o falló — sigo al fallback */ }
+        const propios = (ownedRes?.data ?? []).map(toTenant);
 
-      // ── 2. Fallback al método viejo (owner_id) si la RPC no respondió.
-      if (allTenants.length === 0) {
+        // Unidos y sin repetidos. Los propios primero: si alguien es dueño de
+        // un negocio y además está invitado a él, la fila que manda es la suya.
+        const porId = new Map<string, Tenant>();
+        for (const t of [...propios, ...invitados]) if (t?.id) porId.set(t.id, porId.get(t.id) ?? t);
+        allTenants = [...porId.values()];
+      } catch {
+        /* La función no existe todavía o falló: quedan al menos los propios.
+           Se vuelve a preguntar en vez de reusar `ownedPromise`, porque la
+           promesa anterior puede ser justamente la que reventó. */
         const { data: ownedTenants } = await supabase
           .from('tenants')
           .select(TENANT_SELECT)
