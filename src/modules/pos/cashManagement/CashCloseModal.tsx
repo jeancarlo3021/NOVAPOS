@@ -1032,7 +1032,12 @@ export const CashCloseModal: React.FC<CashCloseModalProps> = ({ session, onSucce
           opened_at: (parseServerDate((session as any).opening_date ?? session.opened_at ?? session.created_at)
             ?? new Date()).toISOString(),
           closed_at: closeData.closed_at,
-          cashier_name: user?.email,
+          /* El NOMBRE, no el correo. Este papel se firma: abajo dice «Cajero»
+             con una raya al lado, y ahí aparecía «fulano852@gmail.com». El
+             mismo orden que usa el tiquete de venta —alias, nombre, y el
+             correo solo si no hay ninguno—, así quien firma y quien recibe
+             leen a la misma persona. */
+          cashier_name: user?.ticket_alias || user?.full_name || user?.email,
           opening_amount: openingAmount,
           // Dólares en efectivo: apertura + recibidos − vuelto = esperado, vs contado.
           opening_usd: Number((session as any).opening_usd ?? 0),
