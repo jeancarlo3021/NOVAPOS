@@ -205,7 +205,21 @@ export const invoicesService = {
         // ticket y los reportes muestran la misma hora que el cajero ve).
         issued_at: localNowISO(),
       }),
-    });
+    },
+    /**
+     * DOCE SEGUNDOS, no veinte.
+     *
+     * El corte por omisión es de 20 s, y ese tiempo lo esperaba el CAJERO con
+     * el cliente enfrente: con la red mala pero viva, `navigator.onLine` dice
+     * que hay internet, así que el cobro no se iba a la cola —se quedaba
+     * esperando—. Pasado este tiempo, quien llama lo lee como error de red y
+     * manda la venta a la cola: el tiquete sale y la caja sigue.
+     *
+     * Cortar antes es seguro porque la venta viaja con `offline_id`: si la
+     * petición sí llegó, la subida posterior reconoce la marca y devuelve la
+     * factura que ya existe en vez de cobrar dos veces.
+     */
+    12000);
 
     // Registrar movimiento de caja — en pago mixto solo entra la porción efectivo.
     // Las porciones de tarjeta/SINPE no afectan el efectivo en caja.

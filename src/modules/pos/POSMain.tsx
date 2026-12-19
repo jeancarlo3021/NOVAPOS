@@ -40,7 +40,7 @@ import {
   computeSegundaUnidad,
 } from '@/services/promotions/promotionsService';
 import { invoicesService, localNowISO } from '@/services/invoice/invoiceService';
-import { posOfflineService, OfflineInvoicePayload, generateInvoiceNumber } from '@/services/pos/posOfflineService';
+import { posOfflineService, OfflineInvoicePayload } from '@/services/pos/posOfflineService';
 import { posPrinterService, cobroConEfectivo } from '@/services/pos/posPrinterService';
 import { apiFetch } from '@/lib/api';
 import { cashTotal } from '@/utils/priceUtils';
@@ -1924,11 +1924,33 @@ export const POSMain = () => {
     const customerEmailSnapshot = selectedCustomer?.email ?? undefined;
     const offlineCustomer = customerName.trim() || undefined;
 
+    /**
+     * LA MARCA DE ESTA VENTA, una sola para los dos caminos.
+     *
+     * Se genera ANTES de intentar el cobro en línea y viaja con él como
+     * `offline_id`. Si ese intento falla por red —y lo más traicionero es que
+     * venza el tiempo de espera con la factura YA creada en el servidor— la
+     * venta se encola con esta MISMA marca. Al subirla, el servidor la reconoce
+     * y devuelve la factura que ya existe en vez de crear una segunda: la venta
+     * existe una sola vez, pase lo que pase con la red.
+     *
+     * Antes, el intento en línea iba sin marca y la cola generaba la suya: la
+     * misma venta cobrada dos veces, el inventario descontado dos veces y un
+     * cierre con plata que nadie recibió.
+     */
+    const ventaId = (() => {
+      try {
+        if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
+      } catch { /* navegador viejo */ }
+      return `off-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    })();
+
     // ── Helper: guardar la venta OFFLINE (cola) + imprimir. Se usa en la rama sin
     // conexión Y como FALLBACK cuando el cobro online falla por RED (backend caído/
     // timeout) — así SIEMPRE imprime y NUNCA se pierde la venta. ────────────────
     const doOfflineSale = async () => {
       const invoiceNumber = await posOfflineService.queueInvoice({
+        id: ventaId,
         tenantId,
         sessionId: currentSession.id,
         cartItems: cartItemsNetos,
@@ -2008,8 +2030,6 @@ export const POSMain = () => {
       if (isOnline) {
        try {
         // ── Online: create invoice directly ──────────────────────────────────
-        // Generar número con formato 000000 (sin fecha, solo consecutivo)
-        const invNum = generateInvoiceNumber();
         const invoice = await invoicesService.createInvoice(
           tenantId,
           currentSession.id,
@@ -2026,7 +2046,13 @@ export const POSMain = () => {
           data.amountReceived,
           data.change,
           data.voucherNumber,
-          invNum,
+          /* EL NÚMERO LO PONE EL SERVIDOR en una venta en línea. Se mandaba
+             `invNum` y el servidor lo ignoraba… mientras la venta no llevara
+             `offline_id`. Ahora lo lleva —es lo que frena el doble cobro— y
+             mandarlo haría que el servidor aceptara el número propuesto por
+             esta tablet: dos cajas con el contador local desfasado se pisarían
+             el consecutivo. */
+          undefined,
           activeCashier?.id ?? null,
           activeCashier?.full_name ?? null,
           data.payments ?? null,
@@ -2037,6 +2063,7 @@ export const POSMain = () => {
             deliveryNet: data.isDelivery ? Math.round(total * (1 - (data.deliveryCommissionPct ?? 0) / 100)) : undefined,
             deliveryPerson: reparto?.repartidor ?? undefined,
             deliveryZone: reparto?.zona ?? undefined },
+          ventaId,   // la marca contra el doble cobro (ver arriba)
         );
 
         // Limpiar UI INMEDIATAMENTE — resetActive vacía cart + cliente del tab

@@ -275,12 +275,24 @@ function notifyPendingChanged() {
   } catch { /* SSR-safe */ }
 }
 
-async function queueInvoice(payload: Omit<OfflineInvoicePayload, 'id' | 'invoiceNumber' | 'timestamp' | 'synced' | 'retries'>): Promise<string> {
+/**
+ * Guarda la venta en la cola.
+ *
+ * EL `id` SE PUEDE MANDAR DE AFUERA, y eso es lo que impide el doble cobro
+ * cuando la venta se encola DESPUÉS de haberla intentado en línea. Ese id viaja
+ * al servidor como `offline_id`: si el intento en línea sí llegó —se cortó la
+ * respuesta, venció el tiempo de espera— el servidor reconoce la marca y
+ * devuelve la factura que ya existe en vez de crear una segunda.
+ */
+async function queueInvoice(
+  payload: Omit<OfflineInvoicePayload, 'id' | 'invoiceNumber' | 'timestamp' | 'synced' | 'retries'>
+    & { id?: string },
+): Promise<string> {
   const db = await openDB();
   const invoiceNumber = generateOfflineInvoiceNumber();
   const invoice: OfflineInvoicePayload = {
     ...payload,
-    id: generateUUID(),
+    id: payload.id ?? generateUUID(),
     invoiceNumber,
     timestamp: Date.now(),
     synced: 0,

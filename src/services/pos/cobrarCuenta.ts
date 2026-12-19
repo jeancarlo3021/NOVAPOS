@@ -325,9 +325,28 @@ export async function cobrarCuenta(p: ParamsCobro): Promise<ResultadoCobro> {
     return 'La venta se cobró. La mesa se está liberando: si sigue en rojo en un minuto, avisá.';
   };
 
+  /**
+   * LA MARCA DE ESTA VENTA, una sola para los dos caminos.
+   *
+   * Viaja con el intento en línea como `offline_id` y, si ese intento falla por
+   * red, con la venta que se encola. Al subirla, el servidor reconoce la marca
+   * y devuelve la factura que ya existe en vez de crear una segunda.
+   *
+   * Hace falta para el caso que `yaFacturada` no cubre: que venza el tiempo de
+   * espera con la factura YA creada en el servidor. Ahí nadie en la tablet sabe
+   * si entró o no, y sin esta marca la cola la subía otra vez.
+   */
+  const ventaId = (() => {
+    try {
+      if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
+    } catch { /* navegador viejo */ }
+    return `off-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  })();
+
   /** Sin conexión: la venta va a la cola y se sube al reconectar. */
   const cobrarEnCola = async (): Promise<ResultadoCobro> => {
     const invoiceNumber = await posOfflineService.queueInvoice({
+      id: ventaId,
       tenantId, sessionId,
       cartItems: carrito,
       subtotal, taxAmount, total,
@@ -392,12 +411,17 @@ export async function cobrarCuenta(p: ParamsCobro): Promise<ResultadoCobro> {
       pago.amountReceived,
       pago.change,
       pago.voucherNumber,
-      invNum,
+      /* El número lo pone el SERVIDOR en una venta en línea: ahora que la venta
+         lleva `offline_id`, mandar el número propuesto haría que el servidor lo
+         aceptara, y dos cajas con el contador local desfasado se pisarían el
+         consecutivo. */
+      undefined,
       cajeroId, cajeroNombre,
       pago.payments ?? null,
       documentType,
       clienteId ?? null,
       monedaInfo,
+      ventaId,   // la marca contra el doble cobro (ver arriba)
     );
 
     const numero = (invoice as any)?.invoice_number ?? invNum;
