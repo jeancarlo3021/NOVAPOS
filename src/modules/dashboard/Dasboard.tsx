@@ -42,25 +42,72 @@ interface QuickStats {
 }
 
 // ── Tiles del menú principal — estilo Eleventa ─────────────────────────────
+
+/**
+ * LOS GRUPOS DEL TABLERO.
+ *
+ * Treinta botones seguidos en una sola rejilla son treinta cosas que hay que
+ * leer una por una. Agrupados —lo de vender junto, lo del restaurante junto,
+ * lo de dinero junto— se busca por zona y no por etiqueta, y el dueño además
+ * se entera de lo que tiene: antes compraba «Restaurante» y no sabía que
+ * venía con las recetas, los QR y las comandas.
+ *
+ * El COLOR no lo pone el grupo: cada botón conserva el suyo (ver `bg`).
+ */
+type Grupo =
+  | 'vender' | 'restaurante' | 'facturacion' | 'inventario'
+  | 'dinero' | 'clientes' | 'entregas' | 'admin';
+
+const GRUPOS: Record<Grupo, {
+  titulo: string;
+  icono: React.ElementType;
+  /** El cuadrito del título de la sección, en claro. */
+  chip: string;
+}> = {
+  vender:      { titulo: 'Vender',                   icono: ShoppingCart,    chip: 'bg-emerald-100 text-emerald-700' },
+  restaurante: { titulo: 'Restaurante',              icono: UtensilsCrossed, chip: 'bg-orange-100 text-orange-700'   },
+  facturacion: { titulo: 'Facturación electrónica',  icono: Receipt,         chip: 'bg-sky-100 text-sky-700'         },
+  inventario:  { titulo: 'Inventario y compras',     icono: Package,         chip: 'bg-violet-100 text-violet-700'   },
+  dinero:      { titulo: 'Dinero y cuentas',         icono: Wallet,          chip: 'bg-rose-100 text-rose-700'       },
+  clientes:    { titulo: 'Clientes',                 icono: UserCircle,      chip: 'bg-teal-100 text-teal-700'       },
+  entregas:    { titulo: 'Entregas y equipo',        icono: Truck,           chip: 'bg-indigo-100 text-indigo-700'   },
+  admin:       { titulo: 'Administración',           icono: Settings,        chip: 'bg-slate-200 text-slate-700'     },
+};
+
+/** El orden en que salen las secciones: primero lo que se usa todos los días. */
+const ORDEN_GRUPOS: Grupo[] = [
+  'vender', 'restaurante', 'facturacion', 'inventario',
+  'dinero', 'clientes', 'entregas', 'admin',
+];
+
 interface Tile {
   feature: keyof PlanFeatures | 'settings' | 'customers' | 'distribution';
   label: string;
   icon: React.ElementType;
   path: string;
-  bg: string; // gradient classes
+  /**
+   * EL COLOR DEL BOTÓN, uno por módulo.
+   *
+   * Se probó pintar todo un grupo del mismo color y no gusta: con treinta
+   * botones, el color propio es lo que hace que la mano vaya sola al de
+   * siempre —el verde es Vender, el gris es Configuración— sin leer la
+   * etiqueta. El grupo ya se distingue por su título y su cuadrito.
+   */
+  bg: string; // clases del degradado
   /** Roles que NO ven este botón (separación de funciones, no permisos). */
   hideForRoles?: string[];
   /** Banderas alternativas: con cualquiera de ellas el botón también aparece. */
   alsoIf?: string[];
   /**
-   * Grupo con el que se muestra junto.
+   * Grupo con el que se muestra junto, y de dónde saca el color.
    *
    * El restaurante no es un módulo: son ocho —el salón, la ventanita, las
    * recetas, los extras, los QR, las comandas—. Repartidos en la lista general
    * no se ven como lo que son, y el dueño no se entera de la mitad de lo que
-   * compró. Juntos y con título, se ven todos de una.
+   * compró. Juntos y con título, se ven todos de una. Lo mismo vale para el
+   * resto: lo de dinero junto, lo de inventario junto.
    */
-  grupo?: 'restaurante';
+  grupo: Grupo;
 }
 
 /**
@@ -76,66 +123,66 @@ function flagOn(pf: Partial<PlanFeatures>, f: string): boolean {
 }
 
 const ALL_TILES: Tile[] = [
-  { feature: 'pos',              label: 'Vender',          icon: ShoppingCart,  path: '/pos',              bg: 'from-emerald-500 to-emerald-600', hideForRoles: ['cajero', 'agente'] },
-  { feature: 'fe_pos',           label: 'POS Electrónico', icon: Receipt,     path: '/fe-pos',           bg: 'from-blue-600 to-indigo-600'      },
-  { feature: 'proformas',        label: 'Proformas',       icon: FileText,      path: '/proformas',        bg: 'from-amber-500 to-orange-600'      },
-  { feature: 'electronic_invoice', label: 'FE Facturas',   icon: FileText,     path: '/fe-facturas',      bg: 'from-cyan-500 to-sky-600'         },
-  { feature: 'electronic_invoice', label: 'FE Recepción',     icon: Inbox,        path: '/fe-recepcion',   bg: 'from-violet-500 to-purple-600'      },
-  { feature: 'inventory',        label: 'Inventario',      icon: Package,       path: '/inventory',        bg: 'from-lime-500 to-green-600'        },
-  { feature: 'labels',           label: 'Etiquetas',       icon: Tag,           path: '/labels',           bg: 'from-fuchsia-500 to-purple-600'   },
-  { feature: 'reports',          label: 'Reportes',        icon: BarChart2,     path: '/reports',          bg: 'from-indigo-500 to-indigo-600'    },
-  { feature: 'expenses',         label: 'Gastos',          icon: TrendingDown,  path: '/expenses',         bg: 'from-rose-500 to-pink-600'        },
-  { feature: 'accounts_payable', label: 'Cuentas',         icon: Wallet,        path: '/accounts-payable', bg: 'from-orange-500 to-amber-600'     },
+  { feature: 'pos',              label: 'Vender',          icon: ShoppingCart,  path: '/pos',              bg: 'from-emerald-500 to-emerald-600', grupo: 'vender',      hideForRoles: ['cajero', 'agente'] },
+  { feature: 'fe_pos',           label: 'POS Electrónico', icon: Receipt,       path: '/fe-pos',           bg: 'from-blue-600 to-indigo-600', grupo: 'vender'      },
+  { feature: 'proformas',        label: 'Proformas',       icon: FileText,      path: '/proformas',        bg: 'from-amber-500 to-orange-600', grupo: 'vender'      },
+  { feature: 'electronic_invoice', label: 'FE Facturas',   icon: FileText,      path: '/fe-facturas',      bg: 'from-cyan-500 to-sky-600', grupo: 'facturacion' },
+  { feature: 'electronic_invoice', label: 'FE Recepción',  icon: Inbox,         path: '/fe-recepcion',     bg: 'from-violet-500 to-purple-600', grupo: 'facturacion' },
+  { feature: 'inventory',        label: 'Inventario',      icon: Package,       path: '/inventory',        bg: 'from-lime-500 to-green-600', grupo: 'inventario'  },
+  { feature: 'labels',           label: 'Etiquetas',       icon: Tag,           path: '/labels',           bg: 'from-fuchsia-500 to-purple-600', grupo: 'inventario'  },
+  { feature: 'reports',          label: 'Reportes',        icon: BarChart2,     path: '/reports',          bg: 'from-indigo-500 to-indigo-600', grupo: 'dinero'      },
+  { feature: 'expenses',         label: 'Gastos',          icon: TrendingDown,  path: '/expenses',         bg: 'from-rose-500 to-pink-600', grupo: 'dinero'      },
+  { feature: 'accounts_payable', label: 'Cuentas',         icon: Wallet,        path: '/accounts-payable', bg: 'from-orange-500 to-amber-600', grupo: 'dinero'      },
   // Estaba en el menú lateral pero NO acá, así que desde el tablero no había
   // forma de llegar: para quien entra por el tablero, el módulo no existía.
-  { feature: 'accounting',       label: 'Contabilidad',    icon: BookOpenCheck, path: '/accounting',       bg: 'from-slate-600 to-gray-800'       },
+  { feature: 'accounting',       label: 'Contabilidad',    icon: BookOpenCheck, path: '/accounting',       bg: 'from-slate-600 to-gray-800', grupo: 'dinero'      },
   /* Estaba solo en la barra lateral, igual que pasaba con Contabilidad: quien
      lleva la planilla entraba por el menú lateral porque en el tablero no
      existía. */
-  { feature: 'hr',               label: 'Recursos Humanos', icon: UserCog,      path: '/hr',               bg: 'from-indigo-500 to-violet-700'    },
-  { feature: 'accounts_receivable', label: 'Por Cobrar',   icon: HandCoins,     path: '/accounts-receivable', bg: 'from-teal-500 to-emerald-600'  },
-  { feature: 'purchases',        label: 'Compras',         icon: ClipboardList, path: '/purchases',        bg: 'from-cyan-500 to-sky-600'         },
-  { feature: 'promotions',       label: 'Promociones',     icon: Tag,           path: '/promotions',       bg: 'from-violet-500 to-purple-600'    },
-  { feature: 'loyalty',          label: 'Puntos y sellos', icon: Stamp,         path: '/puntos',           bg: 'from-emerald-500 to-teal-600'     },
-  { feature: 'kitchen_display',  label: 'Pantalla de cocina', icon: ChefHat,    path: '/cocina',           bg: 'from-orange-500 to-amber-600'     },
-  { feature: 'customers',        label: 'Clientes',        icon: UserCircle,    path: '/customers',        bg: 'from-teal-500 to-cyan-600'        },
-  { feature: 'distribution',     label: 'Distribución',    icon: Truck,         path: '/distribution',     bg: 'from-cyan-500 to-blue-600'        },
-  { feature: 'distribution',     label: 'Repartidor',      icon: PackageCheck,  path: '/driver',           bg: 'from-blue-500 to-indigo-600'      },
+  { feature: 'hr',               label: 'Recursos Humanos', icon: UserCog,      path: '/hr',               bg: 'from-indigo-500 to-violet-700', grupo: 'admin'       },
+  { feature: 'accounts_receivable', label: 'Por Cobrar',   icon: HandCoins,     path: '/accounts-receivable', bg: 'from-teal-500 to-emerald-600', grupo: 'dinero'   },
+  { feature: 'purchases',        label: 'Compras',         icon: ClipboardList, path: '/purchases',        bg: 'from-cyan-500 to-sky-600', grupo: 'inventario'  },
+  { feature: 'promotions',       label: 'Promociones',     icon: Tag,           path: '/promotions',       bg: 'from-violet-500 to-purple-600', grupo: 'vender'      },
+  { feature: 'loyalty',          label: 'Puntos y sellos', icon: Stamp,         path: '/puntos',           bg: 'from-emerald-500 to-teal-600', grupo: 'clientes'    },
+  { feature: 'kitchen_display',  label: 'Pantalla de cocina', icon: ChefHat,    path: '/cocina',           bg: 'from-orange-500 to-amber-600', grupo: 'restaurante' },
+  { feature: 'customers',        label: 'Clientes',        icon: UserCircle,    path: '/customers',        bg: 'from-teal-500 to-cyan-600', grupo: 'clientes'    },
+  { feature: 'distribution',     label: 'Distribución',    icon: Truck,         path: '/distribution',     bg: 'from-cyan-500 to-blue-600', grupo: 'entregas'    },
+  { feature: 'distribution',     label: 'Repartidor',      icon: PackageCheck,  path: '/driver',           bg: 'from-blue-500 to-indigo-600', grupo: 'entregas'    },
   // Flujo agente → caja. Cada rol ve solo el suyo (ver `hideForRoles` abajo).
-  { feature: 'cashier_desk',     label: 'Caja',            icon: Inbox,         path: '/caja',             bg: 'from-emerald-600 to-teal-700',  hideForRoles: ['agente'] },
-  { feature: 'customer_portal',  label: 'Pedidos del enlace', icon: Link2,      path: '/pedidos-enlace',   bg: 'from-cyan-500 to-sky-600' },
-  { feature: 'agent_orders',     label: 'Nuevo pedido',    icon: Send,          path: '/agent-orders',     bg: 'from-sky-500 to-blue-600',      hideForRoles: ['cajero'] },
+  { feature: 'cashier_desk',     label: 'Caja',            icon: Inbox,         path: '/caja',             bg: 'from-emerald-600 to-teal-700', grupo: 'vender',      hideForRoles: ['agente'] },
+  { feature: 'customer_portal',  label: 'Pedidos del enlace', icon: Link2,      path: '/pedidos-enlace',   bg: 'from-cyan-500 to-sky-600', grupo: 'vender'      },
+  { feature: 'agent_orders',     label: 'Nuevo pedido',    icon: Send,          path: '/agent-orders',     bg: 'from-sky-500 to-blue-600', grupo: 'vender',      hideForRoles: ['cajero'] },
   // Bandera propia: hay negocios sin flota que igual quieren ver a sus agentes.
   // `tracking` sigue valiendo para no romper a quien ya lo tenía activo.
-  { feature: 'live_team',        label: 'Equipo en vivo',  icon: Users,         path: '/equipo-en-vivo',   bg: 'from-blue-500 to-indigo-600', alsoIf: ['tracking'] },
-  { feature: 'demo_requests',    label: 'Demos',           icon: MonitorPlay,   path: '/demos',            bg: 'from-indigo-500 to-blue-600' },
-  { feature: 'crm_leads',        label: 'Leads',           icon: TrendingUp,    path: '/seguimiento',      bg: 'from-fuchsia-500 to-purple-600' },
-  { feature: 'reservations',     label: 'Apartados',       icon: Bookmark,      path: '/apartados',        bg: 'from-violet-500 to-purple-600' },
-  { feature: 'warranties',       label: 'Garantías',       icon: ShieldCheck,   path: '/garantias',        bg: 'from-cyan-500 to-teal-600' },
-  { feature: 'agent_agenda',     label: 'Entregas del día', icon: Truck,        path: '/entregas',         bg: 'from-indigo-500 to-violet-600' },
-  { feature: 'agent_agenda',     label: 'Agenda entregas', icon: CalendarDays,  path: '/agenda-entregas',  bg: 'from-amber-500 to-orange-600' },
-  { feature: 'sales_agents',     label: 'Agentes',         icon: UserCheck,     path: '/sales-agents',     bg: 'from-sky-600 to-indigo-600',    hideForRoles: ['cajero', 'agente'] },
-  { feature: 'returns',          label: 'Devoluciones',    icon: Undo2,         path: '/returns',          bg: 'from-rose-600 to-pink-700'        },
-  { feature: 'supplier_returns', label: 'Devol. proveedor', icon: Truck,        path: '/supplier-returns', bg: 'from-amber-600 to-orange-700'     },
+  { feature: 'live_team',        label: 'Equipo en vivo',  icon: Users,         path: '/equipo-en-vivo',   bg: 'from-blue-500 to-indigo-600', grupo: 'entregas',    alsoIf: ['tracking'] },
+  { feature: 'demo_requests',    label: 'Demos',           icon: MonitorPlay,   path: '/demos',            bg: 'from-indigo-500 to-blue-600', grupo: 'clientes'    },
+  { feature: 'crm_leads',        label: 'Leads',           icon: TrendingUp,    path: '/seguimiento',      bg: 'from-fuchsia-500 to-purple-600', grupo: 'clientes'    },
+  { feature: 'reservations',     label: 'Apartados',       icon: Bookmark,      path: '/apartados',        bg: 'from-violet-500 to-purple-600', grupo: 'clientes'    },
+  { feature: 'warranties',       label: 'Garantías',       icon: ShieldCheck,   path: '/garantias',        bg: 'from-cyan-500 to-teal-600', grupo: 'clientes'    },
+  { feature: 'agent_agenda',     label: 'Entregas del día', icon: Truck,        path: '/entregas',         bg: 'from-indigo-500 to-violet-600', grupo: 'entregas'    },
+  { feature: 'agent_agenda',     label: 'Agenda entregas', icon: CalendarDays,  path: '/agenda-entregas',  bg: 'from-amber-500 to-orange-600', grupo: 'entregas'    },
+  { feature: 'sales_agents',     label: 'Agentes',         icon: UserCheck,     path: '/sales-agents',     bg: 'from-sky-600 to-indigo-600', grupo: 'entregas',    hideForRoles: ['cajero', 'agente'] },
+  { feature: 'returns',          label: 'Devoluciones',    icon: Undo2,         path: '/returns',          bg: 'from-rose-600 to-pink-700', grupo: 'vender'      },
+  { feature: 'supplier_returns', label: 'Devol. proveedor', icon: Truck,        path: '/supplier-returns', bg: 'from-amber-600 to-orange-700', grupo: 'inventario'  },
   // ── Restaurante ──────────────────────────────────────────────────────────
   // Cada uno con su propia bandera: un negocio puede tener ventanita sin salón,
   // o recetas sin ninguna de las dos.
-  { feature: 'restaurant',       label: 'Restaurante',     icon: UtensilsCrossed, path: '/billing',        bg: 'from-orange-600 to-red-600',       grupo: 'restaurante' },
-  { feature: 'window_service',   label: 'Ventanita',       icon: Store,         path: '/ventanita',        bg: 'from-orange-500 to-amber-600',     grupo: 'restaurante' },
-  { feature: 'tables',           label: 'Diseño del salón', icon: LayoutGrid,    path: '/tables',           bg: 'from-orange-500 to-red-500',       grupo: 'restaurante' },
+  { feature: 'restaurant',       label: 'Restaurante',     icon: UtensilsCrossed, path: '/billing',        bg: 'from-orange-600 to-red-600', grupo: 'restaurante' },
+  { feature: 'window_service',   label: 'Ventanita',       icon: Store,         path: '/ventanita',        bg: 'from-orange-500 to-amber-600', grupo: 'restaurante' },
+  { feature: 'tables',           label: 'Diseño del salón', icon: LayoutGrid,    path: '/tables',           bg: 'from-orange-500 to-red-500', grupo: 'restaurante' },
   // La configuración de las impresoras de cocina no tenía por dónde entrarse
   // desde el tablero: estaba enterrada en Configuración y nadie la encontraba.
   { feature: 'restaurant',       label: 'Comandas',        icon: ChefHat,       path: '/settings?tab=comandas', bg: 'from-orange-700 to-red-700', grupo: 'restaurante', alsoIf: ['table_orders'] },
-  { feature: 'modifiers',        label: 'Extras',          icon: Layers,        path: '/modifiers',        bg: 'from-violet-600 to-fuchsia-600',   grupo: 'restaurante' },
-  { feature: 'recipes',          label: 'Recetas',         icon: BookOpen,      path: '/recipes',          bg: 'from-lime-500 to-green-600',       grupo: 'restaurante' },
-  { feature: 'digital_menu',     label: 'Menú digital',    icon: QrCode,        path: '/menu-digital',     bg: 'from-teal-500 to-emerald-600',     grupo: 'restaurante' },
-  { feature: 'mesa_digital',     label: 'ColónTab',        icon: QrCode,        path: '/mesa-digital',     bg: 'from-cyan-500 to-teal-600',        grupo: 'restaurante' },
-  { feature: 'digital_catalog',  label: 'Catálogo digital', icon: QrCode,       path: '/catalogo-digital', bg: 'from-blue-500 to-indigo-600',      grupo: 'restaurante' },
+  { feature: 'modifiers',        label: 'Extras',          icon: Layers,        path: '/modifiers',        bg: 'from-violet-600 to-fuchsia-600', grupo: 'restaurante' },
+  { feature: 'recipes',          label: 'Recetas',         icon: BookOpen,      path: '/recipes',          bg: 'from-lime-500 to-green-600', grupo: 'restaurante' },
+  { feature: 'digital_menu',     label: 'Menú digital',    icon: QrCode,        path: '/menu-digital',     bg: 'from-teal-500 to-emerald-600', grupo: 'restaurante' },
+  { feature: 'mesa_digital',     label: 'ColónTab',        icon: QrCode,        path: '/mesa-digital',     bg: 'from-cyan-500 to-teal-600', grupo: 'restaurante' },
+  { feature: 'digital_catalog',  label: 'Catálogo digital', icon: QrCode,       path: '/catalogo-digital', bg: 'from-blue-500 to-indigo-600', grupo: 'restaurante' },
   // Vista de cartera del contador: datos del negocio, plan y comprobantes.
-  { feature: 'businesses_panel',  label: 'Negocios',        icon: Building2,     path: '/businesses',       bg: 'from-indigo-600 to-violet-700'    },
-  { feature: 'android_app',      label: 'App Android',     icon: Smartphone,    path: '/android-app',      bg: 'from-emerald-600 to-green-700'    },
-  { feature: 'users',            label: 'Usuarios',        icon: Users,         path: '/users',            bg: 'from-fuchsia-500 to-pink-500'     },
-  { feature: 'settings',         label: 'Configuración',   icon: Settings,      path: '/settings',         bg: 'from-slate-600 to-slate-700'      },
+  { feature: 'businesses_panel', label: 'Negocios',        icon: Building2,     path: '/businesses',       bg: 'from-indigo-600 to-violet-700', grupo: 'admin'       },
+  { feature: 'android_app',      label: 'App Android',     icon: Smartphone,    path: '/android-app',      bg: 'from-emerald-600 to-green-700', grupo: 'admin'       },
+  { feature: 'users',            label: 'Usuarios',        icon: Users,         path: '/users',            bg: 'from-fuchsia-500 to-pink-500', grupo: 'admin'       },
+  { feature: 'settings',         label: 'Configuración',   icon: Settings,      path: '/settings',         bg: 'from-slate-600 to-slate-700', grupo: 'admin'       },
 ];
 
 export const Dashboard = () => {
@@ -462,7 +509,11 @@ export const Dashboard = () => {
                 <Icon size={32} strokeWidth={2.2} className="text-white" />
               </div>
 
-              <h3 className="relative text-xl sm:text-2xl font-black leading-tight mt-3">
+              {/* `break-words`: «Promociones» y «Configuración» no caben de una
+                  en media pantalla de teléfono y salían cortadas. Antes que
+                  achicar la letra de todos los botones, se parte la palabra
+                  larga. */}
+              <h3 className="relative text-xl sm:text-2xl font-black leading-tight mt-3 break-words hyphens-auto">
                 {t.label}
               </h3>
             </button>
@@ -477,25 +528,32 @@ export const Dashboard = () => {
         || sinTildes(SINONIMOS[t.path] ?? '').includes(q))
     : tiles;
 
-  const deRestaurante = q ? [] : tilesFiltrados.filter(t => t.grupo === 'restaurante');
-  const tilesSinGrupo = q ? tilesFiltrados : tilesFiltrados.filter(t => t.grupo !== 'restaurante');
+  /**
+   * LOS MÓDULOS, AGRUPADOS.
+   *
+   * Mientras se busca NO se agrupa ni se reordena: quien escribió «conta»
+   * quiere ver lo que coincide, no sus atajos arriba empujando el resultado
+   * hacia abajo. Buscando se mezclan todos como siempre: ahí lo que importa es
+   * el resultado, no el orden.
+   */
+  const secciones = q
+    ? []
+    : ORDEN_GRUPOS
+        .map(g => [g, tilesFiltrados.filter(t => t.grupo === g)] as const)
+        .filter(([, lista]) => lista.length > 0);
 
   /**
-   * Los favoritos van primero, en el orden en que se marcaron.
+   * Los atajos, en el orden en que se marcaron.
    *
-   * Mientras se busca NO se reordena: quien escribió «conta» quiere ver lo
-   * que coincide, no sus atajos arriba empujando el resultado hacia abajo.
+   * Van en su propia sección arriba de todo: son los que se tocan todos los
+   * días. Cada uno conserva el color de su grupo, así que se sigue viendo de
+   * dónde salió.
    */
-  const tilesOrdenados = q
-    ? tilesFiltrados
-    : [...tilesSinGrupo].sort((a, b) => {
-        const ia = favoritos.indexOf(a.path);
-        const ib = favoritos.indexOf(b.path);
-        if (ia === -1 && ib === -1) return 0;
-        if (ia === -1) return 1;
-        if (ib === -1) return -1;
-        return ia - ib;
-      });
+  const atajos = q
+    ? []
+    : favoritos
+        .map(path => tilesFiltrados.find(t => t.path === path))
+        .filter((t): t is Tile => !!t);
 
   // Si el POS está desactivado, Distribución y Repartidor van de primero.
   if (pf.pos === false) {
@@ -576,125 +634,125 @@ export const Dashboard = () => {
 
       {fichando && <FichajeModal onClose={() => setFichando(false)} />}
 
-      {/* ── MARCAR HORA ──────────────────────────────────────────────────
-          Va en el tablero y no adentro de Planilla a propósito: lo usa TODO
-          el personal varias veces al día —entrada, salida— y nadie va a
-          navegar tres pantallas para eso. Medido antes de hacerlo: el fichaje
-          existía en el servidor desde hace rato y tenía CERO marcajes, porque
-          no había por dónde usarlo. */}
-      {/* Chico: ocupa lo que mide su texto, no el ancho de la pantalla. Un
-          botón que se usa en dos segundos no tiene por qué pesar lo mismo que
-          un módulo. Los 44 px de alto se mantienen: se toca con el dedo. */}
-      {flagOn(planFeatures, 'hr') && (
-        <div className="flex">
-          <button
-            type="button"
-            onClick={() => setFichando(true)}
-            title="Marcar entrada o salida con tu código o tu huella"
-            className="inline-flex items-center gap-2 h-11 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-black shadow-sm transition"
-          >
-            <Clock size={16} /> Marcar hora
-          </button>
-        </div>
-      )}
-
-      {/* ── Panel Admin — primero, porque es donde entra el administrador ──
-          Estaba solo al final de la barra lateral, dentro de «Sistema»: quien
-          administra la plataforma entra varias veces al día y tenía que abrir el
-          menú y bajar hasta el último grupo. */}
-      {isSaasAdmin && (
-        <button
-          type="button"
-          onClick={() => navigate('/create-owner')}
-          className="w-full flex items-center gap-3 rounded-2xl px-5 py-4 bg-slate-900 hover:bg-slate-800 text-white shadow-md transition"
-        >
-          <span className="w-11 h-11 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-            <User2 size={22} />
-          </span>
-          <span className="text-left min-w-0">
-            <span className="block font-black text-lg leading-tight">Panel Admin</span>
-            <span className="block text-slate-300 text-xs">Negocios, planes, facturación y demos</span>
-          </span>
-        </button>
-      )}
-
-      {/* ── Hero compacto: saludo + ventas de hoy ────────────────────────── */}
+      {/* ── EL SALUDO Y LAS DOS ACCIONES DE SIEMPRE ───────────────────────
+          Antes «Marcar hora» y «Panel Admin» eran dos bloques de ancho
+          completo encima del saludo: lo primero que veía el dueño al entrar
+          era un botón de recursos humanos. Ahora van al lado del saludo, que
+          es donde se buscan, y la pantalla abre con las cifras del día. */}
       <div className="bg-linear-to-br from-emerald-600 via-emerald-600 to-teal-700 rounded-2xl px-5 sm:px-6 py-5 text-white shadow-md flex items-center justify-between gap-4 flex-wrap">
         <div className="min-w-0">
           <p className="text-emerald-200 text-xs font-semibold capitalize">
             {new Date().toLocaleDateString('es-CR', { weekday: 'long', day: 'numeric', month: 'long' })}
           </p>
+          {/* El NOMBRE, nunca el correo. El saludo es el texto más grande de
+              la pantalla y mostraba «jeancarlo…@gmail.com» cuando el usuario
+              no tenía nombre cargado; sin nombre se saluda y ya. */}
           <h1 className="text-2xl sm:text-3xl font-black leading-tight mt-0.5 truncate">
-            {greeting(user?.full_name || user?.email)}
+            {greeting(user?.full_name || undefined)}
           </h1>
           {tenant && (
             <p className="text-emerald-200 text-sm mt-0.5 truncate">{tenant.name}</p>
           )}
         </div>
-        {/* EL MONTO DEL DÍA. Oculto para quien no es dueño ni admin cuando el
-            negocio lo pidió así. Se deja la CANTIDAD de facturas: saber que se
-            hicieron 14 ventas no le dice a nadie cuánta plata hay en la
-            gaveta, y al cajero le sirve para su propio control. */}
-        <div className="bg-white/15 rounded-2xl px-5 py-3 text-center min-w-32">
-          <p className="text-xs text-emerald-100 font-semibold uppercase tracking-wider">
-            {ventasSoloAdmin && !isAdmin ? 'Facturas hoy' : 'Ventas hoy'}
-          </p>
-          <p className="text-2xl sm:text-3xl font-black mt-0.5 tabular-nums">
-            {loading ? '…'
-              : ventasSoloAdmin && !isAdmin
-                ? (stats?.todayCount ?? 0)
-                : fmt(stats?.todayTotal ?? 0)}
-          </p>
-          <p className="text-xs text-emerald-200 mt-0.5">
-            {loading ? ''
-              : ventasSoloAdmin && !isAdmin
-                ? 'El monto lo ve el dueño'
-                : `${stats?.todayCount ?? 0} factura${stats?.todayCount !== 1 ? 's' : ''}`}
-          </p>
-
-          {/**
-            * EL DESGLOSE, DEBAJO DEL TOTAL.
-            *
-            * «₡340.000 hoy» no dice cuánto debería haber en la gaveta ni cuánto
-            * va a caer del banco, que es para lo que el dueño mira este número.
-            * Con el desglose se lee de un vistazo: el efectivo es lo que se
-            * cuenta al cerrar, la tarjeta y el SINPE son lo que entra por otro
-            * lado, y el crédito es lo que todavía no entró.
-            *
-            * Respeta la misma regla que el total: a quien no puede ver el monto
-            * tampoco se le muestra el desglose, que sería el monto en pedazos.
-            */}
-          {!loading && !(ventasSoloAdmin && !isAdmin) && (() => {
-            const ETIQUETAS: Array<[string, string]> = [
-              ['cash', 'Efectivo'], ['card', 'Tarjeta'], ['sinpe', 'SINPE'],
-              ['credit', 'Crédito'], ['transfer', 'Transferencia'],
-              ['check', 'Cheque'], ['other', 'Otros'],
-            ];
-            const m = stats?.todayByMethod ?? {};
-            const filas = ETIQUETAS
-              .map(([k, et]) => [et, Number(m[k] ?? 0)] as [string, number])
-              .filter(([, v]) => Math.abs(v) >= 1);
-            /* Lo que no está en la lista pero vino igual: un medio de pago
-               nuevo no debe hacer que el desglose deje de sumar el total. */
-            const conocidos = new Set(ETIQUETAS.map(([k]) => k));
-            const resto = Object.entries(m)
-              .filter(([k]) => !conocidos.has(k))
-              .reduce((t, [, v]) => t + Number(v ?? 0), 0);
-            if (Math.abs(resto) >= 1) filas.push(['Otros', resto]);
-            if (filas.length === 0) return null;
-            return (
-              <div className="mt-2 pt-2 border-t border-white/20 space-y-0.5 text-left">
-                {filas.map(([et, v]) => (
-                  <div key={et} className="flex items-baseline justify-between gap-3">
-                    <span className="text-[11px] text-emerald-100">{et}</span>
-                    <span className="text-xs font-black tabular-nums">{fmt(v)}</span>
-                  </div>
-                ))}
-              </div>
-            );
-          })()}
+        <div className="flex items-center gap-2 flex-wrap">
+          {/* MARCAR HORA. Va en el tablero y no adentro de Planilla a
+              propósito: lo usa TODO el personal varias veces al día —entrada,
+              salida— y nadie va a navegar tres pantallas para eso. Medido
+              antes de hacerlo: el fichaje existía en el servidor desde hacía
+              rato y tenía CERO marcajes, porque no había por dónde usarlo. */}
+          {flagOn(planFeatures, 'hr') && (
+            <button
+              type="button"
+              onClick={() => setFichando(true)}
+              title="Marcar entrada o salida con tu código o tu huella"
+              className="inline-flex items-center gap-2 h-11 px-4 rounded-xl bg-white/15 hover:bg-white/25 text-white text-sm font-black transition"
+            >
+              <Clock size={16} /> Marcar hora
+            </button>
+          )}
+          {/* PANEL ADMIN. Estaba solo al final de la barra lateral, dentro de
+              «Sistema»: quien administra la plataforma entra varias veces al
+              día y tenía que abrir el menú y bajar hasta el último grupo. */}
+          {isSaasAdmin && (
+            <button
+              type="button"
+              onClick={() => navigate('/create-owner')}
+              title="Negocios, planes, facturación y demos"
+              className="inline-flex items-center gap-2 h-11 px-4 rounded-xl bg-white text-emerald-800 hover:bg-emerald-50 text-sm font-black shadow-sm transition"
+            >
+              <User2 size={16} /> Panel Admin
+            </button>
+          )}
         </div>
       </div>
+
+      {/* ── LAS CIFRAS DEL DÍA, PRIMERO ───────────────────────────────────
+          El tablero contestaba «¿qué módulo abro?» y nunca «¿cómo va el
+          negocio hoy?»: el único número era una fichita metida adentro del
+          saludo. Estos datos ya venían en la misma carga —el reporte manda el
+          desglose por medio de pago—, solo estaban escondidos.
+
+          Son las cuatro cifras con las que el dueño decide algo: lo que
+          vendió, lo que tiene que haber en la gaveta, lo que va a caer del
+          banco y lo que todavía no entró. */}
+      {!isSaasAdmin && (() => {
+        const m = stats?.todayByMethod ?? {};
+        const num = (k: string) => Number(m[k] ?? 0);
+        const efectivo = num('cash');
+        const banco = num('card') + num('sinpe') + num('transfer');
+        const credito = num('credit');
+        /* Lo que no cae en ninguna de las tres: cheque, «otros», y cualquier
+           medio de pago nuevo que el servidor mande mañana. Sin esto el
+           desglose dejaría de sumar el total y nadie sabría por qué. */
+        const contados = new Set(['cash', 'card', 'sinpe', 'transfer', 'credit']);
+        const resto = Object.entries(m)
+          .filter(([k]) => !contados.has(k))
+          .reduce((t, [, v]) => t + Number(v ?? 0), 0);
+
+        /* A quien no puede ver el monto tampoco se le muestra el desglose,
+           que sería el monto en pedazos. Se deja la CANTIDAD de facturas:
+           saber que se hicieron 14 ventas no le dice a nadie cuánta plata hay
+           en la gaveta, y al cajero le sirve para su propio control. */
+        const soloFacturas = ventasSoloAdmin && !isAdmin;
+
+        const Cifra = ({ etiqueta, valor, nota }: { etiqueta: string; valor: string; nota?: string }) => (
+          <div className="rounded-2xl border border-gray-200 bg-white px-4 py-3">
+            <p className="text-xs font-bold text-gray-500">{etiqueta}</p>
+            <p className="text-2xl sm:text-3xl font-black text-gray-900 tabular-nums leading-tight mt-1">
+              {loading ? '…' : valor}
+            </p>
+            {nota && <p className="text-[11px] text-gray-500 mt-0.5">{nota}</p>}
+          </div>
+        );
+
+        if (soloFacturas) {
+          return (
+            <div className="[display:grid] [grid-template-columns:repeat(auto-fit,minmax(150px,1fr))] gap-3">
+              <Cifra etiqueta="Facturas hoy" valor={String(stats?.todayCount ?? 0)} nota="El monto lo ve el dueño" />
+            </div>
+          );
+        }
+
+        return (
+          <>
+            <div className="[display:grid] [grid-template-columns:repeat(auto-fit,minmax(150px,1fr))] gap-3">
+              <Cifra
+                etiqueta="Ventas de hoy"
+                valor={fmt(stats?.todayTotal ?? 0)}
+                nota={`${stats?.todayCount ?? 0} factura${stats?.todayCount !== 1 ? 's' : ''}`}
+              />
+              <Cifra etiqueta="Efectivo" valor={fmt(efectivo)} nota="Lo que se cuenta al cerrar" />
+              <Cifra etiqueta="Tarjeta y SINPE" valor={fmt(banco)} nota="Entra por el banco" />
+              <Cifra etiqueta="A crédito" valor={fmt(credito)} nota="Todavía no entró" />
+            </div>
+            {!loading && Math.abs(resto) >= 1 && (
+              <p className="text-xs text-gray-500 -mt-3">
+                Otros medios de pago: <span className="font-black tabular-nums">{fmt(resto)}</span>
+              </p>
+            )}
+          </>
+        );
+      })()}
 
       {/* ── Banners críticos (solo si aplica) ────────────────────────────── */}
       {showSubBanner && (
@@ -745,9 +803,9 @@ export const Dashboard = () => {
           pantalla vacía sin explicación. */}
       {busqueda.trim() && (
         <p className="text-sm text-gray-500 -mt-1">
-          {tilesOrdenados.length === 0
+          {tilesFiltrados.length === 0
             ? <>No hay ningún módulo que se llame así. Puede que no esté incluido en tu plan.</>
-            : <>{tilesOrdenados.length} módulo(s) encontrados</>}
+            : <>{tilesFiltrados.length} módulo(s) encontrados</>}
         </p>
       )}
       {!busqueda.trim() && favoritos.length === 0 && tiles.length > 8 && (
@@ -756,34 +814,58 @@ export const Dashboard = () => {
         </p>
       )}
 
-      {/* ── Botones gigantes estilo Eleventa ─────────────────────────────── */}
+      {/* ── Botones gigantes estilo Eleventa, agrupados y por color ───────── */}
 
-      {/* RESTAURANTE, todo junto y con título.
-          Son ocho módulos distintos —el salón, la ventanita, las recetas, los
-          extras, los QR, las comandas—. Sueltos entre los otros veinte, el
-          dueño de una soda entraba por «Restaurante» y no se enteraba de que
-          tenía el resto, que es justo lo que le vendieron. */}
-      {deRestaurante.length > 0 && (
+      {/* Buscando: una sola rejilla con lo que coincide, sin secciones. */}
+      {busqueda.trim() && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+          {tilesFiltrados.map(pintarTile)}
+        </div>
+      )}
+
+      {/* TUS ATAJOS. Lo que el dueño marcó con la estrella, de primero. */}
+      {atajos.length > 0 && (
         <section className="space-y-3">
           <div className="flex items-center gap-2">
-            <span className="w-8 h-8 rounded-xl bg-orange-100 text-orange-700 flex items-center justify-center shrink-0">
-              <UtensilsCrossed size={16} />
+            <span className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+              <Star size={16} fill="currentColor" />
             </span>
-            <h2 className="text-base font-black text-gray-900">Restaurante</h2>
-            <span className="text-xs font-bold text-gray-400">
-              {deRestaurante.length} módulo(s) de tu plan
-            </span>
+            <h2 className="text-base font-black text-gray-900">Tus atajos</h2>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
-            {deRestaurante.map(pintarTile)}
+            {atajos.map(pintarTile)}
           </div>
           <div className="border-b border-gray-200 pt-1" />
         </section>
       )}
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
-        {tilesOrdenados.map(pintarTile)}
-      </div>
+      {/* UNA SECCIÓN POR GRUPO, cada una con su color.
+          Restaurante, por ejemplo, son ocho módulos distintos —el salón, la
+          ventanita, las recetas, los extras, los QR, las comandas—. Sueltos
+          entre los otros veinte, el dueño de una soda entraba por
+          «Restaurante» y no se enteraba de que tenía el resto, que es justo lo
+          que le vendieron. */}
+      {secciones.map(([grupo, lista], idx) => {
+        const g = GRUPOS[grupo];
+        const IconoGrupo = g.icono;
+        return (
+          <section key={grupo} className="space-y-3">
+            <div className="flex items-center gap-2">
+              <span className={`w-8 h-8 rounded-xl ${g.chip} flex items-center justify-center shrink-0`}>
+                <IconoGrupo size={16} />
+              </span>
+              <h2 className="text-base font-black text-gray-900">{g.titulo}</h2>
+              <span className="text-xs font-bold text-gray-500">
+                {lista.length} módulo{lista.length !== 1 ? 's' : ''}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+              {lista.map(pintarTile)}
+            </div>
+            {idx < secciones.length - 1 && <div className="border-b border-gray-200 pt-1" />}
+          </section>
+        );
+      })}
 
       {/* Notificaciones: flotante, para que siga a la vista mientras se baja
           por el tablero. Si no hay nada pendiente, es un botón discreto. */}

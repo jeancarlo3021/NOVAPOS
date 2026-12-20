@@ -39,8 +39,22 @@ const ReadOnlyBanner: React.FC = () => {
 export const MainLayout = () => {
   const { isReadOnly } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [sidebarCompact, setSidebarCompact] = useState(false);
-  const [userPrefersCompact, setUserPrefersCompact] = useState(false);
+  /**
+   * ¿EL MENÚ LATERAL VA COMPACTO (riel de íconos) O ABIERTO?
+   *
+   * La preferencia se GUARDA en el navegador. Antes vivía solo en memoria:
+   * quien compactaba el menú lo volvía a encontrar abierto en cada recarga,
+   * así que la decisión del usuario no duraba nada.
+   *
+   * `null` = nunca lo tocó, y entonces manda el valor por omisión de cada
+   * pantalla (ver `sidebarCompact` abajo).
+   */
+  const [prefCompacta, setPrefCompacta] = useState<boolean | null>(() => {
+    try {
+      const v = localStorage.getItem('novapos_menu_compacto');
+      return v === null ? null : v === '1';
+    } catch { return null; }
+  });
   const location = useLocation();
   // Pantalla completa (sin sidebar): POS, Ventanita, Restaurante (cobro por
   // mesas) y el flujo agente → caja, que son pantallas de trabajo continuo.
@@ -53,23 +67,38 @@ export const MainLayout = () => {
   // calendario. Sigue desplazándose con rueda, touch y teclado.
   const hideScrollbar = ['/agenda-entregas', '/entregas'].includes(location.pathname);
   const isReports = location.pathname.startsWith('/reports');
-
-  // Auto-colapsar sidebar principal cuando estamos en /reports
-  // pero respetar la preferencia del usuario al salir
+  /**
+   * EL TABLERO ES EL MENÚ… EN PANTALLA CHICA.
+   *
+   * En el tablero, la barra lateral repite uno por uno los mismos módulos que
+   * la pantalla ya muestra en botones grandes. En una pantalla ancha eso no
+   * estorba y los nombres del menú ayudan a ubicarse, así que se deja abierta.
+   * En una laptop de 1024 o una tableta, en cambio, esos 224 px dejaban la
+   * columna de contenido en unos 770: ahí arranca como riel de íconos —sigue
+   * estando, se sigue navegando con ella— y el tablero se queda con la
+   * pantalla.
+   *
+   * No es una imposición: si el usuario la abre, queda abierta y se recuerda.
+   */
+  const isDashboard = location.pathname === '/' || location.pathname === '/app';
+  const [pantallaAncha, setPantallaAncha] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(min-width: 1280px)').matches,
+  );
   useEffect(() => {
-    if (isReports) {
-      setSidebarCompact(true);
-    } else {
-      setSidebarCompact(userPrefersCompact);
-    }
-  }, [isReports, userPrefersCompact]);
+    const mq = window.matchMedia('(min-width: 1280px)');
+    const alCambiar = () => setPantallaAncha(mq.matches);
+    mq.addEventListener('change', alCambiar);
+    return () => mq.removeEventListener('change', alCambiar);
+  }, []);
+
+  /* Reportes manda siempre (una tabla ancha no se negocia). Después manda lo
+     que el usuario haya elegido. Y si nunca eligió: el tablero en pantalla
+     angosta arranca compacto, y todo lo demás, abierto. */
+  const sidebarCompact = isReports ? true : (prefCompacta ?? (isDashboard && !pantallaAncha));
 
   const handleSetCompact = (compact: boolean) => {
-    setSidebarCompact(compact);
-    // Si NO estamos en reports, guardar la preferencia del usuario
-    if (!isReports) {
-      setUserPrefersCompact(compact);
-    }
+    setPrefCompacta(compact);
+    try { localStorage.setItem('novapos_menu_compacto', compact ? '1' : '0'); } catch { /* sin storage se pierde al recargar, nada más */ }
   };
 
   // Configuración en la barra de abajo: en el teléfono la tuerca vivía arriba del
