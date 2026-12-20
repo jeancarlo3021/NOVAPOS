@@ -89,6 +89,31 @@ function effectiveEndsAt(o: {
   return { date: end.toISOString(), computed: true };
 }
 
+/**
+ * UN SOLO BOTÓN MANDA, Y LOS DEMÁS ESPERAN.
+ *
+ * La barra de arriba eran siete botones rellenos de siete colores distintos
+ * —azul, cian, pizarra, verde, naranja, violeta, esmeralda— todos del mismo
+ * tamaño y en negrita. Con todo gritando, nada resalta: «Nuevo negocio», que es
+ * lo que se usa todos los días, pesaba lo mismo que «Limpiar nombres», que se
+ * usa dos veces al año. Y en el teléfono la fila se salía de la pantalla, así
+ * que los últimos botones no se podían ni tocar.
+ *
+ * Ahora: una sola acción rellena (la de verdad), el resto en blanco con el
+ * borde gris y el ícono conservando su color —que es lo que deja reconocerlos
+ * de un vistazo—, y la fila envuelve en vez de cortarse.
+ */
+const BOTON_SECUNDARIO =
+  'inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-gray-200 bg-white '
+  + 'text-gray-700 text-sm font-semibold transition cursor-pointer '
+  + 'hover:bg-gray-50 hover:border-gray-300 disabled:opacity-60 disabled:cursor-not-allowed '
+  + 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40';
+
+const BOTON_PRIMARIO =
+  'inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 text-white '
+  + 'text-sm font-semibold transition cursor-pointer hover:bg-emerald-700 '
+  + 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40';
+
 // ── Main component ────────────────────────────────────────────────────────────
 
 type AdminTab = 'puntos_tools' | 'businesses' | 'groups' | 'usage' | 'fe_log' | 'fe_verificar' | 'reception_log' | 'alanube_reports' | 'receipts' | 'sandbox' | 'team' | 'whatsapp' | 'vendor_payments' | 'infra' | 'landing' | 'anuncios' | 'analizar_plan';
@@ -1010,13 +1035,16 @@ export const CreateOwner: React.FC = () => {
             </div>
             <div>
               <h1 className="text-2xl font-black text-gray-900">Panel Admin</h1>
-              <p className="text-gray-400 text-sm">Control de negocios y cobros</p>
+              {/* Era gray-400: 2,5 de contraste sobre blanco, por debajo del
+                  mínimo de 4,5. gray-500 da 4,8 y se sigue leyendo como apoyo. */}
+              <p className="text-gray-500 text-sm">Control de negocios y cobros</p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <button onClick={() => setShowCabys(true)}
-              className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-bold transition">
-              <FileText size={15} /> CABYS
+          {/* `flex-wrap`: en el teléfono la fila se cortaba y los últimos
+              botones quedaban fuera de la pantalla, sin forma de tocarlos. */}
+          <div className="flex items-center flex-wrap gap-2">
+            <button onClick={() => setShowCabys(true)} className={BOTON_SECUNDARIO}>
+              <FileText size={15} className="text-blue-600" /> CABYS
             </button>
             <button onClick={async () => {
                 setTestingAlanube(true);
@@ -1028,8 +1056,8 @@ export const CreateOwner: React.FC = () => {
                 } finally { setTestingAlanube(false); }
               }}
               disabled={testingAlanube}
-              className="flex items-center gap-1.5 px-4 py-2 bg-cyan-600 hover:bg-cyan-700 disabled:opacity-60 text-white rounded-xl text-sm font-bold transition">
-              <Sparkles size={15} /> {testingAlanube ? 'Probando…' : 'Probar Alanube'}
+              className={BOTON_SECUNDARIO}>
+              <Sparkles size={15} className="text-cyan-600" /> {testingAlanube ? 'Probando…' : 'Probar Alanube'}
             </button>
             <button onClick={async () => {
                 if (!confirm('¿Limpiar los nombres de productos con basura del proveedor (";número;…")? Se aplica a TODOS los negocios.')) return;
@@ -1038,9 +1066,9 @@ export const CreateOwner: React.FC = () => {
                   showToast(`Nombres de productos limpiados: ${r?.cleaned ?? 0}`, 'success');
                 } catch (e) { showToast(e instanceof Error ? e.message : 'No se pudo limpiar', 'error'); }
               }}
-              className="flex items-center gap-1.5 px-4 py-2 bg-slate-600 hover:bg-slate-700 text-white rounded-xl text-sm font-bold transition"
+              className={BOTON_SECUNDARIO}
               title="Limpiar nombres de productos con basura del proveedor">
-              <Package size={15} /> Limpiar nombres
+              <Package size={15} className="text-slate-500" /> Limpiar nombres
             </button>
             <button onClick={async () => {
                 const to = window.prompt('Número de WhatsApp destino (debe estar registrado como número de prueba en Meta). Ej: 8888-8888');
@@ -1054,20 +1082,20 @@ export const CreateOwner: React.FC = () => {
                 } finally { setTestingWa(false); }
               }}
               disabled={testingWa}
-              className="flex items-center gap-1.5 px-4 py-2 bg-green-600 hover:bg-green-700 disabled:opacity-60 text-white rounded-xl text-sm font-bold transition">
-              <MessageCircle size={15} /> {testingWa ? 'Enviando…' : 'Probar WhatsApp'}
+              className={BOTON_SECUNDARIO}>
+              <MessageCircle size={15} className="text-green-600" /> {testingWa ? 'Enviando…' : 'Probar WhatsApp'}
             </button>
             <button onClick={syncCustomers} disabled={syncingCustomers}
-              className="flex items-center gap-1.5 px-4 py-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white rounded-xl text-sm font-bold transition"
+              className={BOTON_SECUNDARIO}
               title="Copiar los negocios del panel a la lista de clientes del POS (para facturarles la suscripción)">
-              <Users size={15} /> {syncingCustomers ? 'Migrando…' : 'Negocios → Clientes'}
+              <Users size={15} className="text-amber-600" /> {syncingCustomers ? 'Migrando…' : 'Negocios → Clientes'}
             </button>
-            <Link to="/plans"
-              className="flex items-center gap-1.5 px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white rounded-xl text-sm font-bold transition">
-              <Settings size={15} /> Planes
+            <Link to="/plans" className={BOTON_SECUNDARIO}>
+              <Settings size={15} className="text-violet-600" /> Planes
             </Link>
-            <button onClick={() => setShowForm(!showForm)}
-              className="flex items-center gap-1.5 px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-sm font-bold transition">
+            {/* La única rellena: es la que se usa todos los días. */}
+            <button onClick={() => setShowForm(!showForm)} className={BOTON_PRIMARIO}
+              aria-expanded={showForm}>
               <Plus size={15} /> Nuevo negocio
             </button>
           </div>
@@ -1083,41 +1111,77 @@ export const CreateOwner: React.FC = () => {
           En pantallas chicas se muestran solo los iconos (56 px de ancho):
           una columna con texto se comería media pantalla de un teléfono. */}
       <div className="max-w-[1600px] mx-auto px-3 sm:px-5 flex gap-4 items-start">
-        <aside className="sticky top-19.5 shrink-0 w-14 md:w-52 py-4 self-start max-h-[calc(100vh-5rem)] overflow-y-auto">
-          <nav className="flex flex-col gap-0.5">
+        {/* EL RIEL DE ÍCONOS AGUANTA HASTA LOS 1280 px, no hasta los 768.
+            El panel vive dentro de la aplicación, que ya trae su propia barra
+            oscura: entre las dos se comían el ancho. A 1024 px la columna de
+            contenido quedaba en 408 px —las cinco tarjetas a 67 px cada una, con
+            «₡335 000» cortado—. Abriendo la barra solo cuando de verdad sobra
+            lugar, el contenido recupera 170 px justo donde hacían falta. */}
+        <aside className="sticky top-19.5 shrink-0 w-14 xl:w-56 py-4 self-start max-h-[calc(100vh-5rem)] overflow-y-auto">
+          {/* DIECISIETE SECCIONES EN UNA SOLA LISTA ERA UNA LISTA PARA LEER,
+              no para elegir. Agrupadas por el trabajo que resuelven, se busca
+              primero el grupo —cuatro— y después la sección dentro de él.
+
+              Los títulos de grupo solo salen cuando hay ancho para texto; en el
+              riel de íconos quedan como una línea separadora, que es lo único
+              que cabe y lo único que hace falta ahí. */}
+          <nav className="flex flex-col" aria-label="Secciones del panel">
           {[
-            { id: 'businesses' as AdminTab, label: 'Negocios',     icon: Building2 },
-            { id: 'groups'     as AdminTab, label: 'Grupos',       icon: Layers },
-            { id: 'usage'      as AdminTab, label: 'Uso por negocio', icon: BarChart3 },
-            { id: 'fe_log'     as AdminTab, label: 'Bitácora FE',  icon: FileText },
-            { id: 'fe_verificar' as AdminTab, label: 'Comprobar en Hacienda', icon: ShieldCheck },
-            { id: 'reception_log' as AdminTab, label: 'Bitácora Recep.', icon: Receipt },
-            { id: 'alanube_reports' as AdminTab, label: 'Reportes Alanube', icon: BarChart3 },
-            { id: 'receipts'   as AdminTab, label: 'Comprobantes', icon: Receipt },
-            { id: 'team'       as AdminTab, label: 'Equipo',       icon: Users2 },
-            { id: 'sandbox'    as AdminTab, label: 'Sandbox',      icon: Sparkles },
-            { id: 'whatsapp'   as AdminTab, label: 'WhatsApp',     icon: MessageCircle },
-            { id: 'vendor_payments' as AdminTab, label: 'Proveedores', icon: Wallet },
-            { id: 'puntos_tools' as AdminTab, label: 'Puntos y sellos', icon: Stamp },
-            { id: 'infra'      as AdminTab, label: 'Infraestructura', icon: Server },
-            { id: 'analizar_plan' as AdminTab, label: 'Analizar plan', icon: Calculator },
-            { id: 'landing'    as AdminTab, label: 'Página pública', icon: Globe },
-            { id: 'anuncios'   as AdminTab, label: 'Anuncios', icon: Megaphone },
-          ].map(t => {
-            const Icon = t.icon;
-            const active = activeTab === t.id;
-            return (
-              <button key={t.id} onClick={() => setActiveTab(t.id)} title={t.label}
-                className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl font-bold text-sm transition text-left ${
-                  active
-                    ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
-                    : 'text-gray-500 hover:bg-gray-100 hover:text-gray-900'
-                }`}>
-                <Icon size={16} className="shrink-0" />
-                <span className="hidden md:inline truncate">{t.label}</span>
-              </button>
-            );
-          })}
+            { grupo: 'Negocios', items: [
+              { id: 'businesses' as AdminTab, label: 'Negocios',     icon: Building2 },
+              { id: 'groups'     as AdminTab, label: 'Grupos',       icon: Layers },
+              { id: 'usage'      as AdminTab, label: 'Uso por negocio', icon: BarChart3 },
+              { id: 'receipts'   as AdminTab, label: 'Comprobantes', icon: Receipt },
+            ]},
+            { grupo: 'Facturación electrónica', items: [
+              { id: 'fe_log'     as AdminTab, label: 'Bitácora FE',  icon: FileText },
+              { id: 'fe_verificar' as AdminTab, label: 'Comprobar en Hacienda', icon: ShieldCheck },
+              { id: 'reception_log' as AdminTab, label: 'Bitácora Recep.', icon: Receipt },
+              { id: 'alanube_reports' as AdminTab, label: 'Reportes Alanube', icon: BarChart3 },
+              { id: 'sandbox'    as AdminTab, label: 'Sandbox',      icon: Sparkles },
+            ]},
+            { grupo: 'Plataforma', items: [
+              { id: 'infra'      as AdminTab, label: 'Infraestructura', icon: Server },
+              { id: 'vendor_payments' as AdminTab, label: 'Proveedores', icon: Wallet },
+              { id: 'analizar_plan' as AdminTab, label: 'Analizar plan', icon: Calculator },
+              { id: 'puntos_tools' as AdminTab, label: 'Puntos y sellos', icon: Stamp },
+              { id: 'team'       as AdminTab, label: 'Equipo',       icon: Users2 },
+            ]},
+            { grupo: 'Comunicación', items: [
+              { id: 'whatsapp'   as AdminTab, label: 'WhatsApp',     icon: MessageCircle },
+              { id: 'anuncios'   as AdminTab, label: 'Anuncios', icon: Megaphone },
+              { id: 'landing'    as AdminTab, label: 'Página pública', icon: Globe },
+            ]},
+          ].map(({ grupo, items }, i) => (
+            <div key={grupo} className={i > 0 ? 'mt-4' : ''}>
+              <p className="hidden xl:block px-3 pb-1.5 text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                {grupo}
+              </p>
+              <div className="xl:hidden mx-3 mb-2 border-t border-gray-200" aria-hidden="true" />
+              <div className="flex flex-col gap-0.5">
+                {items.map(t => {
+                  const Icon = t.icon;
+                  const active = activeTab === t.id;
+                  return (
+                    /* `aria-label` y no solo `title`: en el riel angosto el botón
+                       es un ícono pelado, y un `title` no existe para quien
+                       navega con lector de pantalla ni para quien usa los dedos. */
+                    <button key={t.id} onClick={() => setActiveTab(t.id)} title={t.label}
+                      aria-label={t.label}
+                      aria-current={active ? 'page' : undefined}
+                      className={`flex items-center gap-2.5 px-3 py-2.5 rounded-lg font-semibold text-sm transition text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 ${
+                        active
+                          ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+                          : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
+                      }`}>
+                      <Icon size={16} className="shrink-0" />
+                      <span className="hidden xl:inline truncate">{t.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
           </nav>
         </aside>
 
@@ -1267,7 +1331,7 @@ export const CreateOwner: React.FC = () => {
             </p>
             <div className="space-y-2">
               {overdueToAttend.map(o => (
-                <div key={o.id} className="flex items-center justify-between gap-3 bg-red-50 border border-red-200 rounded-xl px-4 py-2.5">
+                <div key={o.id} className="flex items-center justify-between flex-wrap gap-3 bg-red-50 border border-red-200 rounded-xl px-4 py-2.5">
                   <div className="flex items-center gap-3">
                     <span className="w-2 h-2 bg-red-500 rounded-full shrink-0" />
                     <div>
@@ -1275,21 +1339,25 @@ export const CreateOwner: React.FC = () => {
                       <p className="text-xs text-gray-500">{o.plan_name} · {o.plan_price ? fmt(o.plan_price) : '—'}/mes</p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <DaysTag days={daysUntil(effectiveEndsAt(o).date)} />
+                    {/* AVISAR Y COBRAR NO PESAN IGUAL. Los dos botones eran
+                        verdes rellenos y del mismo tamaño: el ojo no distinguía
+                        «mandale un recordatorio» de «cobrale». Renovar queda
+                        relleno —es la plata— y WhatsApp pasa a ser el apoyo. */}
                     <button onClick={() => setWaReminderFor(o)} title="Enviar recordatorio por WhatsApp"
-                      className="flex items-center gap-1 px-3 py-1 bg-green-500 hover:bg-green-600 text-white text-xs font-bold rounded-lg transition">
-                      <MessageCircle size={11} /> WhatsApp
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 text-xs font-semibold rounded-lg transition cursor-pointer">
+                      <MessageCircle size={11} className="text-green-600" /> WhatsApp
                     </button>
                     <button onClick={() => setRenewing(o)}
-                      className="flex items-center gap-1 px-3 py-1 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold rounded-lg transition">
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg transition cursor-pointer">
                       <RefreshCw size={11} /> Renovar
                     </button>
                   </div>
                 </div>
               ))}
               {dueSoonOwners.map(o => (
-                <div key={o.id} className="flex items-center justify-between gap-3 bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5">
+                <div key={o.id} className="flex items-center justify-between flex-wrap gap-3 bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5">
                   <div className="flex items-center gap-3">
                     <span className="w-2 h-2 bg-amber-500 rounded-full shrink-0" />
                     <div>
@@ -1297,14 +1365,18 @@ export const CreateOwner: React.FC = () => {
                       <p className="text-xs text-gray-500">{o.plan_name} · {o.plan_price ? fmt(o.plan_price) : '—'}/mes</p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <DaysTag days={daysUntil(effectiveEndsAt(o).date)} />
+                    {/* AVISAR Y COBRAR NO PESAN IGUAL. Los dos botones eran
+                        verdes rellenos y del mismo tamaño: el ojo no distinguía
+                        «mandale un recordatorio» de «cobrale». Renovar queda
+                        relleno —es la plata— y WhatsApp pasa a ser el apoyo. */}
                     <button onClick={() => setWaReminderFor(o)} title="Enviar recordatorio por WhatsApp"
-                      className="flex items-center gap-1 px-3 py-1 bg-green-500 hover:bg-green-600 text-white text-xs font-bold rounded-lg transition">
-                      <MessageCircle size={11} /> WhatsApp
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 text-xs font-semibold rounded-lg transition cursor-pointer">
+                      <MessageCircle size={11} className="text-green-600" /> WhatsApp
                     </button>
                     <button onClick={() => setRenewing(o)}
-                      className="flex items-center gap-1 px-3 py-1 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold rounded-lg transition">
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg transition cursor-pointer">
                       <RefreshCw size={11} /> Renovar
                     </button>
                   </div>
@@ -1321,25 +1393,53 @@ export const CreateOwner: React.FC = () => {
           </div>
         )}
 
-        {/* KPIs */}
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+        {/* ── LAS CIFRAS DE ARRIBA ───────────────────────────────────────
+            Tres cosas estaban mal y una era un dato perdido:
+
+            1. El INGRESO MENSUAL salía cortado —«₡335 00»—. El ícono de 48 px
+               mandaba y al número le quedaba lo que sobrara, así que la cifra
+               que más importa de la pantalla se leía mal. Ahora el número tiene
+               la línea entera y el ícono es un detalle de 14 px.
+            2. Las etiquetas iban en gris 400: 2,5 de contraste sobre blanco,
+               por debajo del mínimo de 4,5. Ahora gris 500.
+            3. Cinco íconos de cinco colores pintaban de alarma cosas que no lo
+               son. El color queda para lo que de verdad avisa: rojo si hay
+               vencidos, ámbar si hay quien vence esta semana. El resto, gris. */}
+        {/* Una sola columna en el teléfono: con dos, a cada tarjeta le quedan
+            97 px de ancho —la barra de íconos se come parte— y «₡335 000» no
+            cabe ni a 20 px. */}
+        {/* SIN PUNTOS DE QUIEBRE: las columnas las decide el ancho que hay.
+            Con `sm/lg/xl` había que adivinar, y siempre quedaba un tamaño donde
+            no cuadraba —a 1280 px la barra lateral se abría y las cinco columnas
+            entraban a la vez, y «₡335 000» volvía a cortarse—. `auto-fit` con un
+            mínimo de 150 px pone las que quepan: cinco en pantalla grande, dos en
+            una tableta, una en el teléfono, sin que nadie lo decida a mano. */}
+        <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(150px,1fr))]">
           {[
-            { icon: Users,        label: 'Negocios activos',  value: String(activeOwners.length),  color: 'bg-blue-500'    },
-            { icon: AlertTriangle,label: 'Vencidos',          value: String(overdueOwners.length), color: overdueOwners.length > 0 ? 'bg-red-500' : 'bg-gray-400' },
-            { icon: Clock,        label: 'Vencen esta semana',value: String(dueSoonOwners.length), color: dueSoonOwners.length > 0 ? 'bg-amber-500' : 'bg-gray-400' },
-            { icon: TrendingUp,   label: 'Ingreso mensual',   value: fmt(monthlyRevenue),          color: 'bg-emerald-500' },
-            { icon: FileText,     label: 'Facturas del mes',  value: String(totalMonthlyInvoices), color: 'bg-violet-500',
+            { icon: Users,        label: 'Negocios activos',  value: String(activeOwners.length),  tono: 'text-gray-400' },
+            { icon: AlertTriangle,label: 'Vencidos',          value: String(overdueOwners.length), tono: overdueOwners.length > 0 ? 'text-red-600' : 'text-gray-400' },
+            { icon: Clock,        label: 'Vencen esta semana',value: String(dueSoonOwners.length), tono: dueSoonOwners.length > 0 ? 'text-amber-600' : 'text-gray-400' },
+            { icon: TrendingUp,   label: 'Ingreso mensual',   value: fmt(monthlyRevenue),          tono: 'text-gray-400' },
+            { icon: FileText,     label: 'Facturas del mes',  value: String(totalMonthlyInvoices), tono: 'text-gray-400',
               sub: `E ${totalMonthlyElectronic.toLocaleString('es-CR')} · C ${totalMonthlyCorriente.toLocaleString('es-CR')}` },
-          ].map(({ icon: Icon, label, value, color, sub }) => (
-            <div key={label} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 flex items-center gap-4">
-              <div className={`w-12 h-12 rounded-xl ${color} flex items-center justify-center shrink-0`}>
-                <Icon size={20} className="text-white" />
+          ].map(({ icon: Icon, label, value, tono, sub }) => (
+            <div key={label} className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 min-w-0">
+              <div className="flex items-start gap-1.5 min-w-0">
+                <Icon size={14} className={`shrink-0 ${tono}`} aria-hidden="true" />
+                {/* Sin `truncate`: la etiqueta se parte en dos líneas antes que
+                    perder una palabra. «Vencen esta semana» pedía 120 px y tenía
+                    101, y quedaba en «Vencen esta sem…». Las tarjetas de una
+                    misma fila se estiran parejo, así que no se desalinean. */}
+                <p className="text-xs font-semibold text-gray-500 leading-tight">{label}</p>
               </div>
-              <div>
-                <p className="text-xs font-bold text-gray-400 uppercase tracking-wide">{label}</p>
-                <p className="text-2xl font-black text-gray-900">{value}</p>
-                {sub && <p className="text-[11px] font-bold text-gray-400 mt-0.5">{sub}</p>}
-              </div>
+              {/* `tabular-nums`: las cifras de las cinco tarjetas quedan
+                  alineadas entre sí en vez de bailar según los dígitos. */}
+              {/* En el teléfono la rejilla es de dos columnas y a la tarjeta le
+                  quedan ~150 px: «₡335 000» a 24 px no cabía y salía cortado.
+                  Baja a 20 px en pantalla chica y recupera el tamaño en grande. */}
+              <p className="mt-1.5 text-xl sm:text-2xl font-black text-gray-900 tabular-nums truncate" title={value}>{value}</p>
+              {/* El desglose se parte en dos líneas antes que perder un número. */}
+              {sub && <p className="text-[11px] font-semibold text-gray-500 tabular-nums leading-tight">{sub}</p>}
             </div>
           ))}
         </div>

@@ -29,7 +29,10 @@ export function GroupDocCount() {
       <p className="text-xs font-black text-gray-500 uppercase tracking-wider mb-3">
         Documentos emitidos este mes (grupo)
       </p>
-      <div className="grid grid-cols-3 gap-3">
+      {/* Las columnas las decide el ancho disponible, no un punto de quiebre:
+          con tres fijas, en 390 px a cada tarjeta le quedaban 76 px y «Tiquetes
+          corrientes» no terminaba de caber. */}
+      <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(140px,1fr))]">
         {items.map(it => (
           <div key={it.label} className={`rounded-xl p-3 ${it.color}`}>
             <p className="text-2xl font-black tabular-nums">{it.value}</p>

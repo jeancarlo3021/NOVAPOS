@@ -286,7 +286,12 @@ export function RenewModal({ owner, onClose, onDone }: RenewModalProps) {
           </button>
         </div>
 
-        <div className="p-6 space-y-4 overflow-y-auto">
+        {/* `flex-1 min-h-0`: sin eso, el cuerpo no se encoge por debajo de su
+            contenido —`min-height:auto` es lo que traen los hijos de un flex— y
+            crecía más allá del alto del modal. El resultado era que el pie con
+            «Confirmar Renovación» quedaba ENCIMA del campo de notas: se veía la
+            caja cortada por la mitad y no se podía escribir en la parte tapada. */}
+        <div className="p-6 space-y-4 overflow-y-auto flex-1 min-h-0">
           {error && (
             <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-xl px-4 py-3">{error}</div>
           )}
@@ -467,10 +472,14 @@ export function RenewModal({ owner, onClose, onDone }: RenewModalProps) {
 
                 <div>
                   <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">Método</label>
-                  <div className="grid grid-cols-5 gap-1">
+                  {/* TRES COLUMNAS, no cinco. En cinco, a cada botón le tocan
+                      68 px y «Transferencia» necesita 74: la palabra salía
+                      cortada contra el borde. En tres caben los cinco métodos en
+                      dos filas, con el nombre entero. */}
+                  <div className="grid grid-cols-3 gap-1.5">
                     {(['cash', 'transfer', 'sinpe', 'card', 'other'] as const).map(m => (
                       <button key={m} type="button" onClick={() => setReceiptMethod(m)}
-                        className={`px-1.5 py-1.5 rounded-md border text-[10px] font-bold transition ${
+                        className={`px-2 py-1.5 rounded-md border text-[11px] font-bold transition cursor-pointer ${
                           receiptMethod === m ? 'border-emerald-500 bg-emerald-50 text-emerald-700' : 'border-gray-200 text-gray-600 hover:border-gray-300'
                         }`}>
                         {METHOD_LABEL[m]}
