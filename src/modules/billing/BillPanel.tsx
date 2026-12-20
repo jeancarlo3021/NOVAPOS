@@ -625,7 +625,13 @@ export function BillPanel({
                       className="w-8 h-8 rounded-lg bg-white border border-gray-200 hover:bg-gray-50 flex items-center justify-center text-gray-600">
                       <Minus size={14} />
                     </button>
-                    <span className="text-base font-black w-7 text-center">{it.quantity}</span>
+                    {/* La cantidad puede venir FRACCIONADA: cobrada una parte
+                        de una cuenta dividida en partes iguales, a la mesa le
+                        queda 0,667 del casado. Sin formatear salía
+                        «0.6666666666666666» y rompía la fila. */}
+                    <span className="text-base font-black min-w-7 text-center tabular-nums">
+                      {it.quantity.toLocaleString('es-CR', { maximumFractionDigits: 3 })}
+                    </span>
                     <button onClick={() => onUpdateItemQty(it.id, it.quantity + 1)}
                       className="w-8 h-8 rounded-lg bg-white border border-gray-200 hover:bg-gray-50 flex items-center justify-center text-gray-600">
                       <Plus size={14} />

@@ -46,6 +46,16 @@ export interface BillItem {
    * había servido.
    */
   ronda?: number;
+  /**
+   * DE CUÁL LÍNEA DE LA CUENTA SALIÓ esta línea, al dividir.
+   *
+   * Solo lo llevan las líneas de las PARTES, no las de la cuenta: dividir
+   * fabrica líneas con id nuevo —parte una línea de tres unidades en tres
+   * partes de una, o la reparte en fracciones—, y sin esta marca no había
+   * forma de volver de la parte cobrada a la línea de la mesa. Con ella, al
+   * cobrar una parte se le descuenta a la cuenta exactamente lo que se pagó.
+   */
+  dividida_de?: string;
 }
 
 /** Las líneas que todavía no se le mandaron a cocina. */

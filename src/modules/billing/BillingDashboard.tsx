@@ -19,7 +19,7 @@ import { useCashSession } from '@/hooks/useCashSession';
 import { useExchangeRate } from '@/hooks/useExchangeRate';
 import { PaymentConfirmationModal, type PaymentData } from '@/modules/pos/cashManagement/PaymentConfirmationModal';
 import { cobrarCuenta, type LineaCobro } from '@/services/pos/cobrarCuenta';
-import { armarCobroDeCuenta } from './cobroDeCuenta';
+import { armarCobroDeCuenta, quitarParteDeLaCuenta } from './cobroDeCuenta';
 import { AutorizacionPinModal } from '@/components/AutorizacionPinModal';
 import { POSCustomerSearch } from '@/modules/pos/POSCustomerSearch';
 import { ReprintInvoiceModal } from '@/modules/pos/ReprintInvoiceModal';
@@ -1049,18 +1049,20 @@ export function BillingDashboard() {
   const charge = async () => {
     if (!activeBill || activeBill.items.length === 0 || !tenantId) return;
     /**
-     * YA SE COBRARON PARTES DE ESTA CUENTA: hay que decirlo antes.
+     * YA SE COBRARON PARTES DE ESTA CUENTA: se dice, pero ya no es un doble cobro.
      *
-     * Cobrar la cuenta entera después de haber cobrado una o dos partes le
-     * cobra al cliente dos veces lo mismo, y el cajero no tiene cómo saberlo:
-     * la cuenta se ve completa porque sus líneas nunca se tocaron.
+     * Desde que cada parte cobrada le quita sus platos a la cuenta, lo que se
+     * ve en la mesa es lo que FALTA pagar, y cobrarlo es lo correcto. El aviso
+     * se queda porque el cajero necesita saber que esta mesa venía dividida
+     * —el total que va a cobrar no es el de la comanda— pero ya no amenaza con
+     * cobrarle al cliente dos veces.
      */
     const ya = parcial[activeBill.id];
     if (ya && ya.partes > 0 && !confirm(
       `De esta cuenta ya se cobraron ${ya.partes} parte(s) por `
       + `₡${Math.round(ya.monto).toLocaleString('es-CR')}.\n\n`
-      + 'Cobrar la cuenta ENTERA le va a cobrar al cliente eso otra vez.\n\n'
-      + '¿Seguro que querés cobrar el total?')) {
+      + 'En la mesa quedó solo lo que falta pagar.\n\n'
+      + '¿Cobrar lo que queda?')) {
       return;
     }
     const sub = billSubtotal(activeBill);
@@ -1280,6 +1282,22 @@ export function BillingDashboard() {
             monto: (prev[activeBill.id]?.monto ?? 0) + cobro.total,
           },
         }));
+        /**
+         * Y LOS PLATOS COBRADOS SALEN DE LA CUENTA.
+         *
+         * En la mesa queda exactamente lo que falta pagar. Sin esto, cobrada
+         * la parte de las cervezas las cervezas seguían en la pantalla: si el
+         * mesero cancelaba el cobro de la parte siguiente —o se iba del salón
+         * con partes pendientes— la mesa volvía a mostrar la cuenta completa y
+         * el que la cobrara después le cobraba dos veces lo mismo al cliente.
+         *
+         * Se guarda también en el servidor, no solo en la pantalla: la cuenta
+         * de la mesa se ve en todas las tablets, y una que siga mostrando los
+         * platos pagados es el mismo doble cobro desde otro aparato.
+         */
+        const queda = quitarParteDeLaCuenta(activeBill.items, cobro.items);
+        setBills(prev => prev.map(b => b.id === activeBill.id ? { ...b, items: queda } : b));
+        await billingService.guardar(tenantId, { ...activeBill, items: queda });
         const siguientes = pendientes.slice(1);
         setPartesPorCobrar(siguientes);
         setCobro({

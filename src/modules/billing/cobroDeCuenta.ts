@@ -181,11 +181,50 @@ export function partesIguales(items: BillItem[], n: number): BillItem[][] {
       return {
         ...it,
         id: `${it.id}_eq${i + 1}`,
+        dividida_de: it.id,
         quantity: ultima ? tres(it.quantity - cada * (personas - 1)) : cada,
       };
     }));
   }
   return partes;
+}
+
+/**
+ * QUITARLE A LA CUENTA LA PARTE QUE YA SE COBRÓ.
+ *
+ * Antes las líneas de la cuenta no se tocaban: se cobraba la parte de las
+ * cervezas y las cervezas seguían ahí. Mientras las partes se cobraban todas
+ * seguidas casi no se notaba, pero basta con que el cliente de la segunda
+ * parte vaya al baño —o que el mesero cancele el cobro— para que la mesa
+ * quede mostrando platos ya pagados, y el que llega después los cobra otra
+ * vez. La única defensa era un aviso que decía cuánta plata se había cobrado,
+ * y adivinar el resto quedaba del lado del cajero.
+ *
+ * El descuento va por `dividida_de`, la marca que cada línea de la parte trae
+ * de la línea de la mesa de la que salió. Con el id no se podía: dividir
+ * fabrica ids nuevos (`x_2`, `x_eq3`).
+ *
+ * Las cantidades se descuentan y la línea desaparece cuando llega a cero. Se
+ * trabaja con MILÉSIMAS porque partes iguales reparte en fracciones de tres
+ * decimales: con coma flotante, tres restas de 0,667 dejan una línea de
+ * -0,000000001 que no es cero y seguiría apareciendo en la mesa.
+ */
+export function quitarParteDeLaCuenta(items: BillItem[], parte: BillItem[]): BillItem[] {
+  /* Cuánto se cobró de cada línea de la mesa, en milésimas. */
+  const cobrado = new Map<string, number>();
+  parte.forEach(p => {
+    const de = p.dividida_de ?? p.id;
+    cobrado.set(de, (cobrado.get(de) ?? 0) + Math.round(p.quantity * 1000));
+  });
+  const out: BillItem[] = [];
+  items.forEach(it => {
+    const quita = cobrado.get(it.id);
+    if (quita === undefined) { out.push(it); return; }
+    const queda = Math.round(it.quantity * 1000) - quita;
+    /* Sobrante de una milésima: es redondeo de las fracciones, no consumo. */
+    if (queda > 1) out.push({ ...it, quantity: queda / 1000 });
+  });
+  return out;
 }
 
 export default armarCobroDeCuenta;

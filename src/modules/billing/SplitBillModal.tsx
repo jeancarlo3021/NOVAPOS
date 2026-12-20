@@ -58,7 +58,9 @@ export function SplitBillModal({ bill, taxEnabled, taxRate, onClose, onConfirm }
         x.notes === u.item.notes
       );
       if (existing) existing.quantity += 1;
-      else groups[p].push({ ...u.item, id: `${u.item.id}_${p}`, quantity: 1 });
+      /* `dividida_de` es el id de la línea de la MESA: con eso, al cobrar la
+         parte se le descuenta a la cuenta justo lo que se pagó. */
+      else groups[p].push({ ...u.item, id: `${u.item.id}_${p}`, dividida_de: u.item.id, quantity: 1 });
     });
     return Object.keys(groups).sort().map(k => groups[Number(k)]);
   };
