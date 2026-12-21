@@ -6,6 +6,7 @@
 import {
   nativeBtAvailable, nativeBtConnect, nativeBtReconnect, nativeBtPrint,
   nativeBtIsConnected, nativeBtDeviceName, nativeBtDeviceId, nativeBtDisconnect,
+  nativeBtKnownId,
 } from './nativeBluetoothPrinter';
 
 const PRINTER_SERVICE_UUIDS = [
@@ -290,6 +291,14 @@ export const btRequestDevice   = () => btConnectFor(SINGLE, 'ble');
 export const serialRequestPort = () => btConnectFor(SINGLE, 'serial');
 export const usbRequestDevice  = () => btConnectFor(SINGLE, 'usb');
 export const btPrint = async (bytes: Uint8Array) => {
+  /* DENTRO DEL APK las conexiones no viven en `conns` —viven en el módulo
+     nativo—, así que este respaldo nunca se usaba ahí: una caja sin estaciones
+     configuradas, con la impresora emparejada desde Configuración (que guarda
+     por estación), recibía «no está conectada» con la impresora funcionando. */
+  if (nativeBtAvailable() && !nativeBtIsConnected(SINGLE)) {
+    const otra = nativeBtKnownId();
+    if (otra) return btPrintTo(otra, bytes);
+  }
   // Si no hay estación simple pero hay alguna conectada, usar la primera.
   if (!conns.has(SINGLE) && conns.size > 0) {
     const firstId = conns.keys().next().value as string;

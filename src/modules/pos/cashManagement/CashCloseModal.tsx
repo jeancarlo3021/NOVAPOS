@@ -4,7 +4,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useSettings } from '@/hooks/useSettings';
 import { AutorizacionPinModal } from '@/components/AutorizacionPinModal';
 import { parseServerDate, fmtCRDateTime } from '@/utils/crDate';
-import { LockKeyhole, X, Plus, Trash2, CreditCard, Smartphone, Banknote, CloudUpload, AlertTriangle, Loader2 } from 'lucide-react';
+import { LockKeyhole, X, Plus, Trash2, CreditCard, Smartphone, Banknote, CloudUpload, AlertTriangle, Loader2, Printer } from 'lucide-react';
 import { cashSessionService } from '@/services/cashManagement/cashSessionsService';
 import { readCaja } from '@/hooks/useCaja';
 import { cashSessionOfflineService } from '@/services/cashManagement/cashSessionOfflineService';
@@ -106,6 +106,15 @@ export const CashCloseModal: React.FC<CashCloseModalProps> = ({ session, onSucce
     || null;
   const [activeTab, setActiveTab] = useState<Tab>('cash');
   const [loading, setLoading] = useState(false);
+  /**
+   * LA CAJA CERRÓ PERO EL PAPEL NO SALIÓ.
+   *
+   * Guarda el motivo y el arqueo, para avisarlo y poder reintentar sin tener
+   * que ir a buscar la reimpresión. `null` = o salió, o todavía no se sabe.
+   */
+  const [sinPapel, setSinPapel] = useState<null | {
+    motivo: string; detalle: any; session: CashSession;
+  }>(null);
   const [error, setError] = useState('');
   // La carga de ventas FALLÓ: el arqueo que se ve son ceros que no significan
   // "no hubo ventas". Cerrar así congela un cierre falso, así que se bloquea.
@@ -1127,18 +1136,33 @@ export const CashCloseModal: React.FC<CashCloseModalProps> = ({ session, onSucce
         }
       }
 
-      // Imprimir reporte de cierre (fire-and-forget, no bloquea)
-      try {
-        const tenantId = user?.tenant_id;
-        if (tenantId) {
-          /* Sale sin esperar —son varios metros de papel y no se puede dejar al
-             cajero mirando una pantalla trabada— y el fallo se calla acá para
-             que no quede como un rechazo sin dueño. */
-          posPrinterService.printCashClose(detalleCierre, tenantId)
-            .catch(() => { /* el cierre ya quedó; el papel se resaca con «Cierre» */ });
-        }
-      } catch {
-        // No bloquear el cierre por error en impresión
+      /**
+       * IMPRIMIR EL ARQUEO. Y SI NO SALE, DECIRLO.
+       *
+       * Antes el fallo se callaba entero: la caja cerraba, el papel no salía y
+       * nadie se enteraba. El cajero lo descubría al día siguiente —o nunca—, y
+       * cuando iba a reimprimirlo se topaba con el mismo fallo sin explicación.
+       *
+       * Sigue SIN esperar el papel: son varios metros y trabar la pantalla del
+       * cierre es peor. Lo que se espera es un segundo y medio, que es lo que
+       * tardan los fallos que importan —«no está conectada», «no responde»,
+       * «QZ no está corriendo»—: esos contestan de una. Si en ese tiempo no
+       * falló, se cierra como siempre y el papel sale solo.
+       */
+      let fallaPapel = '';
+      const tenantIdPapel = user?.tenant_id;
+      if (tenantIdPapel) {
+        const impresion = posPrinterService.printCashClose(detalleCierre, tenantIdPapel);
+        /* El `catch` vacío evita que un fallo posterior al segundo y medio
+           quede como un rechazo sin dueño en la consola. */
+        impresion.catch(() => { /* ya se atiende abajo o ya no interesa */ });
+        fallaPapel = await Promise.race([
+          impresion.then(
+            () => '',
+            (e: unknown) => (e instanceof Error ? e.message : 'No se pudo imprimir el arqueo'),
+          ),
+          new Promise<string>(r => setTimeout(() => r(''), 1500)),
+        ]);
       }
 
       // Enviar el cierre por correo a los correos configurados (fire-and-forget).
@@ -1244,6 +1268,14 @@ export const CashCloseModal: React.FC<CashCloseModalProps> = ({ session, onSucce
          basura que aparecería la próxima vez que se abra esta pantalla. */
       try { localStorage.removeItem(LLAVE_BORRADOR(session.id)); } catch { /* da igual */ }
 
+      /* La caja YA cerró: esto no es un error del cierre, es un aviso sobre el
+         papel. Por eso no vuelve atrás ni deja reintentar el cierre —sería
+         cerrarla dos veces—, solo la impresión. */
+      if (fallaPapel) {
+        setSinPapel({ motivo: fallaPapel, detalle: detalleCierre, session: updatedSession });
+        return;
+      }
+
       onSuccess(updatedSession);
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : 'Error al cerrar caja';
@@ -1290,6 +1322,58 @@ export const CashCloseModal: React.FC<CashCloseModalProps> = ({ session, onSucce
     { id: 'card',  label: 'Tarjeta',   icon: <CreditCard size={18} />,  total: cardTotal,  color: 'blue' },
     { id: 'sinpe', label: 'SINPE',     icon: <Smartphone size={18} />,  total: sinpeTotal, color: 'violet' },
   ];
+
+  /**
+   * LA CAJA CERRÓ, EL PAPEL NO SALIÓ.
+   *
+   * Va encima de todo y no se puede esquivar tocando fuera: el cajero tiene que
+   * enterarse de que no hay arqueo impreso, que es el papel que firma. No deja
+   * volver a cerrar —ya está cerrada— y sí deja reintentar la impresión acá
+   * mismo, que es lo que casi siempre hace falta (encender la impresora,
+   * acercarla, y listo).
+   */
+  if (sinPapel) {
+    const reintentar = async () => {
+      setLoading(true); setError('');
+      try {
+        await posPrinterService.printCashClose(sinPapel.detalle, user?.tenant_id ?? '');
+        onSuccess(sinPapel.session);
+      } catch (e) {
+        setSinPapel({ ...sinPapel, motivo: e instanceof Error ? e.message : 'No se pudo imprimir' });
+      } finally { setLoading(false); }
+    };
+    return (
+      <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-3">
+        <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+          <div className="bg-amber-500 px-5 py-4 flex items-center gap-3">
+            <Printer size={22} className="text-white shrink-0" />
+            <div>
+              <h3 className="font-black text-white leading-tight">La caja quedó cerrada</h3>
+              <p className="text-white/90 text-xs">Pero el arqueo no se imprimió</p>
+            </div>
+          </div>
+          <div className="px-5 py-4 space-y-3">
+            <p className="text-sm text-gray-700 font-bold">{sinPapel.motivo}</p>
+            <p className="text-xs text-gray-500">
+              El cierre ya está guardado: no hay que volver a contar nada. El papel se puede
+              sacar ahora, o después desde «Cierre» → Reimprimir, y sale igual.
+            </p>
+          </div>
+          <div className="px-5 py-4 border-t border-gray-100 flex gap-2">
+            <button type="button" onClick={() => onSuccess(sinPapel.session)} disabled={loading}
+              className="px-4 py-2.5 rounded-xl border border-gray-200 text-sm font-bold text-gray-600 hover:bg-gray-50 disabled:opacity-50">
+              Seguir sin papel
+            </button>
+            <button type="button" onClick={() => void reintentar()} disabled={loading}
+              className="flex-1 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-black flex items-center justify-center gap-2 disabled:opacity-60">
+              {loading ? <Loader2 size={16} className="animate-spin" /> : <Printer size={16} />}
+              Reintentar impresión
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   /* El PIN, encima de todo: hasta que no se autorice no se cierra la caja. */
   if (pidiendoPin) {

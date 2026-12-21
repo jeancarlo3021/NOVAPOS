@@ -162,6 +162,26 @@ export function nativeBtIsConnected(id: string): boolean {
   return conns.has(id);
 }
 
+/**
+ * CUALQUIER IMPRESORA QUE ESTE APARATO YA CONOZCA.
+ *
+ * Para el «modo simple», el de la caja que tiene una sola impresora y ninguna
+ * estación configurada. Ese modo imprime a la estación `__single__`, y dentro
+ * del APK eso fallaba apenas la impresora se hubiera emparejado con otro
+ * nombre —por ejemplo desde Configuración → Impresoras, que siempre guarda por
+ * estación—: el aparato tenía la impresora encendida, emparejada y respondiendo,
+ * y el POS contestaba que no había ninguna.
+ *
+ * Primero una conectada; si no hay, una emparejada conocida, porque
+ * `nativeBtPrint` se reengancha solo antes de rendirse.
+ */
+export function nativeBtKnownId(): string | null {
+  const conectada = conns.keys().next();
+  if (!conectada.done) return conectada.value as string;
+  const emparejada = wanted.keys().next();
+  return emparejada.done ? null : (emparejada.value as string);
+}
+
 export function nativeBtDeviceName(id: string): string | null {
   return conns.get(id)?.name ?? null;
 }

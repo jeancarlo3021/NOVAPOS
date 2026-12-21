@@ -32,6 +32,34 @@ export function webBluetoothAvailable(): boolean {
     && (window.isSecureContext !== false);
 }
 
+/**
+ * ¿SE PUEDE IMPRIMIR POR BLUETOOTH? — LA VERSIÓN QUE NO MIENTE EN EL APK.
+ *
+ * `webBluetoothAvailable()` pregunta por `Capacitor.Plugins.BluetoothLe`, y ese
+ * casillero NO existe hasta que el módulo del plugin se ejecuta: Capacitor lo
+ * llena dentro de `registerPlugin()`, o sea al importarlo. El módulo entra por
+ * `bluetoothPrinterService`, que se carga con un `import()` dinámico… justo
+ * DESPUÉS de esta pregunta.
+ *
+ * Así que en un aparato con el plugin instalado, la impresora encendida y
+ * emparejada, la respuesta era «acá no hay Bluetooth» siempre que nadie
+ * hubiera impreso todavía en esa sesión. El arqueo se iba entonces al papel
+ * por navegador, que dentro del APK no existe, y el cajero leía «La app de
+ * Android imprime tiquetes térmicos por Bluetooth, pero no puede abrir el
+ * diálogo de impresión… configurá la impresora como Bluetooth» — teniéndola
+ * configurada como Bluetooth. El tiquete de venta no lo sufría porque para
+ * entonces el POS ya había cargado el módulo al mirar el estado de la
+ * impresora, y por eso el cobro imprimía y el cierre no.
+ *
+ * Acá se carga el módulo PRIMERO y se pregunta después.
+ */
+export async function bluetoothDisponible(): Promise<boolean> {
+  if (!isNativeApp()) return webBluetoothAvailable();
+  if (hasNativeBluetooth()) return true;
+  try { await import('./bluetoothPrinterService'); } catch { return false; }
+  return hasNativeBluetooth();
+}
+
 /** Explicación para el cajero cuando pide Bluetooth donde no se puede. */
 export function unsupportedBluetoothMessage(): string {
   // Dentro del APK solo puede faltar el plugin, y eso significa app desactualizada.
@@ -833,7 +861,7 @@ export class POSPrinterService {
     try {
       // Sin Web Bluetooth no hay nada que conectar ni que avisar: en Firefox el
       // botón de "reconectar Bluetooth" solo sería un botón que no hace nada.
-      if (!webBluetoothAvailable()) return { configured: false, connected: true };
+      if (!(await bluetoothDisponible())) return { configured: false, connected: true };
 
       const cfg = await this.loadReceiptConfig(tenantId);
       // Si el negocio imprime por NAVEGADOR o QZ, no hay Bluetooth que reportar
@@ -1226,7 +1254,7 @@ export class POSPrinterService {
     // Firefox (y Safari) NO implementan Web Bluetooth. Sin este corte, la caja se
     // quedaba sin imprimir con un error críptico: mejor sacar el recibo por el
     // navegador, que siempre está, que no sacar nada.
-    if ((cfg.printerType === 'bluetooth' || btStations.length > 0) && !webBluetoothAvailable()) {
+    if ((cfg.printerType === 'bluetooth' || btStations.length > 0) && !(await bluetoothDisponible())) {
       console.warn('[print] Este navegador no soporta Bluetooth: se imprime por el navegador.');
       for (let i = 0; i < copies; i++) await this.printBrowser(receiptData, cfg);
       return;
@@ -1282,7 +1310,7 @@ export class POSPrinterService {
 
     // Bluetooth: enviar bytes ESC/POS por Web Bluetooth (igual que printAuto).
     if (cfg.printerType === 'bluetooth') {
-      if (!webBluetoothAvailable()) throw new Error(unsupportedBluetoothMessage());
+      if (!(await bluetoothDisponible())) throw new Error(unsupportedBluetoothMessage());
       const { btPrint } = await import('./bluetoothPrinterService');
       await btPrint(this.generateESCPOS(testData, cfg, await this.logoTermico(testData, cfg)));
       return;
@@ -1688,27 +1716,39 @@ export class POSPrinterService {
       return;
     }
 
-    // Mismo ruteo que el cobro (printAuto): Bluetooth / QZ raw / navegador.
-    if (cfg.printerType === 'bluetooth' && webBluetoothAvailable()) {
-      try {
-        const { btPrint } = await import('./bluetoothPrinterService');
-        await btPrint(this.generateCashCloseESCPOS(report, cfg, general));
+    /**
+     * EL MISMO RUTEO QUE EL COBRO, Y EL ERROR DE VERDAD.
+     *
+     * Antes este cierre tenía su propio camino, peor que el del tiquete en dos
+     * cosas que juntas dejaban al cajero sin arqueo y sin saber por qué:
+     *
+     *  · Mandaba siempre al «modo simple» (`btPrint`) y NO reconectaba la
+     *    estación antes de imprimir. El tiquete de venta sí lo hace, y es lo
+     *    que hace que la primera impresión después de reabrir la app salga.
+     *  · Si el Bluetooth fallaba, se tragaba el error con un `console.warn` y
+     *    caía al papel por navegador. DENTRO DEL APK eso no es un respaldo:
+     *    `printHTMLContent` lanza siempre, porque el WebView de Android no
+     *    tiene diálogo de impresión. Así que el cajero —con la impresora
+     *    configurada como Bluetooth— terminaba leyendo «configurá la impresora
+     *    como Bluetooth», que ni explica ni se puede obedecer, en vez de «la
+     *    impresora no responde, revisá que esté encendida».
+     *
+     * `sendBytes` es el ruteo bueno, el que ya usan el cierre de ruta y los
+     * documentos: estaciones configuradas, reconexión silenciosa, modo simple
+     * si no hay estaciones, QZ donde toca. Y el error llega tal cual.
+     */
+    const esEscpos = cfg.printerType === 'bluetooth'
+      || cfg.printerType === 'qztray' || cfg.printerType === 'thermal';
+    if (esEscpos) {
+      /* Firefox y Safari no tienen Web Bluetooth. Ahí sí vale el papel por
+         navegador, porque es un navegador: hay diálogo de impresión. En el APK
+         esta pregunta carga antes el módulo del plugin (ver
+         `bluetoothDisponible`), que es lo que hacía fallar este cierre. */
+      if (cfg.printerType === 'bluetooth' && !(await bluetoothDisponible())) {
+        await this.printHTMLContent(this.generateCashCloseHTML(report, cfg, general));
         return;
-      } catch (err) {
-        console.warn('[print] Bluetooth cierre falló, usando navegador:', err);
       }
-    }
-
-    if (cfg.printerType === 'qztray' || cfg.printerType === 'thermal') {
-      const escposBytes = this.generateCashCloseESCPOS(report, cfg, general);
-      if (!(await qzIsAvailable())) throw new Error('QZ Tray no está instalado o no está corriendo');
-      await qzConnect(cfg.qz_certificate);
-      const receiptPrinters = (cfg.printers ?? []).filter(p => p.type === 'receipt' && p.is_active);
-      if (receiptPrinters.length > 0) {
-        for (const printer of receiptPrinters) await qzPrintToPrinter(printer, escposBytes);
-      } else {
-        await qzPrintDefault(escposBytes);
-      }
+      await this.sendBytes(this.generateCashCloseESCPOS(report, cfg, general), cfg);
       return;
     }
 
@@ -4719,7 +4759,7 @@ ${isA4 ? '' : `<script>
 
     const bytes = new Uint8Array(cmds);
     // Mismo ruteo que el cierre de caja: Bluetooth / QZ / navegador.
-    if (cfg.printerType === 'bluetooth' && webBluetoothAvailable()) {
+    if (cfg.printerType === 'bluetooth' && await bluetoothDisponible()) {
       const { btPrint } = await import('./bluetoothPrinterService');
       await btPrint(bytes);
       return;
@@ -4841,7 +4881,7 @@ ${isA4 ? '' : `<script>
         (p: any) => p.type === 'receipt' && p.is_active && p.connection === 'bluetooth',
       );
       if (cfg.printerType === 'bluetooth' || stations.length > 0) {
-        if (!webBluetoothAvailable()) return false;
+        if (!(await bluetoothDisponible())) return false;
         const { btPrint, btPrintTo, btReconnectFor, btIsConnectedFor } =
           await import('./bluetoothPrinterService');
         if (stations.length > 0) {
@@ -4877,7 +4917,7 @@ ${isA4 ? '' : `<script>
       const stations = (cfg.printers ?? []).filter(
         (p: any) => p.type === 'receipt' && p.is_active && p.connection === 'bluetooth',
       );
-      if (cfg.printerType === 'bluetooth' || stations.length > 0) return webBluetoothAvailable();
+      if (cfg.printerType === 'bluetooth' || stations.length > 0) return bluetoothDisponible();
       return false;
     } catch { return false; }
   }
