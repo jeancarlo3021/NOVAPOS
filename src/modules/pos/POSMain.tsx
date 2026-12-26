@@ -592,6 +592,15 @@ export const POSMain = () => {
   // Al presionar "Cobrar": si el bipper está activo Y NO es venta delivery, primero
   // pide el bipper y luego abre el cobro; en delivery (o sin bipper) va directo.
   const startCobro = () => {
+    /**
+     * SIN CAJA ABIERTA SE ABRE LA CAJA, antes de pedir el pago.
+     *
+     * Hasta acá se llegaba con el carrito lleno, se tecleaba el efectivo y el
+     * vuelto, y recién al confirmar salía «Sesión de caja no disponible» —con
+     * el cliente enfrente y todo el cobro que rehacer—. Donde el negocio no
+     * lleva control de caja el hook la abre solo y esto no se ve nunca.
+     */
+    if (!currentSession) { setShowOpenModal(true); return; }
     if (bipperEnabled && !isDeliveryMode) setShowBipperModal(true);
     else setShowPaymentModal(true);
   };

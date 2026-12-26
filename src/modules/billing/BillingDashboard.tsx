@@ -1162,9 +1162,24 @@ export function BillingDashboard() {
      * se ve nunca. Donde sí lo lleva, enterarse después de teclear el efectivo
      * y el vuelto —con el cliente esperando— es lo que había que evitar.
      */
+    /**
+     * SIN CAJA ABIERTA SE ABRE LA CAJA, no se avisa y se deja ahí.
+     *
+     * Esto era un renglón de texto arriba de la pantalla que se iba solo a los
+     * nueve segundos. Desde el salón —donde el mesero mira la mesa, no el
+     * encabezado— tocar «Cobrar» y que no pase nada es exactamente lo que se
+     * ve. Pasó en producción el 26 de diciembre de 2026: un restaurante cobró
+     * normal hasta las nueve de la noche, a la mañana siguiente nadie abrió la
+     * caja, y en treinta segundos abrieron tres mesas probando por qué el
+     * botón «no hacía nada».
+     *
+     * La ventana de abrir caja ya estaba montada en esta misma pantalla: ahora
+     * se abre de una, que es lo único que hay que hacer para seguir cobrando.
+     */
     if (!currentSession) {
       setGuardando(null);
-      setAviso('No hay una caja abierta. Abrila en Caja y volvé a cobrar.');
+      setAbrirCaja(true);
+      setAviso('No hay una caja abierta: abrila y seguís cobrando.');
       setTimeout(() => setAviso(''), 9000);
       return;
     }
@@ -1747,7 +1762,9 @@ export function BillingDashboard() {
     /* Sin caja abierta no se cobra, y se dice ANTES de dividir: enterarse
        después de repartir los platos es rehacer todo el trabajo. */
     if (!currentSession) {
-      setAviso('No hay una caja abierta. Abrila en Caja y volvé a cobrar.');
+      /* Igual que en el cobro entero: se abre la caja, no se avisa y listo. */
+      setAbrirCaja(true);
+      setAviso('No hay una caja abierta: abrila y seguís cobrando.');
       setTimeout(() => setAviso(''), 9000);
       return;
     }
