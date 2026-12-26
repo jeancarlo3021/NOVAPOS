@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { X, RefreshCw, CheckCircle, Receipt as ReceiptIcon, AlertTriangle } from 'lucide-react';
 import { paymentReceiptsService } from '@/services/admin/paymentReceiptsService';
@@ -128,8 +128,19 @@ export function RenewModal({ owner, onClose, onDone }: RenewModalProps) {
   const [error,  setError]  = useState('');
   const [warning, setWarning] = useState('');
 
-  // ── Comprobante (vinculado a la renovación) ──
-  const [registerReceipt, setRegisterReceipt] = useState(true);
+  /**
+   * ── Comprobante (vinculado a la renovación) ──
+   *
+   * ARRANCA APAGADO, y el monto se escribe a mano.
+   *
+   * Antes venía marcado y con el monto ya puesto —el precio del plan por los
+   * meses—, así que bastaba con tocar «Confirmar» para registrar un cobro que
+   * nadie miró. Un cliente con precio especial, un pago parcial o un mes de
+   * regalo quedaban registrados por el precio de lista, y eso es plata que
+   * después no cuadra con el banco. Ahora registrar el pago es un acto
+   * aparte: se enciende la casilla y se escribe cuánto entró.
+   */
+  const [registerReceipt, setRegisterReceipt] = useState(false);
   const [receiptAmount, setReceiptAmount]     = useState<string>('');
   const [receiptMethod, setReceiptMethod]     = useState<string>('transfer');
   const [receiptReference, setReceiptReference] = useState('');
@@ -178,11 +189,15 @@ export function RenewModal({ owner, onClose, onDone }: RenewModalProps) {
     return 0;
   }, [mode, months, owner.plan_price]);
 
-  // Si el usuario no ha tocado el monto, lo seguimos sincronizando con el sugerido.
-  useEffect(() => {
-    if (amountTouched) return;
-    setReceiptAmount(suggestedAmount > 0 ? String(suggestedAmount) : '');
-  }, [suggestedAmount, amountTouched]);
+  /**
+   * El monto sugerido se MUESTRA, no se escribe solo.
+   *
+   * Queda a un toque («usar»), que es lo cómodo cuando el cobro es el de
+   * lista, pero el campo empieza vacío: lo que se registra es lo que alguien
+   * escribió, no lo que el sistema supuso.
+   */
+  const usarSugerido = () => { setReceiptAmount(String(suggestedAmount)); setAmountTouched(true); };
+  void amountTouched;
 
   // Periodo cubierto por la renovación.
   const periodStart = (owner.ends_at && new Date(owner.ends_at) > new Date())
@@ -190,7 +205,21 @@ export function RenewModal({ owner, onClose, onDone }: RenewModalProps) {
     : today();
   const periodEnd = newDate;
 
+  /** ¿El monto escrito sirve? Vacío o cero no es un cobro. */
+  const montoValido = (() => {
+    const n = parseFloat(receiptAmount);
+    return Number.isFinite(n) && n > 0;
+  })();
+
   const handleRenew = async () => {
+    /* El monto se revisa ANTES de renovar. Antes se renovaba primero y se
+       avisaba después de que el comprobante no se había registrado: la
+       suscripción quedaba extendida y el pago perdido, y había que buscar el
+       tab de Comprobantes para arreglarlo a mano. */
+    if (registerReceipt && !montoValido) {
+      setError('Escribí cuánto pagó el cliente, o apagá la casilla del comprobante.');
+      return;
+    }
     setSaving(true);
     setError('');
     setWarning('');
@@ -445,8 +474,12 @@ export function RenewModal({ owner, onClose, onDone }: RenewModalProps) {
                 className="w-4 h-4 rounded border-gray-300 text-emerald-600 focus:ring-2 focus:ring-emerald-500" />
               <ReceiptIcon size={16} className="text-emerald-600" />
               <div className="flex-1">
-                <p className="font-bold text-gray-800 text-sm">Registrar comprobante de este cobro</p>
-                <p className="text-xs text-gray-500">Se guarda como pago tipo "Plan Software"</p>
+                <p className="font-bold text-gray-800 text-sm">Registrar el pago de esta renovación</p>
+                <p className="text-xs text-gray-500">
+                  {registerReceipt
+                    ? 'Escribí cuánto pagó el cliente'
+                    : 'Encendela si ya pagó. Se guarda como pago tipo «Plan Software»'}
+                </p>
               </div>
             </label>
 
@@ -454,14 +487,26 @@ export function RenewModal({ owner, onClose, onDone }: RenewModalProps) {
               <div className="px-4 pb-4 space-y-3 border-t border-emerald-100 pt-3">
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">Monto</label>
+                    <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">
+                      Monto pagado <span className="text-rose-500">*</span>
+                    </label>
                     <div className="relative">
                       <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs">₡</span>
                       <input type="number" min="0" step="0.01" value={receiptAmount}
                         onChange={e => { setReceiptAmount(e.target.value); setAmountTouched(true); }}
-                        placeholder="0"
-                        className="w-full pl-6 pr-2 py-1.5 border border-gray-200 rounded-lg text-xs font-mono focus:outline-none focus:border-emerald-400" />
+                        placeholder="¿Cuánto pagó?" autoFocus
+                        className={`w-full pl-6 pr-2 py-1.5 border rounded-lg text-xs font-mono focus:outline-none ${
+                          montoValido ? 'border-gray-200 focus:border-emerald-400' : 'border-rose-300 bg-rose-50 focus:border-rose-400'
+                        }`} />
                     </div>
+                    {/* El precio de lista queda a un toque: cómodo cuando el
+                        cobro es el de siempre, sin escribirlo solo. */}
+                    {suggestedAmount > 0 && parseFloat(receiptAmount) !== suggestedAmount && (
+                      <button type="button" onClick={usarSugerido}
+                        className="mt-1 text-[10px] font-bold text-emerald-700 hover:text-emerald-800 underline">
+                        Usar {fmt(suggestedAmount)}
+                      </button>
+                    )}
                   </div>
                   <div>
                     <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">Fecha de pago</label>
@@ -515,7 +560,7 @@ export function RenewModal({ owner, onClose, onDone }: RenewModalProps) {
           <button onClick={onClose} className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold py-2.5 rounded-xl transition text-sm">
             Cancelar
           </button>
-          <button onClick={handleRenew} disabled={saving}
+          <button onClick={handleRenew} disabled={saving || (registerReceipt && !montoValido)}
             className="flex-1 flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 disabled:bg-gray-300 text-white font-bold py-2.5 rounded-xl transition text-sm">
             {saving
               ? <><RefreshCw size={14} className="animate-spin" /> Renovando...</>
