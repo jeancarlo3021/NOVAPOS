@@ -213,8 +213,23 @@ export const VoidInvoiceModal: React.FC<Props> = ({ sessionId, onClose, onVoided
         if ((res as any)?.restock_skipped) {
           ncWarning = `Factura anulada, pero ${(res as any).restock_skipped} línea(s) no se pudieron devolver al inventario (producto borrado o sin stock rastreado).`;
         }
-        // Factura electrónica: emitir Nota de Crédito a Hacienda (anulación fiscal).
-        if (selected.fe_clave && !selected.fe_nc_clave) {
+        /**
+         * LA NOTA DE CRÉDITO LA EMITE EL SERVIDOR, al anular.
+         *
+         * Se movió allá porque acá solo cubría este botón y solo con internet:
+         * una anulación encolada sin conexión —o hecha desde otra pantalla—
+         * dejaba la venta anulada en el sistema y viva en Hacienda. El
+         * servidor es por donde pasan todas.
+         *
+         * Lo que queda acá es leer el resultado, y el camino viejo para cuando
+         * el servidor todavía no esté actualizado (no manda `nota_credito`).
+         */
+        const nc = (res as any)?.nota_credito as 'emitida' | 'no_aplica' | 'fallo' | undefined;
+        if (nc === 'fallo') {
+          ncWarning = 'Factura anulada, pero falló la Nota de Crédito en Hacienda: '
+            + ((res as any)?.nota_credito_error ?? 'error')
+            + '. Reintentala desde Reimprimir → Nota de Crédito.';
+        } else if (nc === undefined && selected.fe_clave && !selected.fe_nc_clave) {
           try {
             const { haciendaService } = await import('@/services/hacienda/haciendaService');
             await haciendaService.creditNote(selected.id, motivo);
