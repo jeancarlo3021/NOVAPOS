@@ -41,6 +41,14 @@ export interface InvoiceItem {
   quantity: number;
   unit_price: number;
   subtotal: number;
+  /**
+   * LA NOTA DE LA LÍNEA: «sin cebolla», «tres cuartos», los adicionales.
+   *
+   * Se guarda desde que existe la comanda y sale impresa en el tiquete de la
+   * venta; faltaba declararla acá, y por eso la reimpresión la perdía al
+   * rearmar el papel.
+   */
+  notes?: string | null;
   created_at: string;
 }
 

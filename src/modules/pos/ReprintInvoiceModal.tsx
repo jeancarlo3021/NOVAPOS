@@ -10,6 +10,7 @@ import { ticketGuardado } from '@/services/pos/ticketSnapshots';
 import { useTenantId } from '@/hooks/useTenant';
 import { formatWallClock, wallClockDate } from '@/utils/datetime';
 import { parseServerDate } from '@/utils/crDate';
+import { lineasParaTiquete, lineasParaPdf } from './lineasDeReimpresion';
 
 interface InvoiceRow {
   id: string;
@@ -177,9 +178,10 @@ export const ReprintInvoiceModal: React.FC<Props> = ({ onClose, cashierName }) =
           date: wallClockDate(row.issued_at) ?? new Date(),
           customerName: copia.customerName ?? null,
           customerPhone: copia.customerPhone ?? null,
-          items: (copia.items ?? []).map(it => ({
-            name: it.name, quantity: it.quantity, unit_price: it.unitPrice, subtotal: it.subtotal,
-          })),
+          items: lineasParaPdf((copia.items ?? []).map(it => ({
+            name: it.name, quantity: it.quantity, unit_price: it.unitPrice,
+            subtotal: it.subtotal, notes: it.notes ?? null,
+          }))),
           subtotal: copia.subtotal, tax: copia.tax, total: copia.total,
           paymentMethod: copia.paymentMethod,
           notes: copia.notes ?? null,
@@ -195,10 +197,7 @@ export const ReprintInvoiceModal: React.FC<Props> = ({ onClose, cashierName }) =
         date: wallClockDate(full.issued_at) ?? parseServerDate(full.created_at) ?? new Date(),
         customerName: full.customer_name ?? null,
         customerPhone: full.customer_phone ?? null,
-        items: (full.items ?? []).map((it: any) => ({
-          name: it.product_name, quantity: it.quantity,
-          unit_price: it.unit_price, subtotal: it.subtotal,
-        })),
+        items: lineasParaPdf(full.items as any),
         subtotal: full.subtotal, tax: full.tax_amount, total: full.total,
         paymentMethod: full.payment_method,
         notes: full.notes ?? null,
@@ -297,12 +296,17 @@ export const ReprintInvoiceModal: React.FC<Props> = ({ onClose, cashierName }) =
           esReimpresion: true,
           date: date.toLocaleDateString('es-CR'),
           time: date.toLocaleTimeString('es-CR', { hour: '2-digit', minute: '2-digit' }),
-          items: (full.items ?? []).map(it => ({
-            name: it.product_name,
-            quantity: it.quantity,
-            unitPrice: it.unit_price,
-            subtotal: it.subtotal,
-          })),
+          /**
+           * CON LA NOTA DE CADA LÍNEA.
+           *
+           * «Tres cuartos, puré de papa», «sin cebolla», los adicionales: eso
+           * sale impreso en el tiquete de la venta y queda guardado con la
+           * línea, pero el rearmado de la reimpresión no la copiaba. El
+           * cliente que vuelve con el papel para reclamar un plato recibía un
+           * comprobante que decía menos que el original, y el que pide la
+           * factura de una comanda con adicionales no veía por qué pagó eso.
+           */
+          items: lineasParaTiquete(full.items as any),
           subtotal: full.subtotal,
           tax: full.tax_amount,
           total: full.total,

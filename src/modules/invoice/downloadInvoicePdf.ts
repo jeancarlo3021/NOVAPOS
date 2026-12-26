@@ -11,6 +11,8 @@ export interface InvoicePdfLine {
   quantity: number;
   unit_price: number;
   subtotal: number;
+  /** Nota de la línea: «sin cebolla», «tres cuartos», los adicionales. */
+  notes?: string | null;
 }
 
 export interface InvoicePdfData {
@@ -224,6 +226,27 @@ export async function downloadInvoicePdf(d: InvoicePdfData, tenantId?: string | 
       doc.text(`Descuento ${pct}% · −${money(rebaja)}`, M + 4, y + 10);
       doc.setFontSize(10); doc.setTextColor(31, 41, 55);
       y += 11;
+    }
+
+    /**
+     * LA NOTA DE LA LÍNEA, debajo del nombre.
+     *
+     * «Tres cuartos, puré de papa» es lo que explica por qué ese plato costó
+     * lo que costó, y es lo que el cliente busca cuando pide la factura de una
+     * comanda con adicionales. Ya venía guardada con la línea: en la hoja no
+     * se escribía.
+     */
+    const nota = String(it.notes ?? '').trim();
+    if (nota) {
+      doc.setFontSize(8); doc.setTextColor(107, 114, 128);
+      /* Se parte a lo ancho de la columna del nombre: una nota larga escrita de
+         un solo renglón se montaba encima de la cantidad y el precio. */
+      const renglones = doc.splitTextToSize(nota, xQty - M - 12) as string[];
+      for (const r of renglones.slice(0, 3)) {
+        doc.text(r, M + 4, y + 10);
+        y += 11;
+      }
+      doc.setFontSize(10); doc.setTextColor(31, 41, 55);
     }
 
     doc.setDrawColor(243, 244, 246); doc.line(M, y + 5, W - M, y + 5);
