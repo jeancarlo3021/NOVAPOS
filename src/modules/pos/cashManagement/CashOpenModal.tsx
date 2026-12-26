@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { DollarSign, X, Wifi, WifiOff } from 'lucide-react';
+import { DollarSign, X, Wifi, WifiOff, AlertCircle } from 'lucide-react';
 import { cashSessionService } from '@/services/cashManagement/cashSessionsService';
 import { readCaja } from '@/hooks/useCaja';
 import { cashSessionCacheService } from '@/services/cache/cashSessionCacheService';
@@ -18,6 +18,15 @@ interface CashOpenModalProps {
   userId: string;
   onSuccess: (session: CashSession) => void;
   onCancel: () => void;
+  /**
+   * POR QUÉ SE ABRIÓ ESTA VENTANA.
+   *
+   * Cuando la apertura la pide el cajero, el título alcanza. Cuando la
+   * dispara el POS porque tocó «Cobrar» con la caja cerrada, el cajero no
+   * pidió esto: hay que decirle qué pasó y qué sigue, adentro de la misma
+   * ventana, que es donde está mirando.
+   */
+  motivo?: string;
 }
 
 const DENOMINATIONS = [
@@ -39,6 +48,7 @@ export const CashOpenModal: React.FC<CashOpenModalProps> = ({
   userId,
   onSuccess,
   onCancel,
+  motivo,
 }) => {
   /* Qué caja es este equipo (si se eligió una). Se lee una vez: la apertura
      dura un minuto y nadie reconfigura la máquina en el medio. */
@@ -339,6 +349,13 @@ export const CashOpenModal: React.FC<CashOpenModalProps> = ({
 
         {/* ── Body ── */}
         <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
+          {motivo && (
+            <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl px-5 py-4 flex items-start gap-3">
+              <AlertCircle size={22} className="text-amber-600 shrink-0 mt-0.5" />
+              <p className="text-amber-900 font-semibold text-base leading-snug">{motivo}</p>
+            </div>
+          )}
+
           {error && (
             <div className="bg-red-50 border-2 border-red-300 text-red-700 font-semibold text-base rounded-2xl px-5 py-4">
               {error}

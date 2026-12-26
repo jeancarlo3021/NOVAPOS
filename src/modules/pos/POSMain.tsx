@@ -392,6 +392,9 @@ export const POSMain = () => {
   };
 
   const [showOpenModal, setShowOpenModal] = useState(false);
+  /* Por qué se abrió: vacío si lo pidió el cajero, con texto si lo disparó
+     un intento de cobrar con la caja cerrada. */
+  const [motivoCaja, setMotivoCaja] = useState('');
   const [showCloseModal, setShowCloseModal] = useState(false);
   const [forceRefresh, setForceRefresh] = useState(0);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
@@ -600,7 +603,11 @@ export const POSMain = () => {
      * el cliente enfrente y todo el cobro que rehacer—. Donde el negocio no
      * lleva control de caja el hook la abre solo y esto no se ve nunca.
      */
-    if (!currentSession) { setShowOpenModal(true); return; }
+    if (!currentSession) {
+      setMotivoCaja('Para cobrar hay que tener la caja abierta. Declarás el fondo con el que arrancás y el cobro sigue con el carrito como está.');
+      setShowOpenModal(true);
+      return;
+    }
     if (bipperEnabled && !isDeliveryMode) setShowBipperModal(true);
     else setShowPaymentModal(true);
   };
@@ -2732,13 +2739,15 @@ export const POSMain = () => {
         <CashOpenModal
           tenantId={tenantId}
           userId={user.id}
+          motivo={motivoCaja}
           onSuccess={(session) => {
             setShowOpenModal(false);
+            setMotivoCaja('');
             posOfflineService.cacheSession(session);
             refetchSession();
             setSuccess('Caja abierta correctamente');
           }}
-          onCancel={() => setShowOpenModal(false)}
+          onCancel={() => { setShowOpenModal(false); setMotivoCaja(''); }}
         />
       )}
 

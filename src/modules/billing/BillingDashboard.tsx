@@ -311,6 +311,9 @@ export function BillingDashboard() {
    * apagado o fuera del alcance del rol que atiende las mesas.
    */
   const [abrirCaja, setAbrirCaja] = useState(false);
+  /* Por qué se abrió la ventana de caja: vacío si la pidió el cajero desde el
+     botón, con texto si la disparó un intento de cobrar. */
+  const [motivoCaja, setMotivoCaja] = useState('');
   const [cerrarCaja, setCerrarCaja] = useState(false);
   const [anulando, setAnulando] = useState(false);
   /** Reservaciones de mesa. */
@@ -1178,9 +1181,8 @@ export function BillingDashboard() {
      */
     if (!currentSession) {
       setGuardando(null);
+      setMotivoCaja('Para cobrar hay que tener la caja abierta. Declarás el fondo con el que arrancás y seguís con el cobro.');
       setAbrirCaja(true);
-      setAviso('No hay una caja abierta: abrila y seguís cobrando.');
-      setTimeout(() => setAviso(''), 9000);
       return;
     }
 
@@ -1762,10 +1764,9 @@ export function BillingDashboard() {
     /* Sin caja abierta no se cobra, y se dice ANTES de dividir: enterarse
        después de repartir los platos es rehacer todo el trabajo. */
     if (!currentSession) {
-      /* Igual que en el cobro entero: se abre la caja, no se avisa y listo. */
+      /* Igual que en el cobro entero, pero dicho antes de repartir los platos. */
+      setMotivoCaja('Para dividir y cobrar hay que tener la caja abierta. Declarás el fondo y volvés a la cuenta.');
       setAbrirCaja(true);
-      setAviso('No hay una caja abierta: abrila y seguís cobrando.');
-      setTimeout(() => setAviso(''), 9000);
       return;
     }
 
@@ -2283,13 +2284,15 @@ export function BillingDashboard() {
         <CashOpenModal
           tenantId={tenantId}
           userId={user?.id ?? ''}
+          motivo={motivoCaja}
           onSuccess={() => {
             setAbrirCaja(false);
+            setMotivoCaja('');
             void refetchSession();
             setAviso('Caja abierta. Ya se puede cobrar.');
             setTimeout(() => setAviso(''), 4000);
           }}
-          onCancel={() => setAbrirCaja(false)}
+          onCancel={() => { setAbrirCaja(false); setMotivoCaja(''); }}
         />
       )}
 
