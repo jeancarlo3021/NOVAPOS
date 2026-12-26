@@ -52,6 +52,7 @@ const DEFAULTS = {
    */
   cashMovementPin: false,
   cashSessionPin: false,
+  cajaPorCajero: false,
   cashSinpeAuto: false,
   /**
    * ¿Las ventas del día las ve solo el dueño o el admin?
@@ -682,6 +683,47 @@ export const GeneralSettings: React.FC = () => {
                 <span
                   className={`pointer-events-none inline-block h-6 w-6 rounded-full bg-white shadow-md transform transition-transform duration-200 ${
                     formData.cashSinpeAuto === true ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* UNA CAJA POR CAJERO.
+            Por omisión la caja es del NEGOCIO: la abre cualquiera y la ven
+            todos. Es lo que corresponde cuando la gaveta es una, que es casi
+            siempre. Esto es para el local donde cada cajero tiene su propia
+            gaveta y no quiere declarar cajas por máquina. */}
+        <div className="border-t border-gray-100 pt-5">
+          <div className="border border-gray-200 rounded-xl p-4">
+            <div className="flex items-center justify-between">
+              <div className="pr-3">
+                <p className="text-sm font-semibold text-gray-800">Una caja por cajero</p>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  {formData.cajaPorCajero === true
+                    ? 'Cada usuario abre y cierra su propia caja, y solo ve la suya'
+                    : 'Apagado — la caja es del negocio: la abre cualquiera y la ven todos'}
+                </p>
+                <p className="text-[11px] text-blue-600 mt-1">
+                  ℹ Encendelo solo si <b>cada cajero tiene su propia gaveta</b>. Con una sola
+                  gaveta y esto encendido, el de la tarde no ve la caja del de la mañana,
+                  abre otra, y las ventas del día quedan partidas en dos arqueos que
+                  ninguno cuadra.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFormData(prev => ({
+                  ...prev, cajaPorCajero: (prev as any).cajaPorCajero !== true,
+                }))}
+                className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none ${
+                  formData.cajaPorCajero === true ? 'bg-emerald-500' : 'bg-gray-300'
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-6 w-6 rounded-full bg-white shadow-md transform transition-transform duration-200 ${
+                    formData.cajaPorCajero === true ? 'translate-x-5' : 'translate-x-0'
                   }`}
                 />
               </button>
