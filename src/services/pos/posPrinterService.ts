@@ -491,7 +491,6 @@ export interface ReceiptConfig {
    * equipo pueda mandarle bytes a la impresora. Ver `aperturaAutomatica`.
    */
   openDrawer?: boolean;
-  autoprint: boolean;
   printers?: PrinterEntry[];
   /**
    * Certificado del sitio para firmar los trabajos de QZ Tray.
@@ -612,7 +611,7 @@ export class POSPrinterService {
   // Campos de IMPRESORA que son LOCALES por dispositivo (no del tenant): cada
   // equipo elige su impresora, conexión, ancho de papel, autoimpresión, etc.
   static LOCAL_PRINTER_FIELDS: (keyof ReceiptConfig)[] = [
-    'printers', 'printerType', 'printerName', 'autoprint', 'paperWidth', 'printCopies',
+    'printers', 'printerType', 'printerName', 'paperWidth', 'printCopies',
   ];
 
   /**
@@ -857,7 +856,6 @@ export class POSPrinterService {
       showCustomerInfo: true,
       footerMessage: '¡GRACIAS POR SU COMPRA!',
       printerType: 'browser',
-      autoprint: false,
       printCopies: 1,
       paymentMethods: ['cash', 'card', 'sinpe', 'credit', 'mixed'],
       doubleInvoiceMethods: ['credit'],

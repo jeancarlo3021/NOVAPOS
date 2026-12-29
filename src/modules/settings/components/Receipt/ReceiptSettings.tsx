@@ -36,7 +36,6 @@ interface ReceiptConfig {
   // Impresora
   printerName?: string;
   printerType: 'thermal' | 'browser' | 'qztray';
-  autoprint: boolean;
   qz_certificate?: string;
   printers?: PrinterEntry[];
   /** Copias por venta (1 o 2). */
@@ -66,7 +65,6 @@ export const ReceiptSettings: React.FC = () => {
     showCustomerInfo: true,
     footerMessage: '¡GRACIAS POR SU COMPRA!',
     printerType: 'browser',
-    autoprint: false,
     printCopies: 1,
     paymentMethods: ['cash', 'card', 'sinpe', 'credit', 'mixed'],
     doubleInvoiceMethods: ['credit'],

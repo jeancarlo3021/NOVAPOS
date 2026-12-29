@@ -25,7 +25,6 @@ export type { PrinterEntry };
 
 interface ReceiptConfig {
   printerType: 'thermal' | 'browser' | 'qztray' | 'bluetooth';
-  autoprint: boolean;
   qz_certificate?: string;
   printers?: PrinterEntry[];
   [key: string]: any;
@@ -708,18 +707,13 @@ export const PrinterSettings: React.FC<Props> = ({ config, setConfig }) => {
                 )}
               </div>
 
-              {/* Auto-print toggle */}
-              <label className="flex items-center justify-between p-4 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 cursor-pointer shadow-sm">
-                <div>
-                  <p className="font-semibold text-slate-800 text-sm">Impresión Automática</p>
-                  <p className="text-xs text-slate-400 mt-0.5">Imprimir al confirmar cada venta</p>
-                </div>
-                <input type="checkbox"
-                  checked={config.autoprint}
-                  onChange={e => setConfig({ ...config, autoprint: e.target.checked })}
-                  className="w-5 h-5 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
-                />
-              </label>
+              {/* Acá estuvo «Impresión Automática», un interruptor que no hacía
+                  nada: se guardaba y se mostraba, pero ningún código lo leía.
+                  Lo que decide si sale el papel es cuál de los dos botones toca
+                  el cajero al cobrar —«Cobrar e imprimir» o «Cobrar sin
+                  imprimir»—, y eso se elige venta por venta. Un interruptor que
+                  miente es peor que uno que falta: el negocio que lo apagaba
+                  seguía imprimiendo y no entendía por qué. */}
             </div>
 
           </div>
