@@ -2408,6 +2408,21 @@ export function BillingDashboard() {
         */}
       {cobro && (
         <PaymentConfirmationModal
+          /**
+           * CADA PARTE ARRANCA LIMPIA.
+           *
+           * Cobrando partes seguidas el modal NO se desmonta: solo le cambia el
+           * cobro. Con eso el monto recibido se quedaba con lo tecleado en la
+           * parte anterior —el billete de ₡10.000 del primero quedaba puesto
+           * para el segundo, que debía ₡3.000— y el vuelto salía mal. Peor con
+           * partes iguales, donde el total no cambia y el prellenado ni se
+           * entera.
+           *
+           * La `key` lo remonta en cada parte: el efectivo vuelve a quedar en
+           * el total de ESTOS platos y el medio de pago vuelve a preguntarse,
+           * que es lo correcto —cada comensal paga como quiera—.
+           */
+          key={cobro.parte ? `parte-${cobro.parte.n}-de-${cobro.parte.de}` : 'cuenta-entera'}
           cartItems={cobro.lineas.map(l => ({
             product_id: l.product_id ?? '',
             product_name: l.product_name,
