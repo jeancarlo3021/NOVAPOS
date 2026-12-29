@@ -1,0 +1,150 @@
+import { test, expect } from '@playwright/test';
+
+/**
+ * LA GAVETA Y EL EFECTIVO DE CADA PARTE.
+ *
+ * Dos cosas que dependían de que saliera el papel:
+ *
+ *  1. El pulso del cajón iba DENTRO de los bytes del tiquete, así que cobrar
+ *     «sin imprimir» no lo abría, y una impresión que fallaba —el Bluetooth
+ *     que se cae entre dos ventas— dejaba al cajero con el billete en la mano
+ *     y la gaveta cerrada. Ahora la regla es una sola, `gavetaPorCobro`, y el
+ *     pulso se manda por su propio canal.
+ *
+ *  2. Cobrando una cuenta dividida, el total de cada parte es el de SUS platos.
+ */
+
+async function paginaEnBlanco(page: import('@playwright/test').Page) {
+  await page.route('**/e2e-en-blanco.html', route => route.fulfill({
+    status: 200, contentType: 'text/html',
+    body: ['<!doctype html><html><head><title>e2e</title>',
+      '<script type="module">',
+      'import RefreshRuntime from "/@react-refresh";',
+      'RefreshRuntime.injectIntoGlobalHook(window);',
+      'window.$RefreshReg$ = () => {}; window.$RefreshSig$ = () => (t) => t;',
+      'window.__vite_plugin_react_preamble_installed__ = true;',
+      '</script></head><body></body></html>'].join(''),
+  }));
+  await page.goto('/e2e-en-blanco.html');
+}
+
+test.describe('la gaveta de un cobro', () => {
+  test('abre con efectivo y no con tarjeta ni SINPE', async ({ page }) => {
+    await paginaEnBlanco(page);
+    const r = await page.evaluate(async () => {
+      const { gavetaPorCobro } = await import('/src/services/pos/posPrinterService.ts');
+      const cfg = { openDrawer: true };
+      return {
+        efectivo: gavetaPorCobro(cfg, { paymentMethodId: 'cash' }),
+        tarjeta:  gavetaPorCobro(cfg, { paymentMethodId: 'card' }),
+        sinpe:    gavetaPorCobro(cfg, { paymentMethodId: 'sinpe' }),
+        /* Mixto CON desglose: abre solo si parte entró en efectivo. */
+        mixtoConEfectivo: gavetaPorCobro(cfg, {
+          paymentMethodId: 'mixed',
+          payments: [{ method: 'card', amount: 5000 }, { method: 'cash', amount: 2000 }],
+        }),
+        mixtoSinEfectivo: gavetaPorCobro(cfg, {
+          paymentMethodId: 'mixed',
+          payments: [{ method: 'card', amount: 5000 }, { method: 'sinpe', amount: 2000 }],
+        }),
+      };
+    });
+    expect(r.efectivo).toBe(true);
+    expect(r.tarjeta).toBe(false);
+    expect(r.sinpe).toBe(false);
+    expect(r.mixtoConEfectivo).toBe(true);
+    expect(r.mixtoSinEfectivo).toBe(false);
+  });
+
+  test('no abre en reimpresión, en anulación, ni con la automática apagada', async ({ page }) => {
+    await paginaEnBlanco(page);
+    const r = await page.evaluate(async () => {
+      const { gavetaPorCobro } = await import('/src/services/pos/posPrinterService.ts');
+      return {
+        reimpresion: gavetaPorCobro({ openDrawer: true }, { paymentMethodId: 'cash', esReimpresion: true }),
+        anulacion:   gavetaPorCobro({ openDrawer: true }, { paymentMethodId: 'cash', voidNotice: true }),
+        apagada:     gavetaPorCobro({ openDrawer: false }, { paymentMethodId: 'cash' }),
+        /* Sin configurar (el campo no existe) la gaveta SÍ se abre: una caja
+           registradora que no la abre al cobrar no sirve. */
+        sinConfigurar: gavetaPorCobro({}, { paymentMethodId: 'cash' }),
+      };
+    });
+    expect(r.reimpresion).toBe(false);
+    expect(r.anulacion).toBe(false);
+    expect(r.apagada).toBe(false);
+    expect(r.sinConfigurar).toBe(true);
+  });
+
+  test('el pulso ya no viaja dentro de los bytes del tiquete', async ({ page }) => {
+    await paginaEnBlanco(page);
+    const hayPulso = await page.evaluate(async () => {
+      const mod: any = await import('/src/services/pos/posPrinterService.ts');
+      const svc = new mod.default({ width: 58 });
+      svc.loadReceiptConfig = async () => ({
+        printerType: 'bluetooth', paperWidth: 32, printers: [], openDrawer: true,
+      });
+      const bytes: Uint8Array = await svc.generateESCPOS({
+        invoiceNumber: '000001', date: '29/12/2026', time: '10:00',
+        items: [{ name: 'Casado', quantity: 1, unitPrice: 3000, total: 3000 }],
+        subtotal: 3000, taxAmount: 0, total: 3000,
+        paymentMethod: 'Efectivo', paymentMethodId: 'cash',
+      }, 'tenant-de-prueba');
+      // ESC p = 0x1B 0x70: el pulso de la gaveta.
+      for (let i = 0; i < bytes.length - 1; i++) {
+        if (bytes[i] === 0x1B && bytes[i + 1] === 0x70) return true;
+      }
+      return false;
+    });
+    expect(hayPulso).toBe(false);
+  });
+});
+
+test.describe('cobrar una cuenta dividida', () => {
+  test('cada parte cobra el total de SUS platos', async ({ page }) => {
+    await paginaEnBlanco(page);
+    const r = await page.evaluate(async () => {
+      const { armarCobroDeCuenta, partesIguales } =
+        await import('/src/modules/billing/cobroDeCuenta.ts');
+      const items = [
+        { id: 'a', product_name: 'Casado', quantity: 2, unit_price: 3000, subtotal: 6000 },
+        { id: 'b', product_name: 'Gaseosa', quantity: 2, unit_price: 1000, subtotal: 2000 },
+      ] as any[];
+      const opciones = {
+        svc: { enabled: false, pct: 0 } as any,
+        taxEnabled: false, taxRate: 0,
+      };
+      const entero = armarCobroDeCuenta({ items, ...opciones });
+      const partes = partesIguales(items, 2);
+      const cobros = partes.map(p => armarCobroDeCuenta({ items: p, ...opciones }));
+      return { entero: entero.total, partes: cobros.map(c => c.total) };
+    });
+    expect(r.entero).toBe(8000);
+    // Cada mitad cobra ₡4.000, no los ₡8.000 de la cuenta entera.
+    expect(r.partes).toEqual([4000, 4000]);
+  });
+});
+
+test.describe('el efectivo de cada parte', () => {
+  /** Dos partes iguales de ₡4.000; al primero le pagan con ₡10.000. */
+  const CASO = { totalParte1: 4000, totalParte2: 4000, tecleaEnLaParte1: '10000' };
+
+  test('la parte siguiente arranca con el total de SUS platos', async ({ page }) => {
+    await paginaEnBlanco(page);
+    const r = await page.evaluate(async (caso) => {
+      const { efectivoAlPasarDeParte } = await import('/e2e/soporte/montarPagoPorPartes.ts');
+      return await efectivoAlPasarDeParte({ ...caso, conKey: true });
+    }, CASO);
+    expect(r.parte1).toBe('10000');
+    expect(r.parte2).toBe('4000');
+  });
+
+  test('sin remontar, el billete del primero se queda puesto para el segundo', async ({ page }) => {
+    await paginaEnBlanco(page);
+    const r = await page.evaluate(async (caso) => {
+      const { efectivoAlPasarDeParte } = await import('/e2e/soporte/montarPagoPorPartes.ts');
+      return await efectivoAlPasarDeParte({ ...caso, conKey: false });
+    }, CASO);
+    // Así se veía el fallo: ₡10.000 puestos para una parte que debe ₡4.000.
+    expect(r.parte2).toBe('10000');
+  });
+});

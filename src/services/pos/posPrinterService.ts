@@ -298,6 +298,30 @@ export function aperturaAutomatica(cfg: { openDrawer?: boolean } | null | undefi
   return (cfg as any)?.openDrawer !== false;
 }
 
+/**
+ * ¿ESTE COBRO TIENE QUE ABRIR LA GAVETA?
+ *
+ * Una sola regla para todos los caminos del cobro —el que imprime, el que
+ * cobra sin imprimir, el del tablero de cuentas y el de la ruta—, porque
+ * cuando cada uno decidía por su cuenta la gaveta dependía de si salía papel.
+ *
+ * Abre si entró EFECTIVO y el negocio no apagó la apertura automática. No abre
+ * en una reimpresión ni en un aviso de anulación: ninguno de los dos es un
+ * cobro, y dejan la plata a la vista sin que nadie esté cobrando.
+ */
+export function gavetaPorCobro(
+  cfg: { openDrawer?: boolean } | null | undefined,
+  cobro: {
+    paymentMethod?: string; paymentMethodId?: string;
+    payments?: Array<{ method?: string; amount?: number }> | null;
+    esReimpresion?: boolean; voidNotice?: boolean;
+  },
+): boolean {
+  if (!aperturaAutomatica(cfg)) return false;
+  if (cobro.esReimpresion || cobro.voidNotice) return false;
+  return cobroConEfectivo(cobro as any);
+}
+
 export function cobroConEfectivo(r: {
   paymentMethod?: string;
   paymentMethodId?: string;
@@ -4560,13 +4584,19 @@ ${isA4 ? '' : `<script>
      * anulación. Ninguno de los dos es un cobro, y el tiquete de la mañana
      * reimpreso dejaría la plata a la vista sin que nadie esté cobrando.
      */
-    const abrirCajon = aperturaAutomatica(cfg as any)
-      && !receiptData.esReimpresion
-      && !receiptData.voidNotice
-      && cobroConEfectivo(receiptData as any);
-    if (abrirCajon) {
-      push(0x1B, 0x70, 0x00, 0x19, 0xFA);
-    }
+    /**
+     * EL PULSO YA NO VA EN EL PAPEL.
+     *
+     * Estuvo acá, pegado a los bytes del tiquete, y eso ataba la gaveta a que
+     * el papel saliera: cobrar «sin imprimir» no la abría por este camino, y
+     * una impresión que fallaba —el enlace Bluetooth que se cae entre dos
+     * ventas— dejaba al cajero con el billete en la mano, el cliente esperando
+     * el vuelto y la gaveta cerrada.
+     *
+     * Ahora el pulso se manda aparte, en TODO cobro con efectivo, imprima o no
+     * y salga o no el papel: `abrirGavetaPorCobro`. Un solo camino, una sola
+     * regla, y la gaveta deja de depender de la impresora.
+     */
 
     // Papel antes del corte: ver LINEAS_ANTES_DEL_CORTE.
     for (let i = 0; i < LINEAS_ANTES_DEL_CORTE; i++) nl();
@@ -4905,6 +4935,36 @@ ${isA4 ? '' : `<script>
       return false;
     } catch (e) {
       console.warn('[drawer] no se pudo abrir la caja:', e);
+      return false;
+    }
+  }
+
+  /**
+   * LA GAVETA DE UN COBRO, POR SU PROPIO CANAL.
+   *
+   * Lo llaman todos los caminos del cobro, impriman o no. Decide con
+   * `gavetaPorCobro` —efectivo sí, tarjeta y SINPE no— y manda el pulso
+   * conectándose si hace falta: cobrar sin imprimir también tiene que abrirla,
+   * que es para lo que el cajero la necesita, y antes se quedaba cerrada
+   * cuando el canal no estaba vivo.
+   *
+   * Nunca revienta hacia afuera: la venta ya está hecha y no se deshace porque
+   * una gaveta no respondiera. Devuelve si se abrió, para poder avisarlo.
+   */
+  async abrirGavetaPorCobro(
+    tenantId: string,
+    cobro: {
+      paymentMethod?: string; paymentMethodId?: string;
+      payments?: Array<{ method?: string; amount?: number }> | null;
+      esReimpresion?: boolean; voidNotice?: boolean;
+    },
+  ): Promise<boolean> {
+    try {
+      const cfg = await this.loadReceiptConfig(tenantId);
+      if (!gavetaPorCobro(cfg as any, cobro)) return false;
+      return await this.openCashDrawer(tenantId);
+    } catch (e) {
+      console.warn('[drawer] el cobro no pudo abrir la gaveta:', e);
       return false;
     }
   }

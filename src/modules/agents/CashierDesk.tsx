@@ -222,12 +222,12 @@ export const CashierDesk: React.FC = () => {
       // Marcar el pedido cobrado y acreditar la comisión del agente.
       await agentOrdersService.charge(charging.id, invoice?.id ?? null, total);
 
-      // La caja se abre igual cuando se cobra pero NO se imprime: el pulso del
-      // cajón viaja dentro del recibo, así que sin recibo la caja quedaba
-      // cerrada y había que abrirla con la llave para dar el vuelto.
-      if (data.skipPrint) {
-        void posPrinterService.openCashDrawer(tenantId, { automatico: true });
-      }
+      // La gaveta, en todo cobro con efectivo, imprima o no: el pulso ya no
+      // viaja dentro del recibo, así que no depende de que salga el papel.
+      void posPrinterService.abrirGavetaPorCobro(tenantId, {
+        paymentMethod: data.paymentMethod,
+        payments: (data as any).payments ?? null,
+      });
 
       // Ticket (no bloquea el cobro si la impresora falla).
       if (!data.skipPrint) {

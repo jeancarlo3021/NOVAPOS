@@ -25,7 +25,7 @@
 import { invoicesService } from '@/services/invoice/invoiceService';
 import { posOfflineService, generateInvoiceNumber } from '@/services/pos/posOfflineService';
 import { etiquetaMedioPago } from '@/utils/mediosDePago';
-import { posPrinterService, cobroConEfectivo } from '@/services/pos/posPrinterService';
+import { posPrinterService } from '@/services/pos/posPrinterService';
 /* El `CartItem` de `Types_POS` y no el de `Pos.types`: hay dos en el proyecto y
    este es el que pide `createInvoice` —el que lleva `notes` y `modifiers`—. */
 import type { CartItem } from '@/types/Types_POS';
@@ -193,33 +193,18 @@ export async function cobrarCuenta(p: ParamsCobro): Promise<ResultadoCobro> {
   /** El tiquete. Va después de registrar: se imprime lo que ya existe. */
   const imprimir = async (invoiceNumber: string, fe?: DatosFe) => {
     /**
-     * LA GAVETA SE ABRE AUNQUE NO SE IMPRIMA.
+     * LA GAVETA SE ABRE EN TODO COBRO CON EFECTIVO, IMPRIMA O NO.
      *
-     * Cuando sí se imprime en térmica, el pulso del cajón viaja PEGADO al
-     * tiquete (ver `generateESCPOS`), así que no hay que pedirlo. Pero cobrar
-     * «sin imprimir» en el restaurante dejaba la gaveta cerrada y el mesero
-     * tenía que abrirla con la llave para dar el vuelto —en el punto de venta
-     * esto ya estaba resuelto y acá no, que es el mismo cobro—.
-     *
-     * Sin levantar QZ Tray: si el canal no está vivo no se abre nada y el
-     * cobro sigue igual, sin esperas por algo que nadie pidió. Y solo si el
-     * negocio tiene encendida la apertura automática.
+     * El pulso ya no viaja pegado al tiquete, así que vale lo mismo por los
+     * dos caminos: cobrar «sin imprimir» en el restaurante abre la gaveta
+     * igual, y una impresión que falla ya no deja al mesero abriéndola con la
+     * llave para dar el vuelto.
      */
-    if (pago.skipPrint) {
-      /**
-       * Y SOLO SI ENTRÓ EFECTIVO.
-       *
-       * Este camino se quedó fuera cuando la gaveta pasó a abrirse solo en
-       * cobros con efectivo: el pulso del tiquete sí lo respeta —va dentro de
-       * los bytes del papel— pero cobrar «sin imprimir» no imprime papel, así
-       * que abría la gaveta en todo cobro, también en tarjeta y SINPE. La misma
-       * regla tiene que valir por los dos caminos, o depende de si se imprime.
-       */
-      if (cobroConEfectivo({ paymentMethod: pago.paymentMethod, payments: pago.payments ?? null })) {
-        void posPrinterService.openCashDrawer(tenantId, { sinConectar: true, automatico: true });
-      }
-      return;
-    }
+    void posPrinterService.abrirGavetaPorCobro(tenantId, {
+      paymentMethod: pago.paymentMethod,
+      payments: pago.payments ?? null,
+    });
+    if (pago.skipPrint) return;
     await posPrinterService.printAuto({
       invoiceNumber,
       date: new Date().toLocaleDateString('es-CR'),

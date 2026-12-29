@@ -557,6 +557,10 @@ function VerifyDeliverModal({ order, onClose, onDelivered, onPrint }: {
           await posPrinterService.printAuto(data as any, tenantId ?? '');
         }
       };
+      /* La gaveta del reparto: el pulso ya no viaja en el papel, así que el
+         camión que lleva una gaveta la abre por su propio canal. Donde no hay
+         ninguna conectada no pasa nada y la entrega sigue igual. */
+      void posPrinterService.abrirGavetaPorCobro(tenantId ?? '', { paymentMethod });
       onPrint({ invoiceNumber: inv?.invoice_number, total: Number(order.total ?? 0), print: doPrint, receipt: data });
       onDelivered();
       // Después de entregar el ticket, nunca antes: el aviso no debe demorarlo.

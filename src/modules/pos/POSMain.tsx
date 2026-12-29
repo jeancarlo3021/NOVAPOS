@@ -41,7 +41,7 @@ import {
 } from '@/services/promotions/promotionsService';
 import { invoicesService, localNowISO } from '@/services/invoice/invoiceService';
 import { posOfflineService, OfflineInvoicePayload } from '@/services/pos/posOfflineService';
-import { posPrinterService, cobroConEfectivo } from '@/services/pos/posPrinterService';
+import { posPrinterService } from '@/services/pos/posPrinterService';
 import { apiFetch } from '@/lib/api';
 import { cashTotal } from '@/utils/priceUtils';
 import { POSHeader } from './POSHeader';
@@ -1904,24 +1904,20 @@ export const POSMain = () => {
     }
 
     /**
-     * La caja de dinero se abre cuando entra efectivo, se imprima o no: cobrar
-     * «sin imprimir» dejaba la gaveta cerrada y el cajero tenía que abrirla con
-     * la llave para dar el vuelto. Igual que el pulso del tiquete, solo pasa si
-     * el negocio encendió la apertura automática, que viene apagada.
+     * LA GAVETA SE ABRE EN TODO COBRO CON EFECTIVO, IMPRIMA O NO.
      *
-     * Pero SIN LEVANTAR QZ TRAY. Cobrar sin imprimir es registrar la venta y
-     * nada más: si el canal no está vivo —la caja no imprime, o la
-     * computadora no tiene QZ— no se abre nada y la venta sigue igual, sin
-     * esperas ni errores por algo que nadie pidió. Donde QZ ya está
-     * conectado (la caja que imprime todo el día) la gaveta se abre como
-     * siempre.
+     * El pulso ya no viaja dentro del tiquete, así que no depende de que el
+     * papel salga: cobrar «sin imprimir» la abre igual, y una impresión que
+     * falla ya no deja al cajero con el billete en la mano y la gaveta
+     * cerrada. La regla —efectivo sí, tarjeta y SINPE no— la decide
+     * `abrirGavetaPorCobro`, una sola vez y para todos los caminos.
+     *
+     * Va sin `await` a propósito: el cobro no espera a la gaveta.
      */
-    /* Y solo si entró EFECTIVO: la misma regla que el pulso del tiquete. Este
-       camino no imprime papel, así que no pasa por ahí y hay que repetirla. */
-    if (data.skipPrint
-        && cobroConEfectivo({ paymentMethod: data.paymentMethod, payments: data.payments ?? null })) {
-      void posPrinterService.openCashDrawer(tenantId, { sinConectar: true, automatico: true });
-    }
+    void posPrinterService.abrirGavetaPorCobro(tenantId, {
+      paymentMethod: data.paymentMethod,
+      payments: data.payments ?? null,
+    });
 
     setPaymentLoading(true);
     // Notas: comprobante (voucher) + bipper/localizador si se asignó.
