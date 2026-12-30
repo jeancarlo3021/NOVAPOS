@@ -1497,10 +1497,10 @@ export const POSMain = () => {
   const handleOpenDrawer = async () => {
     if (!tenantId) return;
     try {
-      const opened = await posPrinterService.openCashDrawer(tenantId);
-      if (!opened) {
-        setError('No se pudo abrir la caja. Revisá que la impresora esté encendida y conectada.');
-      }
+      /* Con el motivo: «no se pudo abrir la caja» a secas no dice si hay que
+         encender la impresora, emparejarla, instalar QZ o cambiar el tipo. */
+      const r = await posPrinterService.abrirGaveta(tenantId);
+      if (!r.ok) setError(r.motivo ?? 'No se pudo abrir la caja.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo abrir el cajón');
     }

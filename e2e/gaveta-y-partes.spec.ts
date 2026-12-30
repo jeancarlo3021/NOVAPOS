@@ -75,27 +75,42 @@ test.describe('la gaveta de un cobro', () => {
     expect(r.sinConfigurar).toBe(true);
   });
 
-  test('el pulso ya no viaja dentro de los bytes del tiquete', async ({ page }) => {
+  test('el tiquete lleva el pulso cuando el cobro abre la gaveta', async ({ page }) => {
     await paginaEnBlanco(page);
-    const hayPulso = await page.evaluate(async () => {
+    const r = await page.evaluate(async () => {
       const mod: any = await import('/src/services/pos/posPrinterService.ts');
       const svc = new mod.default({ width: 58 });
-      svc.loadReceiptConfig = async () => ({
+      const cfg = {
         printerType: 'bluetooth', paperWidth: 32, printers: [], openDrawer: true,
-      });
-      const bytes: Uint8Array = await svc.generateESCPOS({
+      };
+      svc.loadReceiptConfig = async () => cfg;
+      const base = {
         invoiceNumber: '000001', date: '29/12/2026', time: '10:00',
         items: [{ name: 'Casado', quantity: 1, unitPrice: 3000, total: 3000 }],
         subtotal: 3000, taxAmount: 0, total: 3000,
-        paymentMethod: 'Efectivo', paymentMethodId: 'cash',
-      }, 'tenant-de-prueba');
-      // ESC p = 0x1B 0x70: el pulso de la gaveta.
-      for (let i = 0; i < bytes.length - 1; i++) {
-        if (bytes[i] === 0x1B && bytes[i + 1] === 0x70) return true;
-      }
-      return false;
+      };
+      /* ESC p = 0x1B 0x70: el pulso de la gaveta, dentro del papel. */
+      const tienePulso = (bytes: Uint8Array) => {
+        for (let i = 0; i < bytes.length - 1; i++) {
+          if (bytes[i] === 0x1B && bytes[i + 1] === 0x70) return true;
+        }
+        return false;
+      };
+      const armar = async (extra: any) =>
+        tienePulso(await svc.generateESCPOS({ ...base, ...extra }, 'tenant-de-prueba'));
+      return {
+        efectivo: await armar({ paymentMethod: 'Efectivo', paymentMethodId: 'cash' }),
+        tarjeta: await armar({ paymentMethod: 'Tarjeta', paymentMethodId: 'card' }),
+        reimpresion: await armar({
+          paymentMethod: 'Efectivo', paymentMethodId: 'cash', esReimpresion: true,
+        }),
+      };
     });
-    expect(hayPulso).toBe(false);
+    // En el papel va el pulso: es el camino que funciona en las cajas que ya
+    // trabajan, y sacarlo dejó a una sin abrir la gaveta del todo.
+    expect(r.efectivo).toBe(true);
+    expect(r.tarjeta).toBe(false);
+    expect(r.reimpresion).toBe(false);
   });
 });
 
@@ -146,5 +161,40 @@ test.describe('el efectivo de cada parte', () => {
     }, CASO);
     // Así se veía el fallo: ₡10.000 puestos para una parte que debe ₡4.000.
     expect(r.parte2).toBe('10000');
+  });
+});
+
+test.describe('cuando la gaveta no abre, dice por qué', () => {
+  test('cada corte da su propio motivo y qué hacer', async ({ page }) => {
+    await paginaEnBlanco(page);
+    const r = await page.evaluate(async () => {
+      const mod: any = await import('/src/services/pos/posPrinterService.ts');
+      const svc = new mod.default({ width: 58 });
+      const con = async (cfg: any, opciones?: any) => {
+        svc.loadReceiptConfig = async () => cfg;
+        svc.clearConfigCache?.();
+        return await svc.abrirGaveta('tenant-de-prueba', opciones);
+      };
+      return {
+        navegador: await con({ printerType: 'browser', printers: [] }),
+        sinNada:   await con({ printers: [] }),
+        apagada:   await con({ printerType: 'bluetooth', printers: [], openDrawer: false },
+                             { automatico: true }),
+      };
+    });
+    // Ninguno abre, pero cada uno dice algo distinto y accionable.
+    expect(r.navegador.ok).toBe(false);
+    expect(r.navegador.motivo).toContain('navegador');
+    expect(r.navegador.motivo).toContain('Configuración → Impresora');
+
+    expect(r.sinNada.ok).toBe(false);
+    expect(r.sinNada.motivo).toContain('ninguna impresora configurada');
+
+    expect(r.apagada.ok).toBe(false);
+    expect(r.apagada.motivo).toContain('apertura automática está apagada');
+
+    // Y los tres motivos son distintos entre sí: de eso se trata.
+    const motivos = new Set([r.navegador.motivo, r.sinNada.motivo, r.apagada.motivo]);
+    expect(motivos.size).toBe(3);
   });
 });

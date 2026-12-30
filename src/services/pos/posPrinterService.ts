@@ -4583,18 +4583,27 @@ ${isA4 ? '' : `<script>
      * reimpreso dejaría la plata a la vista sin que nadie esté cobrando.
      */
     /**
-     * EL PULSO YA NO VA EN EL PAPEL.
+     * EL PULSO VA EN EL PAPEL **Y** POR SU PROPIO CANAL.
      *
-     * Estuvo acá, pegado a los bytes del tiquete, y eso ataba la gaveta a que
-     * el papel saliera: cobrar «sin imprimir» no la abría por este camino, y
-     * una impresión que fallaba —el enlace Bluetooth que se cae entre dos
-     * ventas— dejaba al cajero con el billete en la mano, el cliente esperando
-     * el vuelto y la gaveta cerrada.
+     * Los dos, a propósito, y conviene saber por qué antes de «limpiar» uno:
      *
-     * Ahora el pulso se manda aparte, en TODO cobro con efectivo, imprima o no
-     * y salga o no el papel: `abrirGavetaPorCobro`. Un solo camino, una sola
-     * regla, y la gaveta deja de depender de la impresora.
+     *  · En el papel, porque es el camino que de verdad funciona en las cajas
+     *    que ya trabajan: los bytes del pulso viajan pegados al tiquete, por un
+     *    canal que acaba de abrirse y escribir. Se sacó de acá una vez, para no
+     *    depender de la impresión, y una caja que venía abriendo la gaveta dejó
+     *    de abrirla del todo. El camino «limpio» no era el que servía.
+     *
+     *  · Aparte (`abrirGavetaPorCobro`), porque cobrar «sin imprimir» no manda
+     *    papel, y una impresión que falla —el Bluetooth que se cae entre dos
+     *    ventas— dejaba al cajero con el billete en la mano y la gaveta
+     *    cerrada.
+     *
+     * Que lleguen los dos no hace daño: la gaveta ya abierta ignora el segundo
+     * pulso. Lo que sí hace daño es quedarse con uno solo.
      */
+    if (gavetaPorCobro(cfg as any, receiptData as any)) {
+      push(0x1B, 0x70, 0x00, 0x19, 0xFA);
+    }
 
     // Papel antes del corte: ver LINEAS_ANTES_DEL_CORTE.
     for (let i = 0; i < LINEAS_ANTES_DEL_CORTE; i++) nl();
@@ -4878,6 +4887,25 @@ ${isA4 ? '' : `<script>
     tenantId: string,
     opciones?: { sinConectar?: boolean; automatico?: boolean },
   ): Promise<boolean> {
+    return (await this.abrirGaveta(tenantId, opciones)).ok;
+  }
+
+  /**
+   * ABRIR LA GAVETA, DICIENDO POR QUÉ NO SE PUDO.
+   *
+   * `openCashDrawer` devolvía `false` en seis puntos distintos —sin impresora
+   * declarada, QZ apagado, el navegador sin Bluetooth, la impresora fuera de
+   * alcance, el tipo puesto en «navegador»— y todos se veían igual desde
+   * afuera: «No se pudo abrir la caja». Con eso, ni el negocio sabe qué
+   * arreglar ni nosotros qué mirar; se diagnostica preguntando y adivinando.
+   *
+   * Cada corte ahora dice qué pasó y qué hacer. El mensaje es para el cajero
+   * parado frente a la gaveta, no para un log.
+   */
+  async abrirGaveta(
+    tenantId: string,
+    opciones?: { sinConectar?: boolean; automatico?: boolean },
+  ): Promise<{ ok: boolean; motivo?: string }> {
     try {
       const cfg = await this.loadReceiptConfig(tenantId);
       /* La opción del negocio manda SOLO sobre la apertura automática. Una
@@ -4885,7 +4913,9 @@ ${isA4 ? '' : `<script>
          está parado frente a la gaveta y la está pidiendo. Antes la misma
          opción apagaba las dos cosas, así que quien no quería que se abriera
          sola se quedaba también sin poder abrirla. */
-      if (opciones?.automatico && !aperturaAutomatica(cfg as any)) return false;
+      if (opciones?.automatico && !aperturaAutomatica(cfg as any)) {
+        return { ok: false, motivo: 'La apertura automática está apagada en Configuración → Impresora.' };
+      }
       const bytes = new Uint8Array([0x1B, 0x70, 0x00, 0x19, 0xFA]);
       const sinConectar = !!opciones?.sinConectar;
 
@@ -4893,8 +4923,12 @@ ${isA4 ? '' : `<script>
       if (cfg.printerType === 'qztray' || cfg.printerType === 'thermal') {
         /* Sin abrir QZ: si el canal no está vivo, la gaveta no se abre y la
            venta sigue. Es lo correcto para un cobro «sin imprimir». */
-        if (sinConectar && !qzIsConnected()) return false;
-        if (!(await qzIsAvailable())) return false;
+        if (sinConectar && !qzIsConnected()) {
+          return { ok: false, motivo: 'QZ Tray no está conectado en este equipo.' };
+        }
+        if (!(await qzIsAvailable())) {
+          return { ok: false, motivo: 'QZ Tray no está instalado o no está corriendo en este equipo.' };
+        }
         if (!sinConectar) await qzConnect(cfg.qz_certificate);
         const receiptPrinters = (cfg.printers ?? []).filter(p => p.type === 'receipt' && p.is_active);
         if (receiptPrinters.length > 0) {
@@ -4902,14 +4936,16 @@ ${isA4 ? '' : `<script>
         } else {
           await qzPrintDefault(bytes);
         }
-        return true;
+        return { ok: true };
       }
 
       const stations = (cfg.printers ?? []).filter(
         (p: any) => p.type === 'receipt' && p.is_active && p.connection === 'bluetooth',
       );
       if (cfg.printerType === 'bluetooth' || stations.length > 0) {
-        if (!(await bluetoothDisponible())) return false;
+        if (!(await bluetoothDisponible())) {
+          return { ok: false, motivo: 'Este aparato no puede usar Bluetooth. En la computadora, usá Chrome o Edge.' };
+        }
         const { btPrint, btPrintTo, btReconnectFor, btIsConnectedFor } =
           await import('./bluetoothPrinterService');
         if (stations.length > 0) {
@@ -4925,15 +4961,25 @@ ${isA4 ? '' : `<script>
         } else {
           await btPrint(bytes);
         }
-        return true;
+        return { ok: true };
       }
 
-      // Impresión por navegador: el diálogo de impresión del sistema no deja
-      // mandar bytes crudos, así que no hay forma de abrir el cajón desde acá.
-      return false;
+      /* Impresión por navegador: el diálogo del sistema no deja mandar bytes
+         crudos, así que por ahí no hay forma de abrir la gaveta. */
+      return {
+        ok: false,
+        motivo: cfg.printerType === 'browser'
+          ? 'La impresora está puesta en «navegador», y por ese camino no se puede abrir la gaveta. '
+            + 'Ponela en térmica, QZ Tray o Bluetooth en Configuración → Impresora.'
+          : 'No hay ninguna impresora configurada para abrir la gaveta. '
+            + 'Configurala en Configuración → Impresora.',
+      };
     } catch (e) {
+      /* El error REAL de la impresora: «está emparejada pero no responde»,
+         «no está emparejada en este aparato». Es lo que dice qué hacer. */
+      const motivo = e instanceof Error ? e.message : 'No se pudo abrir la gaveta.';
       console.warn('[drawer] no se pudo abrir la caja:', e);
-      return false;
+      return { ok: false, motivo };
     }
   }
 

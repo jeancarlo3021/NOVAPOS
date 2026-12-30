@@ -556,10 +556,9 @@ export function BillingDashboard() {
     if (!tenantId) return;
     setAbriendoCajon(true);
     try {
-      const abierto = await posPrinterService.openCashDrawer(tenantId);
-      if (!abierto) {
-        window.alert('No se pudo abrir el cajón. Revisá que la impresora esté encendida y conectada.');
-      }
+      /* Con el motivo: ver arriba, en el punto de venta. */
+      const r = await posPrinterService.abrirGaveta(tenantId);
+      if (!r.ok) window.alert(r.motivo ?? 'No se pudo abrir el cajón.');
     } catch (e) {
       window.alert(e instanceof Error ? e.message : 'No se pudo abrir el cajón');
     } finally { setAbriendoCajon(false); }
