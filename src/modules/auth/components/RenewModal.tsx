@@ -265,6 +265,8 @@ export function RenewModal({ owner, onClose, onDone }: RenewModalProps) {
             payment_method: receiptMethod || null,
             reference: receiptReference.trim() || null,
             notes: receiptNotes.trim() || `Renovación: ${owner.plan_name ?? ''}`.trim(),
+            // El paso 1 ya dejó la fecha elegida: sin esto se sumaba otro período.
+            extend_subscription: false,
           });
         } catch (recErr) {
           // La renovación sí pasó. Avisamos que el comprobante falló.

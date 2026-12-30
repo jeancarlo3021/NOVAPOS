@@ -37,6 +37,8 @@ export interface CreateReceiptPayload {
   reference?: string | null;
   notes?: string | null;
   file_url?: string | null;
+  /** false = la suscripción ya se renovó aparte: el pago no suma otro período. */
+  extend_subscription?: boolean;
 }
 
 export const paymentReceiptsService = {
