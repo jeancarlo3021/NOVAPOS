@@ -1497,10 +1497,22 @@ export const POSMain = () => {
   const handleOpenDrawer = async () => {
     if (!tenantId) return;
     try {
-      /* Con el motivo: «no se pudo abrir la caja» a secas no dice si hay que
-         encender la impresora, emparejarla, instalar QZ o cambiar el tipo. */
+      /**
+       * Con el motivo: «no se pudo abrir la caja» a secas no dice si hay que
+       * encender la impresora, emparejarla, instalar QZ o cambiar el tipo.
+       *
+       * Y cuando SÍ salió, se dice a qué impresora se le mandó. El software no
+       * tiene forma de saber si la gaveta se abrió de verdad —el pulso va y no
+       * vuelve nada—, así que si el papel sale y la gaveta no se mueve, lo que
+       * falta es el cable: la gaveta se enchufa al puerto RJ11 de la impresora,
+       * y muchas térmicas Bluetooth portátiles no lo traen. Decirlo acá ahorra
+       * la búsqueda a ciegas.
+       */
       const r = await posPrinterService.abrirGaveta(tenantId);
-      if (!r.ok) setError(r.motivo ?? 'No se pudo abrir la caja.');
+      if (!r.ok) { setError(r.motivo ?? 'No se pudo abrir la caja.'); return; }
+      setSuccess(r.impresora
+        ? `Pulso enviado a ${r.impresora}. Si la gaveta no se abrió, revisá el cable al puerto RJ11 de esa impresora.`
+        : 'Pulso enviado a la impresora. Si la gaveta no se abrió, revisá el cable al puerto RJ11.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo abrir el cajón');
     }

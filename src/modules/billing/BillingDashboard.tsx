@@ -556,9 +556,14 @@ export function BillingDashboard() {
     if (!tenantId) return;
     setAbriendoCajon(true);
     try {
-      /* Con el motivo: ver arriba, en el punto de venta. */
+      /* Con el motivo, y con el nombre de la impresora cuando el pulso sí
+         salió: ver el porqué en el punto de venta. */
       const r = await posPrinterService.abrirGaveta(tenantId);
-      if (!r.ok) window.alert(r.motivo ?? 'No se pudo abrir el cajón.');
+      if (!r.ok) { window.alert(r.motivo ?? 'No se pudo abrir el cajón.'); return; }
+      setAviso(r.impresora
+        ? `Pulso enviado a ${r.impresora}. Si la gaveta no se abrió, revisá el cable al puerto RJ11 de esa impresora.`
+        : 'Pulso enviado a la impresora. Si la gaveta no se abrió, revisá el cable al puerto RJ11.');
+      setTimeout(() => setAviso(''), 12000);
     } catch (e) {
       window.alert(e instanceof Error ? e.message : 'No se pudo abrir el cajón');
     } finally { setAbriendoCajon(false); }

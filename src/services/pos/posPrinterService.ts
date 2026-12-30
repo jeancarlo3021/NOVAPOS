@@ -4905,7 +4905,7 @@ ${isA4 ? '' : `<script>
   async abrirGaveta(
     tenantId: string,
     opciones?: { sinConectar?: boolean; automatico?: boolean },
-  ): Promise<{ ok: boolean; motivo?: string }> {
+  ): Promise<{ ok: boolean; motivo?: string; impresora?: string }> {
     try {
       const cfg = await this.loadReceiptConfig(tenantId);
       /* La opción del negocio manda SOLO sobre la apertura automática. Una
@@ -4948,6 +4948,18 @@ ${isA4 ? '' : `<script>
         }
         const { btPrint, btPrintTo, btReconnectFor, btIsConnectedFor } =
           await import('./bluetoothPrinterService');
+        /**
+         * CON EL NOMBRE DE LA IMPRESORA A LA QUE SE LE MANDÓ.
+         *
+         * Importa para saber dónde está el problema. Si el pulso salió y la
+         * gaveta igual no se abrió, el software hizo lo suyo y lo que falta es
+         * el cable o el puerto: muchas térmicas Bluetooth portátiles no traen
+         * el conector RJ11 para gaveta. Sin el nombre, eso no se puede ni
+         * empezar a mirar —la impresora es del aparato y no queda guardada en
+         * el negocio, así que desde el servidor no hay forma de saber cuál es—.
+         */
+        const { btDeviceNameFor } = await import('./bluetoothPrinterService');
+        const nombres: string[] = [];
         if (stations.length > 0) {
           for (const st of stations) {
             // Reconexión silenciosa: tras recargar la app se pierde la conexión en
@@ -4957,11 +4969,15 @@ ${isA4 ? '' : `<script>
               catch { /* si no reconecta, btPrintTo avisa */ }
             }
             await btPrintTo(st.id, bytes);
+            const n = btDeviceNameFor(st.id);
+            if (n) nombres.push(n);
           }
         } else {
           await btPrint(bytes);
+          const n = btDeviceNameFor('__single__');
+          if (n) nombres.push(n);
         }
-        return { ok: true };
+        return { ok: true, impresora: nombres.join(', ') || undefined };
       }
 
       /* Impresión por navegador: el diálogo del sistema no deja mandar bytes
