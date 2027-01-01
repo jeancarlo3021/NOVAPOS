@@ -1929,6 +1929,13 @@ export const POSMain = () => {
     void posPrinterService.abrirGavetaPorCobro(tenantId, {
       paymentMethod: data.paymentMethod,
       payments: data.payments ?? null,
+    }).then(r => {
+      /* Si TENÍA que abrirse y no pudo, el cajero se entera acá y no cuando ya
+         tiene el billete en la mano. `correspondia: false` es tarjeta o SINPE:
+         esa no se abre a propósito y no se avisa nada. */
+      if (r.correspondia && !r.ok) {
+        setError(`La venta sigue su curso, pero la gaveta no se abrió: ${r.motivo ?? 'motivo desconocido'}`);
+      }
     });
 
     setPaymentLoading(true);

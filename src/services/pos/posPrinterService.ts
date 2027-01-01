@@ -270,10 +270,10 @@ export interface ReceiptData {
 /**
  * ¿ENTRÓ EFECTIVO EN ESTE COBRO?
  *
- * HOY NO GOBIERNA LA GAVETA: el cajón se abre en todo cobro (ver `abrirCajon`
- * en `generateESCPOS`). Esta regla estuvo gobernándola y se dejó acá porque
- * volver a restringir la apertura a los cobros en efectivo es agregarle
- * `&& cobroConEfectivo(receiptData)` a esa condición, y nada más.
+ * SÍ GOBIERNA LA GAVETA, por los dos caminos: `gavetaPorCobro` la consulta
+ * tanto para el pulso que va pegado al tiquete como para el que se manda
+ * aparte. Efectivo abre; tarjeta y SINPE no. (Este comentario decía lo
+ * contrario de cuando la gaveta se abría en todo cobro.)
  *
  * Sigue sirviendo para cualquier pregunta de «¿en este cobro entró plata en
  * la caja?»: se mira primero el desglose (pago mixto), después el id del medio,
@@ -309,6 +309,23 @@ export function aperturaAutomatica(cfg: { openDrawer?: boolean } | null | undefi
  * en una reimpresión ni en un aviso de anulación: ninguno de los dos es un
  * cobro, y dejan la plata a la vista sin que nadie esté cobrando.
  */
+/**
+ * EL PULSO DE LA GAVETA, A LOS DOS PINES.
+ *
+ * `ESC p m t1 t2`, donde `m` dice por cuál pin sale: 0 = pin 2, 1 = pin 5. Casi
+ * todas las gavetas van al 2, pero las que traen el cable al 5 recibían el
+ * pulso en un pin que no estaba conectado a nada: el software hacía todo bien,
+ * la impresora obedecía, y la gaveta no se movía. Desde afuera es idéntico a
+ * «no se mandó nada», que es justo lo que no se podía distinguir.
+ *
+ * Mandar los dos no hace daño: el pin que no tiene nada conectado no abre
+ * nada, y una gaveta ya abierta ignora el segundo pulso.
+ */
+export const PULSO_GAVETA = [
+  0x1B, 0x70, 0x00, 0x19, 0xFA,   // pin 2
+  0x1B, 0x70, 0x01, 0x19, 0xFA,   // pin 5
+] as const;
+
 export function gavetaPorCobro(
   cfg: { openDrawer?: boolean } | null | undefined,
   cobro: {
@@ -4602,7 +4619,7 @@ ${isA4 ? '' : `<script>
      * pulso. Lo que sí hace daño es quedarse con uno solo.
      */
     if (gavetaPorCobro(cfg as any, receiptData as any)) {
-      push(0x1B, 0x70, 0x00, 0x19, 0xFA);
+      push(...PULSO_GAVETA);
     }
 
     // Papel antes del corte: ver LINEAS_ANTES_DEL_CORTE.
@@ -4916,7 +4933,7 @@ ${isA4 ? '' : `<script>
       if (opciones?.automatico && !aperturaAutomatica(cfg as any)) {
         return { ok: false, motivo: 'La apertura automática está apagada en Configuración → Impresora.' };
       }
-      const bytes = new Uint8Array([0x1B, 0x70, 0x00, 0x19, 0xFA]);
+      const bytes = new Uint8Array(PULSO_GAVETA);
       const sinConectar = !!opciones?.sinConectar;
 
       // QZ Tray / térmica: por el mismo canal crudo del recibo.
@@ -4973,6 +4990,26 @@ ${isA4 ? '' : `<script>
             if (n) nombres.push(n);
           }
         } else {
+          /**
+           * EL MODO SIMPLE TAMBIÉN TIENE QUE RECONECTAR.
+           *
+           * La rama de arriba —la de estaciones declaradas— reengancha en
+           * silencio antes de mandar. Esta no lo hacía, y es la que usa la
+           * caja que tiene una sola impresora y ningún `printers` configurado,
+           * que son la mayoría. Al recargar la app se pierde la conexión en
+           * memoria, NO el permiso del aparato: sin este reintento, cobrar
+           * «sin imprimir» mandaba el pulso a una conexión muerta y la gaveta
+           * se quedaba cerrada hasta que alguien entrara a Configuración y
+           * tocara «Conectar».
+           *
+           * Cuando SÍ se imprime, el tiquete abre el canal de paso y por eso
+           * la gaveta sí se abría: la misma caja fallaba solo sin papel. Esa
+           * era exactamente la diferencia entre los dos casos.
+           */
+          if (!btIsConnectedFor('__single__')) {
+            try { await btReconnectFor('__single__', 'ble'); }
+            catch { /* si no engancha, btPrint da el error real */ }
+          }
           await btPrint(bytes);
           const n = btDeviceNameFor('__single__');
           if (n) nombres.push(n);
@@ -5009,7 +5046,10 @@ ${isA4 ? '' : `<script>
    * cuando el canal no estaba vivo.
    *
    * Nunca revienta hacia afuera: la venta ya está hecha y no se deshace porque
-   * una gaveta no respondiera. Devuelve si se abrió, para poder avisarlo.
+   * una gaveta no respondiera. Devuelve POR QUÉ no se abrió: antes contestaba
+   * un booleano y el motivo moría en la consola, así que cuando un negocio
+   * decía «no me abre la gaveta» no había con qué contestarle más que
+   * adivinando. El botón «Cajón» ya daba el motivo; el cobro no.
    */
   async abrirGavetaPorCobro(
     tenantId: string,
@@ -5018,14 +5058,21 @@ ${isA4 ? '' : `<script>
       payments?: Array<{ method?: string; amount?: number }> | null;
       esReimpresion?: boolean; voidNotice?: boolean;
     },
-  ): Promise<boolean> {
+  ): Promise<{ ok: boolean; motivo?: string; impresora?: string; correspondia: boolean }> {
     try {
       const cfg = await this.loadReceiptConfig(tenantId);
-      if (!gavetaPorCobro(cfg as any, cobro)) return false;
-      return await this.openCashDrawer(tenantId);
+      /* `correspondia: false` NO es un fallo: es un cobro con tarjeta o SINPE,
+         donde la gaveta no se abre a propósito. Quien llama tiene que poder
+         distinguirlo de «tenía que abrirse y no pudo», porque lo primero no se
+         le avisa a nadie y lo segundo sí. */
+      if (!gavetaPorCobro(cfg as any, cobro)) return { ok: false, correspondia: false };
+      const r = await this.abrirGaveta(tenantId);
+      if (!r.ok) console.warn('[drawer] el cobro no pudo abrir la gaveta:', r.motivo);
+      return { ...r, correspondia: true };
     } catch (e) {
+      const motivo = e instanceof Error ? e.message : 'No se pudo abrir la gaveta.';
       console.warn('[drawer] el cobro no pudo abrir la gaveta:', e);
-      return false;
+      return { ok: false, motivo, correspondia: true };
     }
   }
 

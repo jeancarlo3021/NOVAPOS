@@ -198,3 +198,78 @@ test.describe('cuando la gaveta no abre, dice por qué', () => {
     expect(motivos.size).toBe(3);
   });
 });
+
+test.describe('el pulso sale por los dos pines de la gaveta', () => {
+  test('ESC p lleva m=0 (pin 2) y m=1 (pin 5)', async ({ page }) => {
+    await paginaEnBlanco(page);
+    const r = await page.evaluate(async () => {
+      const mod: any = await import('/src/services/pos/posPrinterService.ts');
+      const pulso = Array.from(mod.PULSO_GAVETA as readonly number[]);
+      const svc = new mod.default({ width: 58 });
+      svc.loadReceiptConfig = async () => ({
+        printerType: 'bluetooth', paperWidth: 32, printers: [], openDrawer: true,
+      });
+      const bytes: Uint8Array = await svc.generateESCPOS({
+        invoiceNumber: '000001', date: '01/01/2027', time: '10:00',
+        items: [{ name: 'Casado', quantity: 1, unitPrice: 3000, total: 3000 }],
+        subtotal: 3000, taxAmount: 0, total: 3000,
+        paymentMethod: 'Efectivo', paymentMethodId: 'cash',
+      }, 'tenant-de-prueba');
+      // Los valores de `m` de cada ESC p que aparezca en el papel.
+      const pines: number[] = [];
+      for (let i = 0; i < bytes.length - 2; i++) {
+        if (bytes[i] === 0x1B && bytes[i + 1] === 0x70) pines.push(bytes[i + 2]);
+      }
+      return { pulso, pines };
+    });
+    // La constante compartida trae los dos pines.
+    expect(r.pulso).toEqual([0x1B, 0x70, 0x00, 0x19, 0xFA, 0x1B, 0x70, 0x01, 0x19, 0xFA]);
+    // Y el tiquete los lleva los dos: una gaveta cableada al pin 5 recibía el
+    // pulso en un pin sin nada conectado, que desde afuera se ve igual que
+    // «no se mandó nada».
+    expect(r.pines).toEqual([0x00, 0x01]);
+  });
+});
+
+test.describe('el cobro dice por qué no se abrió la gaveta', () => {
+  test('solo el efectivo la reclama; tarjeta y SINPE no son un fallo', async ({ page }) => {
+    await paginaEnBlanco(page);
+    const r = await page.evaluate(async () => {
+      const mod: any = await import('/src/services/pos/posPrinterService.ts');
+      const svc = new mod.default({ width: 58 });
+      /* Sin impresora: si la gaveta TENÍA que abrirse, falla con motivo. Así se
+         separa «no correspondía» de «correspondía y no pudo». */
+      svc.loadReceiptConfig = async () => ({ printers: [], openDrawer: true });
+      const cobro = (c: any) => svc.abrirGavetaPorCobro('tenant-de-prueba', c);
+      return {
+        efectivo: await cobro({ paymentMethod: 'Efectivo', paymentMethodId: 'cash' }),
+        tarjeta:  await cobro({ paymentMethod: 'Tarjeta', paymentMethodId: 'card' }),
+        sinpe:    await cobro({ paymentMethod: 'SINPE Móvil', paymentMethodId: 'sinpe' }),
+        mixto:    await cobro({ paymentMethodId: 'mixed', payments: [
+          { method: 'cash', amount: 1000 }, { method: 'card', amount: 2000 },
+        ] }),
+        soloTarjeta: await cobro({ paymentMethodId: 'mixed', payments: [
+          { method: 'card', amount: 3000 },
+        ] }),
+        reimpresion: await cobro({ paymentMethodId: 'cash', esReimpresion: true }),
+      };
+    });
+    // SOLO EN EFECTIVO: es la regla, y se comprueba por los dos lados.
+    expect(r.efectivo.correspondia).toBe(true);
+    expect(r.efectivo.ok).toBe(false);
+    expect(r.efectivo.motivo).toContain('ninguna impresora configurada');
+
+    // Tarjeta y SINPE no abren la gaveta, y eso NO es un fallo que avisar.
+    expect(r.tarjeta.correspondia).toBe(false);
+    expect(r.tarjeta.motivo).toBeUndefined();
+    expect(r.sinpe.correspondia).toBe(false);
+    expect(r.sinpe.motivo).toBeUndefined();
+
+    // Mixto con efectivo adentro sí; mixto que resultó ser todo tarjeta, no.
+    expect(r.mixto.correspondia).toBe(true);
+    expect(r.soloTarjeta.correspondia).toBe(false);
+
+    // Reimprimir no mueve plata: no abre y no avisa.
+    expect(r.reimpresion.correspondia).toBe(false);
+  });
+});

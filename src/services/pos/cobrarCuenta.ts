@@ -191,6 +191,9 @@ export async function cobrarCuenta(p: ParamsCobro): Promise<ResultadoCobro> {
   type DatosFe = { clave?: string; consecutivo?: string; tipoLabel?: string };
 
   /** El tiquete. Va después de registrar: se imprime lo que ya existe. */
+  /** Por qué no se abrió la gaveta, si es que tenía que abrirse. */
+  let avisoGaveta: string | undefined;
+
   const imprimir = async (invoiceNumber: string, fe?: DatosFe) => {
     /**
      * LA GAVETA SE ABRE EN TODO COBRO CON EFECTIVO, IMPRIMA O NO.
@@ -200,11 +203,29 @@ export async function cobrarCuenta(p: ParamsCobro): Promise<ResultadoCobro> {
      * igual, y una impresión que falla ya no deja al mesero abriéndola con la
      * llave para dar el vuelto.
      */
-    void posPrinterService.abrirGavetaPorCobro(tenantId, {
+    const gaveta = posPrinterService.abrirGavetaPorCobro(tenantId, {
       paymentMethod: pago.paymentMethod,
       payments: pago.payments ?? null,
-    });
-    if (pago.skipPrint) return;
+    }).then(r => {
+      /* Si TENÍA que abrirse y no pudo, se avisa con el motivo. Antes esto
+         devolvía un booleano que nadie miraba: el mesero veía la gaveta
+         cerrada y nosotros no teníamos con qué contestarle.
+         `correspondia: false` es tarjeta o SINPE y no se avisa. */
+      if (r.correspondia && !r.ok) {
+        avisoGaveta = `La gaveta no se abrió: ${r.motivo ?? 'motivo desconocido'}`;
+      }
+    }).catch(() => { /* nunca revienta: la venta ya está hecha */ });
+
+    /* Se arranca sin `await` para no demorar el tiquete, pero se espera ANTES de
+       salir: si no, la función termina, se arma el aviso sin el motivo y el
+       resultado llega cuando ya no hay dónde ponerlo. Con tope, porque
+       reenganchar una impresora apagada puede tardar y el papel no espera. */
+    const esperarGaveta = () => Promise.race([
+      gaveta,
+      new Promise<void>(r => setTimeout(r, 1500)),
+    ]);
+
+    if (pago.skipPrint) { await esperarGaveta(); return; }
     await posPrinterService.printAuto({
       invoiceNumber,
       date: new Date().toLocaleDateString('es-CR'),
@@ -261,6 +282,7 @@ export async function cobrarCuenta(p: ParamsCobro): Promise<ResultadoCobro> {
       feConsecutivo: fe?.consecutivo,
       feTipoLabel: fe?.tipoLabel,
     } as any, tenantId);
+    await esperarGaveta();
   };
 
   /**
@@ -357,6 +379,7 @@ export async function cobrarCuenta(p: ParamsCobro): Promise<ResultadoCobro> {
       aviso: [
         'La venta se guardó en esta tablet y se sube al volver la conexión.',
         esElectronico ? 'El comprobante electrónico se envía a Hacienda en ese momento.' : '',
+        avisoGaveta ?? '',
         avisoMesa,
       ].filter(Boolean).join(' '),
     };
@@ -491,7 +514,7 @@ export async function cobrarCuenta(p: ParamsCobro): Promise<ResultadoCobro> {
 
     return {
       invoiceNumber: numero, invoice, offline: false,
-      aviso: [avisoPapel, avisoFe, avisoCxc, avisoCaja, avisoMesa].filter(Boolean).join(' ') || undefined,
+      aviso: [avisoPapel, avisoGaveta, avisoFe, avisoCxc, avisoCaja, avisoMesa].filter(Boolean).join(' ') || undefined,
     };
   } catch (e) {
     /**
