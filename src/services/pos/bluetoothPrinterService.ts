@@ -6,7 +6,7 @@
 import {
   nativeBtAvailable, nativeBtConnect, nativeBtReconnect, nativeBtPrint,
   nativeBtIsConnected, nativeBtDeviceName, nativeBtDeviceId, nativeBtDisconnect,
-  nativeBtKnownId,
+  nativeBtKnownId, nativeBtIsPaired,
 } from './nativeBluetoothPrinter';
 
 const PRINTER_SERVICE_UUIDS = [
@@ -74,6 +74,23 @@ export function btIsConnectedFor(id: string): boolean {
   if (c.mode === 'usb')    return !!c.usbDevice;
   return !!c.characteristic && !!c.device?.gatt?.connected;
 }
+/**
+ * ¿ESTA ESTACIÓN PUEDE IMPRIMIR SIN QUE NADIE TOQUE NADA?
+ *
+ * No es lo mismo que «está conectada». Android suelta el enlace BLE cuando
+ * está ocioso, y cada impresión lo reengancha sola con el aparato recordado:
+ * el enlace caído NO es un problema que haya que avisarle al cajero. Lo que sí
+ * hay que avisarle es que no hay ningún aparato al que volver —nunca se
+ * emparejó acá, o se emparejó en otro sitio—, porque eso sí necesita que
+ * alguien abra el selector.
+ */
+export function btEmparejadaPara(id: string): boolean {
+  if (nativeBtAvailable()) return nativeBtIsPaired(id);
+  /* En el navegador el permiso se consulta con una llamada asíncrona que acá no
+     se puede hacer, así que solo cuenta lo que está vivo en memoria. */
+  return conns.has(id);
+}
+
 export function btDeviceNameFor(id: string): string | null {
   if (nativeBtAvailable()) return nativeBtDeviceName(id);
   return conns.get(id)?.name ?? null;

@@ -53,13 +53,23 @@ export function BluetoothReconnectButton() {
       return;
     }
     /**
-     * Desconectada. Se avisa si se cayó a mitad de sesión O si la impresora
-     * está EMPAREJADA —ahí reconectar es un toque y no abre ningún selector—.
+     * EL ENLACE DORMIDO NO ES UNA AVERÍA.
      *
-     * Lo segundo es lo que faltaba: en el APK la app arranca sin conexión
-     * (el emparejamiento sobrevive, la conexión no), así que el aviso nunca
-     * salía en el arranque y el primer tiquete del día se perdía en el aire.
+     * Android suelta el enlace BLE cuando está ocioso, para ahorrar batería, y
+     * cada impresión lo reengancha sola con el aparato recordado. Mirando solo
+     * `connected`, este aviso salía CADA TRES SEGUNDOS con la impresora
+     * encendida y sacando tiquetes, y encima sin el nombre del aparato: el
+     * cajero veía «impresora desconectada» mientras el papel salía.
+     *
+     * Una alarma que suena cuando no pasa nada enseña a ignorarla, y el día que
+     * de verdad no haya impresora tampoco la va a mirar. Si hay un aparato al
+     * que volver, acá no se dice nada: cuando la impresora esté de verdad
+     * apagada, el error sale al imprimir, que es cuando importa y donde el
+     * cajero puede hacer algo.
      */
+    if (s.lista) { setDisconnected(false); return; }
+    /* Sin nada recordado a qué volver: esto SÍ necesita que alguien abra el
+       selector, y por eso se avisa aunque la caída no haya sido en vivo. */
     if (!everConnected.current && !s.emparejada) return;
     /* Un intento silencioso antes de molestar: la impresora puede estar
        despertando y entonces no hay nada que avisarle a nadie. */

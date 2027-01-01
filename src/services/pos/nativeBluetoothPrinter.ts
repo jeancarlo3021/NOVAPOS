@@ -75,15 +75,51 @@ function leerAparatos(): Map<string, string> {
   try {
     const raw = localStorage.getItem(LLAVE_APARATOS);
     const o = raw ? JSON.parse(raw) : {};
-    return new Map(Object.entries(o ?? {}).map(([k, v]) => [k, String(v)]));
+    return new Map(Object.entries(o ?? {}).map(([k, v]) => [
+      k,
+      // Formato viejo: el valor era el deviceId pelado. El nuevo guarda
+      // { deviceId, nombre }, y hay aparatos con el viejo ya escrito.
+      String(typeof v === 'object' && v !== null ? (v as any).deviceId ?? '' : v),
+    ]).filter(([, v]) => !!v) as [string, string][]);
+  } catch { return new Map(); }
+}
+
+/**
+ * EL NOMBRE DE LA IMPRESORA, AUNQUE EL ENLACE ESTÉ DORMIDO.
+ *
+ * `conns` solo tiene lo conectado AHORA, y Android suelta el enlace BLE cuando
+ * está ocioso para ahorrar batería. Con el nombre saliendo únicamente de ahí, la
+ * pantalla decía «no hay impresora» con la impresora encendida, emparejada y
+ * respondiendo —imprimía, porque cada impresión reengancha sola, pero no
+ * aparecía por ningún lado—.
+ */
+function leerNombres(): Map<string, string> {
+  try {
+    const raw = localStorage.getItem(LLAVE_APARATOS);
+    const o = raw ? JSON.parse(raw) : {};
+    const m = new Map<string, string>();
+    for (const [k, v] of Object.entries(o ?? {})) {
+      if (typeof v === 'object' && v !== null && (v as any).nombre) m.set(k, String((v as any).nombre));
+    }
+    return m;
   } catch { return new Map(); }
 }
 
 const wanted: Map<string, string> = leerAparatos();   // stationId → deviceId
+const nombres: Map<string, string> = leerNombres();   // stationId → nombre recordado
 
 function guardarAparatos(): void {
-  try { localStorage.setItem(LLAVE_APARATOS, JSON.stringify(Object.fromEntries(wanted))); }
+  try {
+    const o: Record<string, { deviceId: string; nombre?: string }> = {};
+    for (const [k, deviceId] of wanted) o[k] = { deviceId, nombre: nombres.get(k) };
+    localStorage.setItem(LLAVE_APARATOS, JSON.stringify(o));
+  }
   catch { /* cuota llena: se sigue con la copia en memoria */ }
+}
+
+/** ¿Hay un aparato recordado para esta estación? Entonces reconecta sin preguntar. */
+export function nativeBtIsPaired(id: string): boolean {
+  return wanted.has(id);
 }
 const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -123,6 +159,7 @@ function scheduleReconnect(id: string, attempt = 1): void {
 /** Corta los reintentos de una estación (al desconectarla a propósito). */
 function stopRetrying(id: string): void {
   wanted.delete(id);
+  nombres.delete(id);
   guardarAparatos();
   const t = retryTimers.get(id);
   if (t) { clearTimeout(t); retryTimers.delete(id); }
@@ -183,7 +220,7 @@ export function nativeBtKnownId(): string | null {
 }
 
 export function nativeBtDeviceName(id: string): string | null {
-  return conns.get(id)?.name ?? null;
+  return conns.get(id)?.name ?? nombres.get(id) ?? null;
 }
 
 export function nativeBtDeviceId(id: string): string | null {
@@ -226,6 +263,7 @@ export async function nativeBtConnect(id: string): Promise<string> {
   const name = device.name || 'Impresora BT';
   conns.set(id, { deviceId: device.deviceId, name, ...target });
   wanted.set(id, device.deviceId);
+  nombres.set(id, name);
   guardarAparatos();
   avisarEstado();
   return name;
@@ -247,6 +285,7 @@ export async function nativeBtReconnect(id: string, deviceId?: string): Promise<
   const name = (await client.getDevices?.([deviceId]).catch(() => []))?.[0]?.name || 'Impresora BT';
   conns.set(id, { deviceId, name, ...target });
   wanted.set(id, deviceId);
+  nombres.set(id, name);
   guardarAparatos();
   avisarEstado();
   return name;

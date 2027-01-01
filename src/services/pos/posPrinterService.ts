@@ -896,30 +896,45 @@ export class POSPrinterService {
    * elija el aparato de una lista, avisar antes de que intente imprimir es
    * ruido; si es un toque, es justo lo que hay que ofrecer.
    */
-  async bluetoothStatus(tenantId: string): Promise<{ configured: boolean; connected: boolean; emparejada?: boolean }> {
+  async bluetoothStatus(tenantId: string): Promise<{ configured: boolean; connected: boolean; emparejada?: boolean; lista?: boolean }> {
     try {
       // Sin Web Bluetooth no hay nada que conectar ni que avisar: en Firefox el
       // botón de "reconectar Bluetooth" solo sería un botón que no hace nada.
-      if (!(await bluetoothDisponible())) return { configured: false, connected: true };
+      if (!(await bluetoothDisponible())) return { configured: false, connected: true, lista: true };
 
       const cfg = await this.loadReceiptConfig(tenantId);
       // Si el negocio imprime por NAVEGADOR o QZ, no hay Bluetooth que reportar
       // aunque hayan quedado estaciones BT viejas en la config (si no, salía el
       // aviso de "conectá el Bluetooth" en cuentas que imprimen por navegador).
       if (cfg.printerType === 'browser' || cfg.printerType === 'qztray' || cfg.printerType === 'thermal') {
-        return { configured: false, connected: true };
+        return { configured: false, connected: true, lista: true };
       }
       const stations = (cfg.printers ?? []).filter((p: any) => p.is_active && p.connection === 'bluetooth');
       // Configurada si hay estaciones BT (aunque printerType se haya perdido).
-      if (stations.length === 0 && cfg.printerType !== 'bluetooth') return { configured: false, connected: true };
-      if (stations.length === 0) return { configured: false, connected: true };
-      const { btIsConnectedFor } = await import('./bluetoothPrinterService');
+      if (stations.length === 0 && cfg.printerType !== 'bluetooth') return { configured: false, connected: true, lista: true };
+      if (stations.length === 0) return { configured: false, connected: true, lista: true };
+      const { btIsConnectedFor, btEmparejadaPara } = await import('./bluetoothPrinterService');
       const connected = stations.every((st: any) => btIsConnectedFor(st.id));
       /* Emparejada = todas las estaciones tienen guardado su aparato. Es lo que
          `btReconnectFor` necesita para enganchar sin preguntar nada. */
       const emparejada = stations.every((st: any) => !!(st as any).bt_device_id);
-      return { configured: true, connected, emparejada };
-    } catch { return { configured: false, connected: true }; }
+      /**
+       * LISTA = puede imprimir sin que nadie toque nada.
+       *
+       * No es `connected`. Android suelta el enlace BLE cuando está ocioso, y
+       * cada impresión lo reengancha sola con el aparato recordado. Mirando
+       * solo `connected`, el aviso de «impresora desconectada» salía cada tres
+       * segundos con la impresora encendida y SACANDO TIQUETES: una alarma que
+       * suena cuando no pasa nada enseña al cajero a ignorarla, y el día que
+       * de verdad no haya impresora tampoco la va a mirar.
+       *
+       * Acá se mira si hay un aparato recordado al que volver. Si lo hay, no
+       * hay nada que avisar: si la impresora está apagada, el error sale en el
+       * momento de imprimir, que es cuando de verdad importa.
+       */
+      const lista = stations.every((st: any) => btIsConnectedFor(st.id) || btEmparejadaPara(st.id));
+      return { configured: true, connected, emparejada, lista };
+    } catch { return { configured: false, connected: true, lista: true }; }
   }
 
   /**
