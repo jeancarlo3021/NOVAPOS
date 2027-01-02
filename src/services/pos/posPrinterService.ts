@@ -1,4 +1,5 @@
 import { apiFetch } from '@/lib/api';
+import { resumirComisionesYTiempos } from './resumenComisionesYTiempos';
 import { nombreUbicacion } from '@/data/crLocations';
 import { fmtCRDateTime, fmtCRTime } from '@/utils/crDate';
 import {
@@ -2401,7 +2402,19 @@ export class POSPrinterService {
     }
     if (report.cash_movements?.some((m: any) => m.type === 'in')) row('+ Entradas:', fmt(movs.filter(m => m.type === 'in').reduce((s, m) => s + m.amount, 0)));
     if (report.cash_movements?.some((m: any) => m.type === 'out')) row('- Salidas:', fmt(movs.filter(m => m.type === 'out').reduce((s, m) => s + m.amount, 0)));
+    /* De esas entradas y salidas, cuánto fue comisiones y tiempos. Va desglosado
+       porque en el papel es donde el dueño lee el turno, y sin esto la plata de
+       la banca se le confunde con la del negocio: está en la gaveta, la cuenta
+       el arqueo, pero no es de él. */
+    const cyt = resumirComisionesYTiempos(movs);
+    if (cyt.comisiones > 0)        row('  Comisiones:', fmt(cyt.comisiones));
+    if (cyt.tiemposRecibidos > 0)  row('  Tiempos vendidos:', fmt(cyt.tiemposRecibidos));
+    if (cyt.tiemposEntregados > 0) row('  Entregado listero:', fmt(cyt.tiemposEntregados));
     row('ESPERADO:', fmt(report.expected_amount));
+    if (cyt.pendienteDeEntregar > 0) {
+      centerText(`De la banca sin entregar: ${fmt(cyt.pendienteDeEntregar)}`);
+      centerText('(esta en la gaveta, no es del negocio)');
+    }
     sep();
 
     // Contado por método

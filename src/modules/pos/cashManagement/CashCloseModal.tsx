@@ -14,6 +14,7 @@ import { localNowISO } from '@/services/invoice/invoiceService';
 import { ETIQUETA_MEDIO_PAGO } from '@/utils/mediosDePago';
 import { creditosDelTurno, type CreditoDelTurno } from './creditosDelTurno';
 import { abonosAutomaticos, sumaDeAbonos, abonosDuplicados, descuadresVisibles } from './arqueoDeAbonos';
+import { resumirComisionesYTiempos } from '@/services/pos/resumenComisionesYTiempos';
 import { useAuth } from '@/context/AuthContext';
 import { CashSession } from '@/types/Types_POS';
 import { useSimpleCashCount } from '@/hooks/useSimpleCashCount';
@@ -855,6 +856,10 @@ export const CashCloseModal: React.FC<CashCloseModalProps> = ({ session, onSucce
   };
   // Esperado = fondo de caja + ventas arqueables + movimientos manuales de efectivo.
   const expectedTotal = openingAmount + arqueableSales + sys.cashIn - sys.cashOut;
+  /* Comisiones y tiempos, agrupados. Ya van sumados arriba dentro de
+     `sys.cashIn`/`sys.cashOut`: esto no cambia el esperado, solo contesta
+     cuánto de la gaveta es del negocio y cuánto es de la banca. */
+  const cyt = resumirComisionesYTiempos(sys.movements);
   // Faltante/sobrante sobre el TOTAL (lo contado en todos los métodos vs lo esperado).
   const difference = grandTotal - expectedTotal;
 
@@ -1561,6 +1566,47 @@ export const CashCloseModal: React.FC<CashCloseModalProps> = ({ session, onSucce
             </div>
           ))}
         </div>
+
+        {/* ── Comisiones y tiempos ──
+            Plata que entró a la gaveta sin ser una venta. Suelta en la lista de
+            movimientos el cajero la tiene que ir sumando de cabeza; acá sale en
+            tres números, y sobre todo sale CUÁNTO ES AJENO: lo de los tiempos
+            es de la banca y hay que entregarlo, así que no es ganancia del día
+            aunque esté en la gaveta. */}
+        {cyt.hay && (
+          <div className="bg-white border-b border-gray-100 px-4 sm:px-6 py-2 sm:py-3 shrink-0">
+            <div className="flex items-center gap-3 mb-1.5 flex-wrap">
+              <p className="text-xs font-black text-gray-500 uppercase">Comisiones y tiempos</p>
+              <span className="text-[11px] text-gray-400">ya incluidos en el esperado</span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {cyt.comisiones > 0 && (
+                <span className="text-[11px] font-bold px-2 py-1 rounded-lg bg-indigo-50 text-indigo-700">
+                  Comisiones del negocio · ₡{cyt.comisiones.toLocaleString()}
+                </span>
+              )}
+              {cyt.tiemposRecibidos > 0 && (
+                <span className="text-[11px] font-bold px-2 py-1 rounded-lg bg-amber-50 text-amber-700">
+                  Tiempos vendidos · ₡{cyt.tiemposRecibidos.toLocaleString()}
+                </span>
+              )}
+              {cyt.tiemposEntregados > 0 && (
+                <span className="text-[11px] font-bold px-2 py-1 rounded-lg bg-rose-50 text-rose-700">
+                  Entregado al listero · ₡{cyt.tiemposEntregados.toLocaleString()}
+                </span>
+              )}
+            </div>
+            {cyt.pendienteDeEntregar !== 0 && (
+              <p className={`text-[11px] font-semibold mt-1.5 ${
+                cyt.pendienteDeEntregar > 0 ? 'text-amber-700' : 'text-rose-700'
+              }`}>
+                {cyt.pendienteDeEntregar > 0
+                  ? `En la gaveta hay ₡${cyt.pendienteDeEntregar.toLocaleString()} de la banca sin entregar: están contados en el efectivo, pero no son del negocio.`
+                  : `Se le entregó al listero ₡${Math.abs(cyt.pendienteDeEntregar).toLocaleString()} más de lo que se vendió en tiempos este turno.`}
+              </p>
+            )}
+          </div>
+        )}
 
         {/* ── Movimientos de efectivo (entradas / salidas) ── */}
         {sys.movements.length > 0 && (

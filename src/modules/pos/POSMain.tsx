@@ -52,6 +52,7 @@ import { marcarOcupado } from '@/utils/appBusy';
 import { POSPinLockModal } from './POSPinLockModal';
 import { POSDesktopBar } from './POSDesktopBar';
 import { CashMovementModal } from './cashManagement/CashMovementModal';
+import { ComisionesYTiemposModal, tieneComisionesYTiempos } from './cashManagement/ComisionesYTiemposModal';
 import { AutorizacionPinModal } from '@/components/AutorizacionPinModal';
 import { POSProductsPanel } from './POSProducts';
 import { POSCartPanel } from './POSCart';
@@ -637,6 +638,8 @@ export const POSMain = () => {
   // Bump cuando se completa un cobro, para que POSDesktopBar re-lea el peek.
   const [invoiceCounterKey, setInvoiceCounterKey] = useState(0);
   const [cashMovement, setCashMovement] = useState<'in' | 'out' | null>(null);
+  /** Comisiones y venta de tiempos: plata que entra a la gaveta sin ser venta. */
+  const [comisionesYTiempos, setComisionesYTiempos] = useState(false);
   /** Abrir la gaveta a mano pide PIN (mismo interruptor que las entradas/salidas). */
   const [pidePinCajon, setPidePinCajon] = useState(false);
   const [pidiendoPinCajon, setPidiendoPinCajon] = useState(false);
@@ -2377,6 +2380,8 @@ export const POSMain = () => {
           ? () => setApartarCarrito(true) : undefined}
         onCashIn={currentSession?.status === 'open' ? () => setCashMovement('in') : undefined}
         onCashOut={currentSession?.status === 'open' ? () => setCashMovement('out') : undefined}
+        onComisionesYTiempos={currentSession?.status === 'open' && tieneComisionesYTiempos(tenantId)
+          ? () => setComisionesYTiempos(true) : undefined}
         onOpenDrawer={(canOpenDrawer && currentSession?.status === 'open')
           ? () => { if (pidePinCajon) setPidiendoPinCajon(true); else void handleOpenDrawer(); }
           : undefined}
@@ -2886,6 +2891,18 @@ export const POSMain = () => {
         <ReprintInvoiceModal
           cashierName={user?.email ?? undefined}
           onClose={() => setShowReprintModal(false)}
+        />
+      )}
+
+      {comisionesYTiempos && currentSession && tenantId && (
+        <ComisionesYTiemposModal
+          sessionId={currentSession.id}
+          tenantId={tenantId}
+          onCancel={() => setComisionesYTiempos(false)}
+          onSuccess={(resumen) => {
+            setSuccess(`Registrado: ${resumen}`);
+            setComisionesYTiempos(false);
+          }}
         />
       )}
 

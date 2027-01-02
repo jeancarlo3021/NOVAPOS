@@ -1,6 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Home, AlertCircle, CheckCircle, X, DollarSign, LockKeyhole, RefreshCw, Ban, ArrowDownCircle, ArrowUpCircle, Printer, Inbox, Package, Stamp, FileText } from 'lucide-react';
+import { Home, AlertCircle, CheckCircle, X, DollarSign, LockKeyhole, RefreshCw, Ban, ArrowDownCircle, ArrowUpCircle, Printer, Inbox, Package, Stamp, FileText, Percent } from 'lucide-react';
 import { CashSession } from '@/types/Types_POS';
 import { readCaja } from '@/hooks/useCaja';
 import brandLogo from '@/assets/brand/logo.svg';
@@ -43,6 +43,12 @@ interface POSHeaderProps {
   onSync?: () => void;
   onCashIn?: () => void;
   onCashOut?: () => void;
+  /**
+   * Registrar una comisión o la venta de tiempos: plata que entra a la gaveta
+   * sin ser una venta. Solo aparece en los negocios que lo tienen encendido
+   * (ver `tieneComisionesYTiempos`), que es por lo que llega sin definir.
+   */
+  onComisionesYTiempos?: () => void;
   onOpenDrawer?: () => void;
 }
 
@@ -70,6 +76,7 @@ export const POSHeader: React.FC<POSHeaderProps> = ({
   onSync,
   onCashIn,
   onCashOut,
+  onComisionesYTiempos,
   onOpenDrawer,
 }) => {
   const navigate = useNavigate();
@@ -215,6 +222,17 @@ export const POSHeader: React.FC<POSHeaderProps> = ({
                 >
                   <ArrowUpCircle size={17} />
                   <span className="hidden sm:inline">Salida</span>
+                </button>
+              )}
+              {onComisionesYTiempos && (
+                <button
+                  onClick={onComisionesYTiempos}
+                  className="flex items-center gap-1.5 bg-indigo-50 hover:bg-indigo-100 active:bg-indigo-200 border border-indigo-200 text-indigo-700 text-sm pointer-coarse:text-xs font-semibold px-2.5 py-1.5 pointer-coarse:px-2 pointer-coarse:py-1 rounded-lg transition min-h-9 pointer-coarse:min-h-8"
+                  title="Comisiones y tiempos: plata que entra sin ser una venta"
+                  type="button"
+                >
+                  <Percent size={17} />
+                  <span className="hidden sm:inline">Comisiones</span>
                 </button>
               )}
               {onOpenDrawer && (
